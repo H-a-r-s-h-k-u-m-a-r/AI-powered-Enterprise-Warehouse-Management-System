@@ -1,0 +1,26 @@
+# Development progress
+
+## Initialization
+
+- Git repository, JDK 21 Maven Wrapper build, and Spring Boot health endpoint.
+- React and TypeScript frontend with Vite, plus persistent local PostgreSQL with Flyway.
+- Verified the existing Maven tests and frontend build before starting Phase 3.
+
+## Phase 3 — Enterprise Foundation
+
+- PostgreSQL schemas and versioned catalog migration for tenant, company, warehouse, zone, and location.
+- JPA repositories and transactional catalog services with scoped CRUD, pagination, validation, and problem responses.
+- React administration connected to the real API, with parent navigation, editing, protected deletion, and pagination.
+- PostgreSQL-backed integration tests and single-worker Edge or Chrome tests using the separate warehouse test database.
+
+## Phase 3 verification
+
+- Maven packaged the backend and passed all eight tests, covering API, database constraints, migration history, and health.
+- The React TypeScript production build and both Edge browser tests passed. The browser tests exercised the hierarchy, validation, editing and deletion, and warehouse pagination through the real APIs.
+- Flyway applied V1 and V2 to the new test database and upgraded the existing development database from V1 to V2. The development catalog returned HTTP 200.
+
+## Planned
+
+- Authentication and warehouse-scoped role enforcement before shared use.
+- Audit events, item master data, and warehouse policies.
+- Operational workflows, then the Copilot and database-aware incident resolution over approved diagnostics and recovery APIs.

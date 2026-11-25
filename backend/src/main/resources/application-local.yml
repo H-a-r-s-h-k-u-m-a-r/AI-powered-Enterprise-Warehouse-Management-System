@@ -1,0 +1,13 @@
+spring:
+  datasource:
+    url: ${WAREHOUSE_DB_URL:jdbc:postgresql://127.0.0.1:5432/warehouse_os}
+    username: ${WAREHOUSE_DB_USER:warehouse_app}
+    password: ${WAREHOUSE_DB_PASSWORD}
+    hikari:
+      maximum-pool-size: 4
+  flyway:
+    default-schema: warehouseos_meta
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate

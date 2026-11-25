@@ -1,0 +1,42 @@
+# WarehouseOS architecture
+
+## Enterprise WMS
+
+Deploy one Spring Boot application backed by PostgreSQL. Add Java packages by business capability under `com.warehouseos`, with each module owning its use cases, data access and database schema. Modules communicate through explicit application interfaces and events. Keep stock movements traceable and scope business access by tenant, company and warehouse.
+
+The first business slice is tenant and facility setup. Walk through tenant → company → warehouse → zone → location, including warehouse-scoped access. Add each slice's tables in Flyway alongside its APIs, authorization, and tests.
+
+| Capability | Planned schema and representative tables |
+| --- | --- |
+| Enterprise foundation | `tenant.tenant_master`, `tenant.company_master`, `tenant.business_unit` |
+| Warehouse setup | `facility.warehouse_master`, `facility.warehouse_zone`, `facility.location_master` |
+| Identity and access | `iam.user_profile`, `iam.user_warehouse`, `iam.approval_request` |
+| Item master | `master.item_master`, `master.item_uom`, `master.item_warehouse` |
+| Configuration | `config.policy_definition`, `config.policy_version` |
+| Operations | Inbound receiving and putaway, inventory balances and movements, outbound orders, wave planning and allocation, picking, packing, loading and shipping |
+| Integrations | External messages, processing jobs, retries, and audit history |
+
+V1 creates the `tenant` and `facility` schemas. V2 adds the `master`, `config`, and `audit` schemas and the first five business tables. Flyway keeps its own history in `warehouseos_meta`. See the [Enterprise Foundation API](enterprise-foundation.md) for the implemented catalog and its local access boundary.
+
+## Warehouse Copilot
+
+The React application will provide a chat entry point and contextual AI columns on operational pages, including wave risk, probable cause, and suggested actions. A request such as “Help me plan today's waves” resolves to a scoped intent, reads the relevant orders and warehouse policies through registered tools, and returns a draft plan with links to the corresponding WMS screens. Release, adjustment, retry, and shipment confirmation flow through authorized business APIs with explicit approval and audit records.
+
+The later Python and FastAPI service will coordinate intent extraction, tool calls, navigation, and retrieval from SOPs. Planned AI data includes conversations, registered tools, executions, recommendations, action requests, approvals, and audit records.
+
+## Database-aware incident resolution
+
+Maintain a versioned data dictionary of table relationships, operational statuses, and allowed diagnostic views. Scope diagnostic access to the operator's tenant and warehouse. Use a dedicated read-only identity with allowlisted queries or views, timeouts, row limits, sensitive column controls, and query auditing.
+
+- **Stuck wave allocation** Correlate wave state, allocation progress and exceptions, inventory availability, job execution, and approved lock telemetry. Return the supporting observations, likely cause, and an authorized retry or escalation path.
+- **Load failing to close or dispatch** Compare assigned and loaded cartons, scan confirmations, shipment state, and integration events. Identify the missing transition and link to the relevant work item or approved recovery action.
+- **Inventory discrepancy** Compare balances with the transaction ledger and surface the evidence for a reconciliation workflow.
+
+Record the evidence and recommended remediation on the incident. Apply production changes through the WMS APIs with authorization and the applicable approval.
+
+## Delivery order
+
+1. Establish backend health, a React starter, and the PostgreSQL migration path.
+2. Build tenant and facility setup, then warehouse-scoped access and item master data.
+3. Add inbound, inventory, waves and allocation, outbound execution, and operational audit.
+4. Introduce Copilot and incident diagnostics after their business APIs and evidence sources exist. Phase in Kafka, Redis, AI infrastructure, and production deployment tooling as their workflows require them.

@@ -1,0 +1,2 @@
+CREATE SCHEMA tenant;
+CREATE SCHEMA facility;

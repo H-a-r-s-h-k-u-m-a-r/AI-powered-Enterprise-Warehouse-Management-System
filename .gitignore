@@ -1,0 +1,14 @@
+.env
+.env.*
+*.log
+.idea/
+*.iml
+.local/
+target/
+node_modules/
+dist/
+playwright-report/
+test-results/
+*.tsbuildinfo
+.venv/
+__pycache__/
