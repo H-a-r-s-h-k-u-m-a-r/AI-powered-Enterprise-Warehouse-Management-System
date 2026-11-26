@@ -16,11 +16,13 @@ The first business slice is tenant and facility setup. Walk through tenant → c
 | Operations | Inbound receiving and putaway, inventory balances and movements, outbound orders, wave planning and allocation, picking, packing, loading and shipping |
 | Integrations | External messages, processing jobs, retries, and audit history |
 
-V1 creates the `tenant` and `facility` schemas. V2 adds the `master`, `config`, and `audit` schemas and the first five business tables. V3 adds IAM and scoped role grants. V4 adds catalog revisions and audit storage. V5 separates migration and runtime privileges. Flyway keeps its own history in `warehouseos_meta`.
+V1 creates the `tenant` and `facility` schemas. V2 adds the `master`, `config`, and `audit` schemas and the first five business tables. V3 adds IAM and scoped role grants. V4 adds catalog revisions and audit storage. V5 separates migration and runtime privileges. V6–V10 add 15 master tables, domain permissions, and an item history index. Flyway keeps its own history in `warehouseos_meta`.
 
 Keycloak issues OIDC access tokens. The browser uses PKCE and the Spring Security resource server validates issuer, audience, signature, and expiry using the configured issuer's keys. IAM resolves permissions from PostgreSQL for each request, so disabling a profile or revoking a grant affects existing bearer sessions. Logout ends the browser and refresh session. Access tokens are still checked against their expiry and current authorization.
 
-Business audit snapshots share the catalog or IAM transaction. The backend runtime has append and read access to audit tables, and Flyway's schema owner has separate credentials. Phase 4 verified this boundary with signed-token HTTP and Edge tests against Keycloak 26.8.2 and isolated PostgreSQL. See the [identity and audit contract](identity-and-audit.md), [catalog API](enterprise-foundation.md), and [verification ledger](../DEVELOPMENT_STATUS.md).
+Business audit snapshots share the catalog, IAM, or master data transaction. The backend runtime has append and read access to audit tables, and Flyway's schema owner has separate credentials. See the [identity and audit contract](identity-and-audit.md), [catalog API](enterprise-foundation.md), and [verification ledger](../DEVELOPMENT_STATUS.md).
+
+Master Data uses a typed JDBC repository for scoped pagination, exact decimals, and revision-checked writes. Domain validation locks the item aggregate during changes to conversions, packaging, and warehouse rules. The database enforces tenant, item, company, and warehouse relationships. Warehouse readers see items through active assignments. Lifecycle changes retain record IDs, and the runtime role has no physical-delete grant in the master schema. See the [Master Data API and metadata](master-data.md).
 
 ## Warehouse Copilot
 
@@ -31,6 +33,8 @@ The later Python and FastAPI service will coordinate intent extraction, tool cal
 ## Database-aware incident resolution
 
 Maintain a versioned data dictionary of table relationships, operational statuses, and allowed diagnostic views. Scope diagnostic access to the operator's tenant and warehouse. Use a dedicated read-only identity with allowlisted queries or views, timeouts, row limits, sensitive column controls, and query auditing.
+
+Phase 5 provides the first business metadata and deterministic quality rules for missing dimensions, invalid unit conversions, incomplete packaging, and missing warehouse configuration. The quality endpoint reads within the caller's scope and returns rule identifiers and concrete findings. Copilot and predictive diagnostics remain planned.
 
 - **Stuck wave allocation** Correlate wave state, allocation progress and exceptions, inventory availability, job execution, and approved lock telemetry. Return the supporting observations, likely cause, and an authorized retry or escalation path.
 - **Load failing to close or dispatch** Compare assigned and loaded cartons, scan confirmations, shipment state, and integration events. Identify the missing transition and link to the relevant work item or approved recovery action.

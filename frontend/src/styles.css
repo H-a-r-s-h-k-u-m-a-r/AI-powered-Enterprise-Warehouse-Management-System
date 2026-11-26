@@ -55,6 +55,7 @@ button:disabled { opacity: .5; cursor: default; }
 .product-nav a[aria-current] { background: #285148; }
 .admin-nav { margin-bottom: 1.4rem; }
 .admin-nav a[aria-current] { background: #dcf1e8; color: #124d40; font-weight: 650; }
+.admin-nav button[aria-pressed=true] { background: #dcf1e8; color: #124d40; font-weight: 650; }
 .account { font-size: .85rem; }
 .account button { background: transparent; color: inherit; border-color: #65817a; }
 .sign-in { margin: auto; max-width: 34rem; }
@@ -115,6 +116,27 @@ th:last-child { text-align: right; }
 .error-message { margin-top: .75rem; }
 .editor-actions { display: flex; gap: .5rem; margin-top: 1rem; justify-content: flex-end; }
 .notice { color: #124d40; margin: -.4rem 0 .85rem; }
+.sidebar a { display: block; padding: .55rem .65rem; border-radius: .35rem; color: inherit; text-decoration: none; }
+.sidebar a[aria-current] { background: #dcf1e8; color: #124d40; font-weight: 650; }
+.master-scope, .master-filters { display: flex; gap: .75rem; align-items: end; flex-wrap: wrap; margin-bottom: 1.25rem; }
+.master-scope { align-items: center; }
+.master-filters label, .master-fields label, .master-fields dt { display: block; font-size: .88rem; font-weight: 600; }
+.master-filters label > *, .master-fields label + * { margin-top: .25rem; }
+.master-fields input:not([type=checkbox]), .master-fields select, .master-filters input,
+.master-filters select, .master-scope select {
+  display: block; width: 100%; min-width: 0; padding: .5rem; border: 1px solid #a7bcb6;
+  border-radius: .35rem; background: white; color: inherit; font: inherit;
+}
+.master-scope select { width: min(100%, 25rem); }
+.master-editor { padding: 1.25rem; margin-bottom: 1rem; }
+.master-editor h2 { margin-bottom: .8rem; font-size: 1rem; }
+.master-editor fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.master-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .85rem; margin: 0; }
+.master-fields dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+.master-fields input[aria-invalid=true] { border-color: var(--danger); }
+.master-flag { display: flex; flex-direction: row-reverse; align-items: center; justify-content: flex-end; gap: .45rem; }
+.master-flag label + input { margin: 0; }
+.reference-picker { display: grid; gap: .3rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 720px) {

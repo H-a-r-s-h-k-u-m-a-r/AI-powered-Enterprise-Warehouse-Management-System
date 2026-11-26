@@ -6,6 +6,7 @@ import type { Session } from './auth'
 import { read } from './catalog'
 import { AuditScreen, WarehousePicker } from './WorkspacePages'
 import { IdentityScreen } from './IdentityScreen'
+import { MasterData } from './MasterData'
 
 type LoginState =
   | { status: 'loading' }
@@ -62,13 +63,15 @@ export function Shell() {
   const catalog = session && hasPermission(session, 'catalog.read')
   const iam = session && permits(session, 'iam.manage')
   const audit = session && hasPermission(session, 'audit.read')
-  const start = catalog ? '/catalog' : iam ? '/access/users' : audit ? '/audit' : '/access-unavailable'
+  const master = session && session.grants.some(grant => grant.permission.startsWith('master.') && grant.permission.endsWith('.read'))
+  const start = catalog ? '/catalog' : master ? '/master' : iam ? '/access/users' : audit ? '/audit' : '/access-unavailable'
 
   return <>
     <header className="topbar">
       <div className="brand"><span className="brand-mark" aria-hidden="true">W</span><span>WarehouseOS</span></div>
       {session && <nav className="product-nav" aria-label="Application">
         {catalog && <><NavLink to="/catalog">Catalog</NavLink><NavLink to="/warehouses">Warehouses</NavLink></>}
+        {master && <NavLink to="/master">Master data</NavLink>}
         {iam && <NavLink to="/access/users">Identity and access</NavLink>}
         {audit && <NavLink to="/audit">Audit history</NavLink>}
       </nav>}
@@ -93,6 +96,11 @@ export function Shell() {
       {catalog && <>
         <Route path="/catalog" element={<CatalogWorkspace session={session} />} />
         <Route path="/warehouses" element={<WarehousePicker />} />
+      </>}
+      {master && <>
+        <Route path="/master" element={<MasterData session={session} />} />
+        <Route path="/master/:resource" element={<MasterData session={session} />} />
+        <Route path="/master/:resource/:itemId" element={<MasterData session={session} />} />
       </>}
       {iam && <>
         <Route path="/access/users" element={<IdentityScreen key="users" view="users" />} />

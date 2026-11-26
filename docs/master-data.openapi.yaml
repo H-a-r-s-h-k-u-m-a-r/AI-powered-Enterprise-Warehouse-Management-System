@@ -1,0 +1,726 @@
+openapi: 3.1.2
+info:
+  title: WarehouseOS Master Data API
+  version: 0.1.0
+  description: Tenant-scoped master data and warehouse configuration. DELETE deactivates records.
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/master/tenants:
+    get:
+      summary: List accessible tenants
+      responses: {'200': {$ref: '#/components/responses/Choices'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/warehouse-choices:
+    parameters: [{$ref: '#/components/parameters/tenantId'}]
+    get:
+      summary: List warehouses available for master data
+      responses: {'200': {$ref: '#/components/responses/Choices'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/warehouse-choices/{warehouseId}/zones:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/warehouseId'}]
+    get:
+      summary: List zones for the specified warehouse
+      responses: {'200': {$ref: '#/components/responses/Choices'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{id}/quality:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/id'}, {$ref: '#/components/parameters/warehouseContext'}]
+    get:
+      summary: Evaluate deterministic quality rules for an item
+      responses: {'200': {$ref: '#/components/responses/Quality'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items:
+    parameters: [{$ref: '#/components/parameters/tenantId'}]
+    get:
+      summary: List items
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}, {$ref: '#/components/parameters/warehouseContext'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create item
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ItemWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read item
+      parameters: [{$ref: '#/components/parameters/warehouseContext'}]
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ItemWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/categories:
+    parameters: [{$ref: '#/components/parameters/tenantId'}]
+    get:
+      summary: List categories
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create item category
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ItemCategoryWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/categories/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read item category
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ItemCategoryWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/uoms:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}]
+    get:
+      summary: List uoms
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}, {$ref: '#/components/parameters/warehouseContext'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create item uom
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ItemUomWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/uoms/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read item uom
+      parameters: [{$ref: '#/components/parameters/warehouseContext'}]
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ItemUomWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/packaging:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}]
+    get:
+      summary: List packaging
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}, {$ref: '#/components/parameters/warehouseContext'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create packaging
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PackagingWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/packaging/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read packaging
+      parameters: [{$ref: '#/components/parameters/warehouseContext'}]
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/PackagingWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/dimensions:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}]
+    get:
+      summary: List dimensions
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}, {$ref: '#/components/parameters/warehouseContext'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create dimensions
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DimensionsWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/dimensions/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read dimensions
+      parameters: [{$ref: '#/components/parameters/warehouseContext'}]
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/DimensionsWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/barcodes:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}]
+    get:
+      summary: List barcodes
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}, {$ref: '#/components/parameters/warehouseContext'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create barcode
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BarcodeWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/barcodes/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read barcode
+      parameters: [{$ref: '#/components/parameters/warehouseContext'}]
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/BarcodeWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/warehouses/{warehouseId}/assignments:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}, {$ref: '#/components/parameters/warehouseId'}]
+    get:
+      summary: List assignments
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create warehouse assignment
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseAssignmentWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/warehouses/{warehouseId}/assignments/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}, {$ref: '#/components/parameters/warehouseId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read warehouse assignment
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/WarehouseAssignmentWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/warehouses/{warehouseId}/storage-rules:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}, {$ref: '#/components/parameters/warehouseId'}]
+    get:
+      summary: List storage rules
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create storage rule
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StorageRuleWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/items/{itemId}/warehouses/{warehouseId}/storage-rules/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/itemId'}, {$ref: '#/components/parameters/warehouseId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read storage rule
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StorageRuleWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/suppliers:
+    parameters: [{$ref: '#/components/parameters/tenantId'}]
+    get:
+      summary: List suppliers
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create supplier
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SupplierWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/suppliers/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read supplier
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/SupplierWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/customers:
+    parameters: [{$ref: '#/components/parameters/tenantId'}]
+    get:
+      summary: List customers
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create customer
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CustomerWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/customers/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read customer
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CustomerWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/stores:
+    parameters: [{$ref: '#/components/parameters/tenantId'}]
+    get:
+      summary: List stores
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create store
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StoreWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/stores/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read store
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/StoreWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/carriers:
+    parameters: [{$ref: '#/components/parameters/tenantId'}]
+    get:
+      summary: List carriers
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create carrier
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CarrierWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/carriers/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read carrier
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CarrierWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/addresses:
+    parameters: [{$ref: '#/components/parameters/tenantId'}]
+    get:
+      summary: List addresses
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create address
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AddressWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/addresses/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read address
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/AddressWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/routes:
+    parameters: [{$ref: '#/components/parameters/tenantId'}]
+    get:
+      summary: List routes
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create route
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RouteWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/routes/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read route
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RouteWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/reason-codes:
+    parameters: [{$ref: '#/components/parameters/tenantId'}]
+    get:
+      summary: List reason codes
+      parameters: [{$ref: '#/components/parameters/page'}, {$ref: '#/components/parameters/size'}, {$ref: '#/components/parameters/q'}, {$ref: '#/components/parameters/status'}, {$ref: '#/components/parameters/sort'}, {$ref: '#/components/parameters/direction'}]
+      responses: {'200': {$ref: '#/components/responses/Page'}, default: {$ref: '#/components/responses/Problem'}}
+    post:
+      summary: Create reason code
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReasonCodeWrite'}}}}
+      responses: {'201': {$ref: '#/components/responses/Created'}, default: {$ref: '#/components/responses/Problem'}}
+  /api/v1/master/tenants/{tenantId}/reason-codes/{id}:
+    parameters: [{$ref: '#/components/parameters/tenantId'}, {$ref: '#/components/parameters/id'}]
+    get:
+      summary: Read reason code
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    put:
+      summary: Replace fields or change lifecycle status
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/ReasonCodeWrite'}}}}
+      responses: {'200': {$ref: '#/components/responses/Record'}, default: {$ref: '#/components/responses/Problem'}}
+    delete:
+      summary: Deactivate and retain the record
+      parameters: [{$ref: '#/components/parameters/ifMatch'}]
+      responses: {'204': {$ref: '#/components/responses/Deactivated'}, default: {$ref: '#/components/responses/Problem'}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    tenantId: {name: tenantId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+    itemId: {name: itemId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+    warehouseId: {name: warehouseId, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+    id: {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+    warehouseContext: {name: warehouseContext, in: query, schema: {type: integer, format: int64, minimum: 1}}
+    page: {name: page, in: query, schema: {type: integer, minimum: 0, default: 0}}
+    size: {name: size, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+    q: {name: q, in: query, schema: {type: string, maxLength: 100}}
+    status: {name: status, in: query, schema: {$ref: '#/components/schemas/Status'}}
+    sort: {name: sort, in: query, schema: {type: string, default: id, maxLength: 40}}
+    direction: {name: direction, in: query, schema: {type: string, enum: [asc, desc], default: asc}}
+    ifMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Quoted revision returned in ETag. A missing value returns 428 and a stale value returns 412.
+      schema: {type: string}
+  headers:
+    ETag: {description: Quoted revision of the resulting record, schema: {type: string}}
+  responses:
+    Page:
+      description: Paginated records
+      content: {application/json: {schema: {$ref: '#/components/schemas/Page'}}}
+    Record:
+      description: Current master record
+      headers: {ETag: {$ref: '#/components/headers/ETag'}}
+      content: {application/json: {schema: {$ref: '#/components/schemas/Record'}}}
+    Created:
+      description: Created master record
+      headers:
+        ETag: {$ref: '#/components/headers/ETag'}
+        Location: {description: URL of the created record, schema: {type: string}}
+      content: {application/json: {schema: {$ref: '#/components/schemas/Record'}}}
+    Deactivated:
+      description: Record retained as inactive
+      headers: {ETag: {$ref: '#/components/headers/ETag'}}
+    Choices:
+      description: Authorized scope choices
+      content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Choice'}}}}
+    Quality:
+      description: Deterministic data-quality findings
+      content: {application/json: {schema: {$ref: '#/components/schemas/Quality'}}}
+    Problem:
+      description: Invalid input, denied access, missing record, integrity conflict, or revision precondition failure
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
+  schemas:
+    Id: {type: string, pattern: '^[1-9][0-9]{0,18}$'}
+    Decimal: {type: string, pattern: '^-?[0-9]{1,12}(\.[0-9]{1,6})?$'}
+    Status: {type: string, enum: [ACTIVE, INACTIVE]}
+    NullableId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+    Choice:
+      type: object
+      required: [id, code, name]
+      properties: {id: {$ref: '#/components/schemas/Id'}, code: {type: string}, name: {type: string}}
+    Quality:
+      type: object
+      required: [method, findings]
+      properties:
+        method: {const: DETERMINISTIC}
+        findings:
+          type: array
+          items:
+            type: object
+            required: [code, detail]
+            properties:
+              code: {type: string, enum: [MISSING_DIMENSIONS, INVALID_UOM_CONVERSION, INCOMPLETE_PACKAGING, MISSING_WAREHOUSE_CONFIGURATION]}
+              detail: {type: string}
+    Record:
+      type: object
+      required: [id, tenantId, itemId, warehouseId, status, version, createdAt, updatedAt, attributes]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        tenantId: {$ref: '#/components/schemas/Id'}
+        itemId: {$ref: '#/components/schemas/NullableId'}
+        warehouseId: {$ref: '#/components/schemas/NullableId'}
+        status: {$ref: '#/components/schemas/Status'}
+        version: {type: string, pattern: '^[0-9]+$'}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        attributes: {type: object, additionalProperties: true}
+    Page:
+      type: object
+      required: [items, page, size, totalElements]
+      properties:
+        items: {type: array, items: {$ref: '#/components/schemas/Record'}}
+        page: {type: integer, minimum: 0}
+        size: {type: integer, minimum: 1}
+        totalElements: {type: integer, minimum: 0}
+    Problem:
+      type: object
+      properties:
+        status: {type: integer}
+        title: {type: string}
+        detail: {type: string}
+        errors: {type: object, additionalProperties: {type: string}}
+    ItemWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name, baseUom, lotControlled, serialControlled, expirationRequired, hazmat, temperatureControlled, conveyable]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 60, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            description: {anyOf: [{type: string, maxLength: 500}, {type: 'null'}]}
+            externalId: {anyOf: [{type: string, maxLength: 100}, {type: 'null'}]}
+            categoryId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+            baseUom: {type: string, maxLength: 16, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            lotControlled: {type: boolean}
+            serialControlled: {type: boolean}
+            expirationRequired: {type: boolean}
+            shelfLifeDays: {anyOf: [{type: integer, minimum: 1, maximum: 2147483647}, {type: 'null'}]}
+            hazmat: {type: boolean}
+            temperatureControlled: {type: boolean}
+            conveyable: {type: boolean}
+    ItemCategoryWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 60, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            description: {anyOf: [{type: string, maxLength: 500}, {type: 'null'}]}
+    ItemUomWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name, baseFactor]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 16, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            baseFactor: {$ref: '#/components/schemas/Decimal'}
+    PackagingWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [kind]
+          additionalProperties: false
+          properties:
+            kind: {type: string, enum: [EACH, INNER, CASE, PALLET]}
+            uomId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+    DimensionsWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [kind, lengthMm, widthMm, heightMm, weightG]
+          additionalProperties: false
+          properties:
+            kind: {type: string, enum: [EACH, INNER, CASE, PALLET]}
+            lengthMm: {$ref: '#/components/schemas/Decimal'}
+            widthMm: {$ref: '#/components/schemas/Decimal'}
+            heightMm: {$ref: '#/components/schemas/Decimal'}
+            weightG: {$ref: '#/components/schemas/Decimal'}
+    BarcodeWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [kind, value]
+          additionalProperties: false
+          properties:
+            kind: {type: string, enum: [UPC, EAN, OTHER]}
+            value: {type: string, maxLength: 80}
+    WarehouseAssignmentWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [pickMode, replenishmentEnabled]
+          additionalProperties: false
+          properties:
+            pickMode: {type: string, enum: [EACH, CASE, PALLET, MIXED]}
+            defaultZoneId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+            replenishmentEnabled: {type: boolean}
+            minQuantity: {anyOf: [{$ref: '#/components/schemas/Decimal'}, {type: 'null'}]}
+            maxQuantity: {anyOf: [{$ref: '#/components/schemas/Decimal'}, {type: 'null'}]}
+            handlingInstructions: {anyOf: [{type: string, maxLength: 500}, {type: 'null'}]}
+    StorageRuleWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name, handling, hazmatAllowed]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 60, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            zoneId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+            handling: {type: string, enum: [STANDARD, FRAGILE, CHILLED, FROZEN, HAZMAT]}
+            minTempC: {anyOf: [{$ref: '#/components/schemas/Decimal'}, {type: 'null'}]}
+            maxTempC: {anyOf: [{$ref: '#/components/schemas/Decimal'}, {type: 'null'}]}
+            maxStack: {anyOf: [{type: integer, minimum: 1, maximum: 2147483647}, {type: 'null'}]}
+            hazmatAllowed: {type: boolean}
+    SupplierWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 60, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            addressId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+            contactName: {anyOf: [{type: string, maxLength: 160}, {type: 'null'}]}
+            email: {anyOf: [{type: string, maxLength: 254}, {type: 'null'}]}
+            phone: {anyOf: [{type: string, maxLength: 40}, {type: 'null'}]}
+    CustomerWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 60, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            addressId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+            contactName: {anyOf: [{type: string, maxLength: 160}, {type: 'null'}]}
+            email: {anyOf: [{type: string, maxLength: 254}, {type: 'null'}]}
+            phone: {anyOf: [{type: string, maxLength: 40}, {type: 'null'}]}
+    StoreWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name, customerId]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 60, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            addressId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+            contactName: {anyOf: [{type: string, maxLength: 160}, {type: 'null'}]}
+            email: {anyOf: [{type: string, maxLength: 254}, {type: 'null'}]}
+            phone: {anyOf: [{type: string, maxLength: 40}, {type: 'null'}]}
+            customerId: {$ref: '#/components/schemas/Id'}
+    CarrierWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 60, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            addressId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+            contactName: {anyOf: [{type: string, maxLength: 160}, {type: 'null'}]}
+            email: {anyOf: [{type: string, maxLength: 254}, {type: 'null'}]}
+            phone: {anyOf: [{type: string, maxLength: 40}, {type: 'null'}]}
+    AddressWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name, line1, city, countryCode]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 60, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            line1: {type: string, maxLength: 200}
+            line2: {anyOf: [{type: string, maxLength: 200}, {type: 'null'}]}
+            city: {type: string, maxLength: 120}
+            region: {anyOf: [{type: string, maxLength: 120}, {type: 'null'}]}
+            postalCode: {anyOf: [{type: string, maxLength: 30}, {type: 'null'}]}
+            countryCode: {type: string, maxLength: 2, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+    RouteWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name, originAddressId, destinationAddressId]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 60, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            originAddressId: {$ref: '#/components/schemas/Id'}
+            destinationAddressId: {$ref: '#/components/schemas/Id'}
+            carrierId: {anyOf: [{$ref: '#/components/schemas/Id'}, {type: 'null'}]}
+    ReasonCodeWrite:
+      type: object
+      required: [status, attributes]
+      properties:
+        status: {$ref: '#/components/schemas/Status'}
+        attributes:
+          type: object
+          required: [code, name, transactionType, requiresComment]
+          additionalProperties: false
+          properties:
+            code: {type: string, maxLength: 60, pattern: '^[A-Za-z0-9][A-Za-z0-9._-]*$'}
+            name: {type: string, maxLength: 160}
+            description: {anyOf: [{type: string, maxLength: 500}, {type: 'null'}]}
+            transactionType: {type: string, enum: [ADJUSTMENT, HOLD, CANCELLATION, SHORT_PICK, RECEIVING_DISCREPANCY, OTHER]}
+            requiresComment: {type: boolean}

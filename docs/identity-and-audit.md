@@ -63,7 +63,7 @@ Catalog and IAM routes require `Authorization: Bearer <access_token>`. Health re
 | `GET /api/v1/iam/permissions` | List the stable permission vocabulary. |
 | `GET, POST /api/v1/iam/users/{id}/grants` | List or grant a role at its declared scope. |
 | `DELETE /api/v1/iam/users/{id}/grants/{grantId}` | Revoke a grant and clean up unused memberships. |
-| `GET /api/v1/audit/events` | Read visible business events. Accepts a warehouse filter and standard pagination. |
+| `GET /api/v1/audit/events` | Read visible business events. Accepts a warehouse filter and standard pagination. For master item history, supply `tenantId` and `masterItemId` and an optional `warehouseId`. |
 | `GET /api/v1/audit/security` | Read authentication and authorization events with global audit permission. |
 
 Catalog item reads and writes return an `ETag` and a string `version`. Supply the revision as `If-Match` on updates. The API returns `428` when it is missing and `412` when it is stale. See the [catalog API](enterprise-foundation.md) for existing paths.
