@@ -30,12 +30,12 @@ import tools.jackson.databind.ObjectMapper;
 
 @Repository
 @Profile("local")
-class OpsDatabase {
+public class OpsDatabase {
     static final String INBOUND_READ = "inbound.read";
     static final String INBOUND_WRITE = "inbound.write";
     static final String POLICY_WRITE = "inbound.policy.write";
     static final String RECEIVE = "receiving.execute";
-    static final String INVENTORY_READ = "inventory.read";
+    public static final String INVENTORY_READ = "inventory.read";
     static final String QUALITY_READ = "quality.read";
     static final String QUALITY_EXECUTE = "quality.execute";
     static final String PUTAWAY_READ = "putaway.read";
@@ -58,18 +58,18 @@ class OpsDatabase {
         this.json = json;
     }
 
-    Scope scope(long tenantId, long warehouseId, String permission) {
+    public Scope scope(long tenantId, long warehouseId, String permission) {
         access.require(permission, new Scope(tenantId, null, warehouseId));
         var scope = scopes.warehouse(warehouseId);
         if (!scope.tenantId().equals(tenantId)) throw new CatalogNotFound("Warehouse in this tenant");
         return scope;
     }
 
-    boolean can(Scope scope, String permission) {
+    public boolean can(Scope scope, String permission) {
         return access.can(permission, scope);
     }
 
-    void lock(Scope scope) {
+    public void lock(Scope scope) {
         execute("""
                 INSERT INTO config.operating_warehouse (tenant_id, warehouse_id, company_id)
                 VALUES (:tenant_id, :warehouse_id, :company_id)
@@ -81,41 +81,41 @@ class OpsDatabase {
                 """, scope, Map.of(), "Operating warehouse");
     }
 
-    List<Map<String, Object>> rows(String sql, Scope scope, Map<String, ?> fields) {
+    public List<Map<String, Object>> rows(String sql, Scope scope, Map<String, ?> fields) {
         return jdbc.queryForList(sql, bindings(scope, fields));
     }
 
-    Map<String, Object> optional(String sql, Scope scope, Map<String, ?> fields) {
+    public Map<String, Object> optional(String sql, Scope scope, Map<String, ?> fields) {
         return rows(sql, scope, fields).stream().findFirst().orElse(null);
     }
 
-    Map<String, Object> one(String sql, Scope scope, Map<String, ?> fields, String resource) {
+    public Map<String, Object> one(String sql, Scope scope, Map<String, ?> fields, String resource) {
         var result = optional(sql, scope, fields);
         if (result == null) throw new CatalogNotFound(resource);
         return result;
     }
 
-    int execute(String sql, Scope scope, Map<String, ?> fields) {
+    public int execute(String sql, Scope scope, Map<String, ?> fields) {
         return jdbc.update(sql, bindings(scope, fields));
     }
 
-    long count(String sql, Scope scope, Map<String, ?> fields) {
+    public long count(String sql, Scope scope, Map<String, ?> fields) {
         return jdbc.queryForObject(sql, bindings(scope, fields), Long.class);
     }
 
-    Map<String, Object> insert(String table, Scope scope, Map<String, ?> fields) {
+    public Map<String, Object> insert(String table, Scope scope, Map<String, ?> fields) {
         var args = bindings(scope, fields);
         String columns = String.join(", ", args.keySet());
         String values = args.keySet().stream().map(name -> ":" + name).collect(Collectors.joining(", "));
         return jdbc.queryForMap("INSERT INTO " + table + " (" + columns + ") VALUES (" + values + ") RETURNING *", args);
     }
 
-    Map<String, Object> find(String table, Scope scope, long id) {
+    public Map<String, Object> find(String table, Scope scope, long id) {
         return one("SELECT * FROM " + table + " WHERE tenant_id = :tenant_id AND warehouse_id = :warehouse_id AND id = :id",
                 scope, v("id", id), "Operational record");
     }
 
-    Map<String, Object> revise(String table, Scope scope, Map<String, Object> previous, Map<String, ?> changed) {
+    public Map<String, Object> revise(String table, Scope scope, Map<String, Object> previous, Map<String, ?> changed) {
         long id = number(previous, "id");
         var args = v("id", id, "version", number(previous, "version"));
         args.putAll(changed);
@@ -127,20 +127,20 @@ class OpsDatabase {
         return next;
     }
 
-    void audit(String action, String entity, Scope scope, Map<String, Object> before, Map<String, Object> after) {
+    public void audit(String action, String entity, Scope scope, Map<String, Object> before, Map<String, Object> after) {
         long id = number(after != null ? after : before, "id");
         audit.change(action, entity, id, scope, before == null ? null : present(before), after == null ? null : present(after));
     }
 
-    long actor() {
+    public long actor() {
         return access.actor().id();
     }
 
-    UUID correlation() {
+    public UUID correlation() {
         return (UUID) request.getAttribute(CorrelationFilter.HEADER);
     }
 
-    void event(String type, String aggregate, Scope scope, long id, Map<String, Object> payload) {
+    public void event(String type, String aggregate, Scope scope, long id, Map<String, Object> payload) {
         execute("""
                 INSERT INTO event.outbox_event
                     (tenant_id, warehouse_id, event_type, aggregate_type, aggregate_id, correlation_id, payload)
@@ -149,7 +149,7 @@ class OpsDatabase {
                 "payload", json.writeValueAsString(present(payload))));
     }
 
-    JsonNode replay(Scope scope, String operation, String key, Object input, Supplier<Map<String, Object>> command) {
+    public JsonNode replay(Scope scope, String operation, String key, Object input, Supplier<Map<String, Object>> command) {
         if (key == null || !key.matches("[A-Za-z0-9._:-]{1,120}")) {
             throw invalid("Supply an Idempotency-Key using 1 to 120 letters, digits or . _ : - characters.");
         }
@@ -183,7 +183,7 @@ class OpsDatabase {
         }
     }
 
-    static void match(String expected, long version) {
+    public static void match(String expected, long version) {
         if (expected == null) throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED, "Supply the current If-Match value.");
         if (!expected.equals("\"" + version + "\"")) throw stale();
     }
@@ -192,23 +192,23 @@ class OpsDatabase {
         return new ResponseStatusException(HttpStatus.PRECONDITION_FAILED, "This record changed. Reload it and retry.");
     }
 
-    static ResponseStatusException invalid(String message) {
+    public static ResponseStatusException invalid(String message) {
         return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
-    static ResponseStatusException conflict(String message) {
+    public static ResponseStatusException conflict(String message) {
         return new ResponseStatusException(HttpStatus.CONFLICT, message);
     }
 
-    static long number(Map<String, Object> row, String field) {
+    public static long number(Map<String, Object> row, String field) {
         return ((Number) row.get(field)).longValue();
     }
 
-    static BigDecimal decimal(Map<String, Object> row, String field) {
+    public static BigDecimal decimal(Map<String, Object> row, String field) {
         return (BigDecimal) row.get(field);
     }
 
-    static Map<String, Object> present(Map<String, Object> row) {
+    public static Map<String, Object> present(Map<String, Object> row) {
         var result = new LinkedHashMap<String, Object>();
         row.forEach((name, value) -> result.put(name, switch (value) {
             case Long integer -> integer.toString();
@@ -220,7 +220,7 @@ class OpsDatabase {
         return result;
     }
 
-    static Map<String, Object> v(Object... entries) {
+    public static Map<String, Object> v(Object... entries) {
         var args = new LinkedHashMap<String, Object>();
         for (int index = 0; index < entries.length; index += 2) {
             args.put((String) entries[index], entries[index + 1]);

@@ -108,8 +108,11 @@ class InboundPolicy {
             if (db.count("""
                     SELECT count(*) FROM putaway.putaway_assignment WHERE tenant_id = :tenant_id AND warehouse_id = :warehouse_id
                       AND destination_location_id = :location AND active
+                    """, scope, v("location", location)) > 0 || db.count("""
+                    SELECT count(*) FROM inventory.movement_line WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                      AND destination_location_id=:location AND active
                     """, scope, v("location", location)) > 0) {
-                throw conflict("Release active putaway reservations before changing this location.");
+                throw conflict("Release active stock placement reservations before changing this location.");
             }
             var stock = db.one("""
                     SELECT COALESCE(sum(quantity), 0) AS quantity FROM inventory.inventory_balance

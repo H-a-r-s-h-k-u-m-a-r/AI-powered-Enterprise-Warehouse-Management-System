@@ -10,6 +10,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.warehouseos.iam.Scope;
+import com.warehouseos.inventory.InventoryLedger;
 import static com.warehouseos.inbound.InboundOrders.*;
 import static com.warehouseos.inbound.OpsDatabase.*;
 
@@ -30,9 +31,9 @@ class DirectedPutaway {
     private final InboundPolicy policy;
     private final InboundOrders orders;
     private final PutawayCapacity capacity;
-    private final StockLedger stock;
+    private final InventoryLedger stock;
 
-    DirectedPutaway(OpsDatabase db, InboundPolicy policy, InboundOrders orders, PutawayCapacity capacity, StockLedger stock) {
+    DirectedPutaway(OpsDatabase db, InboundPolicy policy, InboundOrders orders, PutawayCapacity capacity, InventoryLedger stock) {
         this.db = db;
         this.policy = policy;
         this.orders = orders;
@@ -44,6 +45,7 @@ class DirectedPutaway {
     public Map<String, Object> plan(long tenant, long warehouse, Plan input) {
         var scope = lock(tenant, warehouse, PUTAWAY_EXECUTE);
         var balance = stockAtReceiving(scope, input.balanceId());
+        stock.unlocked(scope, number(balance, "location_id"), null);
         var item = orders.item(scope, number(balance, "item_id"));
         var settings = policy.required(scope);
         var activeStrategy = strategy(scope);
@@ -80,6 +82,7 @@ class DirectedPutaway {
         String ordering = (String) (activeStrategy == null ? settings.get("putaway_order") : activeStrategy.get("ordering"));
         var chosen = ordering.equals("CONSOLIDATE") ? eligible.stream().filter(PutawayCapacity.Candidate::existingItem)
                 .findFirst().orElse(eligible.getFirst()) : eligible.getFirst();
+        stock.unlocked(scope, chosen.location(), null);
         var task = db.insert(TASK, scope, v("task_type", "PUTAWAY", "status", "ASSIGNED",
                 "priority", number(settings, "default_priority"), "actor_id", db.actor()));
         long taskId = number(task, "id");

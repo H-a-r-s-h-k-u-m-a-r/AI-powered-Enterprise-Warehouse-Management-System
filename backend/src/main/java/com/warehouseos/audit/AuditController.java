@@ -41,6 +41,7 @@ public class AuditController {
             JOIN audit.entity_change change ON change.event_id = event.id
             WHERE (CAST(? AS bigint) IS NULL OR event.warehouse_id = CAST(? AS bigint))
               AND (CAST(? AS bigint) IS NULL OR event.tenant_id = CAST(? AS bigint))
+              AND (CAST(? AS uuid) IS NULL OR event.correlation_id = CAST(? AS uuid))
               AND (CAST(? AS text) IS NULL OR
                    (event.entity_type = 'item_master' AND event.entity_id = CAST(? AS bigint)) OR
                    (event.entity_type IN ('item_uom', 'item_packaging', 'item_dimension', 'item_barcode',
@@ -71,7 +72,8 @@ public class AuditController {
     public ResultPage<Event> events(@Valid @ModelAttribute CatalogPagination pagination,
             @RequestParam(required = false) @Positive Long warehouseId,
             @RequestParam(required = false) @Positive Long tenantId,
-            @RequestParam(required = false) @Positive Long masterItemId) {
+            @RequestParam(required = false) @Positive Long masterItemId,
+            @RequestParam(required = false) java.util.UUID correlationId) {
         access.withPermission(SessionAccess.READ_AUDIT);
         if (warehouseId != null) access.require(SessionAccess.READ_AUDIT, scopes.warehouse(warehouseId));
         if (tenantId != null && warehouseId == null) access.require(SessionAccess.READ_AUDIT, Scope.tenant(tenantId));
@@ -90,10 +92,10 @@ public class AuditController {
                 row.getString("tenant_id"), row.getString("warehouse_id"), row.getString("correlation_id"),
                 row.getObject("occurred_at", OffsetDateTime.class).toInstant().toString(),
                 snapshot(row.getString("before_values")), snapshot(row.getString("after_values"))),
-                warehouseId, warehouseId, tenantId, tenantId, masterItemId, masterItemId, masterItemId,
+                warehouseId, warehouseId, tenantId, tenantId, correlationId, correlationId, masterItemId, masterItemId, masterItemId,
                 actorId, page.getPageSize(), page.getOffset());
         long total = jdbc.queryForObject("SELECT count(*) " + VISIBLE, Long.class, warehouseId, warehouseId,
-                tenantId, tenantId, masterItemId, masterItemId, masterItemId, actorId);
+                tenantId, tenantId, correlationId, correlationId, masterItemId, masterItemId, masterItemId, actorId);
         return ResultPage.of(items, page, total);
     }
 

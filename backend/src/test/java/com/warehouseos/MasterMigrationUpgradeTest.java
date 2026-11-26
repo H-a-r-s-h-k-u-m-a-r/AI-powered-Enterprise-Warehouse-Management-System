@@ -68,7 +68,7 @@ class MasterMigrationUpgradeTest {
                         assertThat(tables.getInt(1)).isEqualTo(15);
                     }
                 }
-                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("17");
+                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("24");
             } finally {
                 ddl.executeUpdate("DROP DATABASE " + database);
             }

@@ -74,23 +74,7 @@ class InboundRead {
                 """, INBOUND_READ, "code, name", null),
         DIAGNOSTICS("diagnostics", "inbound.diagnostic_fact", INBOUND_READ, "kind, reference, detail", "kind"),
         BALANCES("inventory-balances", """
-                (SELECT b.*, d.item_id, d.lpn_id, lpn.code AS lpn_code, item.code AS item_code, lot.code AS lot_code,
-                         lot.expiration_date, loc.code AS location_code,
-                         (b.status = 'AVAILABLE' AND profile.kind = 'STORAGE' AND profile.status = 'ACTIVE'
-                             AND item.status = 'ACTIVE' AND assignment.status = 'ACTIVE'
-                             AND NOT EXISTS (SELECT 1 FROM inventory.inventory_hold h WHERE h.balance_id = b.id
-                                 AND h.released_at IS NULL)
-                             AND (lot.expiration_date IS NULL OR lot.expiration_date > (now() AT TIME ZONE 'UTC')::date))
-                             IS TRUE AS allocation_eligible
-                 FROM inventory.inventory_balance b
-                 JOIN inventory.lpn_detail d ON d.id = b.detail_id
-                 JOIN inventory.inventory_lpn lpn ON lpn.id = d.lpn_id
-                 JOIN master.item_master item ON item.id = d.item_id
-                 JOIN facility.location_master loc ON loc.id = b.location_id
-                 LEFT JOIN inventory.inventory_lot lot ON lot.id = d.lot_id
-                 LEFT JOIN master.item_warehouse assignment ON assignment.item_id = d.item_id
-                   AND assignment.tenant_id = b.tenant_id AND assignment.warehouse_id = b.warehouse_id
-                 LEFT JOIN config.location_profile profile ON profile.location_id = b.location_id)
+                (SELECT p.*, p.allocatable_quantity > 0 AS allocation_eligible FROM inventory.position p WHERE p.quantity > 0)
                 """, INVENTORY_READ, "item_code, lpn_code, lot_code, location_code", "status"),
         MOVEMENTS("inventory-transactions", """
                 (SELECT tx.*, i.code AS item_code, lpn.code AS lpn_code

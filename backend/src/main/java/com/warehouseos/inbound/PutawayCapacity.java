@@ -24,6 +24,11 @@ class PutawayCapacity {
 
     List<Candidate> evaluate(Scope scope, Map<String, Object> balance, Map<String, Object> item,
             Map<String, Object> policy, Long strategy, Long ignoredReservation) {
+        return evaluate(scope, balance, item, policy, strategy, ignoredReservation, null);
+    }
+
+    List<Candidate> evaluate(Scope scope, Map<String, Object> balance, Map<String, Object> item,
+            Map<String, Object> policy, Long strategy, Long ignoredReservation, Long ignoredMovement) {
         long itemId = number(balance, "item_id");
         var dims = db.optional("""
                 SELECT length_mm, width_mm, height_mm, weight_g FROM master.item_dimension
@@ -46,7 +51,7 @@ class PutawayCapacity {
                     FROM inventory.inventory_balance b JOIN inventory.lpn_detail d ON d.id = b.detail_id
                     LEFT JOIN master.item_dimension m ON m.tenant_id = d.tenant_id AND m.item_id = d.item_id
                      AND m.kind = 'EACH' AND m.status = 'ACTIVE'
-                   WHERE b.tenant_id = :tenant_id AND b.warehouse_id = :warehouse_id
+                   WHERE b.tenant_id = :tenant_id AND b.warehouse_id = :warehouse_id AND b.quantity > 0
                   UNION ALL
                   SELECT a.destination_location_id, d.item_id, d.lot_id, a.quantity,
                          a.reserved_weight_g, a.reserved_volume_mm3
@@ -54,6 +59,13 @@ class PutawayCapacity {
                     JOIN inventory.lpn_detail d ON d.id = b.detail_id
                    WHERE a.tenant_id = :tenant_id AND a.warehouse_id = :warehouse_id AND a.active
                      AND a.id IS DISTINCT FROM CAST(:ignore AS bigint)
+                  UNION ALL
+                  SELECT m.destination_location_id, d.item_id, d.lot_id, m.quantity,
+                         m.reserved_weight_g, m.reserved_volume_mm3
+                    FROM inventory.movement_line m JOIN inventory.inventory_balance b ON b.id = m.balance_id
+                    JOIN inventory.lpn_detail d ON d.id = b.detail_id
+                   WHERE m.tenant_id = :tenant_id AND m.warehouse_id = :warehouse_id AND m.active
+                      AND m.id IS DISTINCT FROM CAST(:ignored_movement AS bigint)
                 ), totals AS (
                   SELECT location_id, sum(quantity) AS units, sum(weight) AS weight, sum(volume) AS volume,
                          bool_or(item_id = :item) AS same_item, bool_or(item_id <> :item) AS mixed_item,
@@ -70,7 +82,8 @@ class PutawayCapacity {
                     AND rule.zone_id = loc.zone_id AND rule.strategy_id = CAST(:strategy AS bigint) AND rule.status = 'ACTIVE'
                  WHERE p.tenant_id = :tenant_id AND p.warehouse_id = :warehouse_id AND p.kind = 'STORAGE'
                  ORDER BY rank, loc.code, loc.id
-                """, scope, v("item", itemId, "lot", balance.get("lot_id"), "strategy", strategy, "ignore", ignoredReservation));
+                """, scope, v("item", itemId, "lot", balance.get("lot_id"), "strategy", strategy, "ignore", ignoredReservation,
+                        "ignored_movement", ignoredMovement));
         boolean zonesRequired = strategy != null && db.count("""
                 SELECT count(*) FROM putaway.putaway_rule WHERE tenant_id = :tenant_id AND warehouse_id = :warehouse_id
                   AND strategy_id = :strategy AND status = 'ACTIVE'

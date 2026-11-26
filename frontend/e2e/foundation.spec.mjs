@@ -299,6 +299,12 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
     await expect(viewer.getByRole('button', { name: 'Create purchase order' })).toHaveCount(0)
     await viewer.goto('/inbound/inventory-balances?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
+    await viewer.goto('/inventory/adjustments?tenant=' + tenant + '&warehouse=' + permitted)
+    await expect(viewer.getByRole('heading', { name: 'Inventory Adjustments' })).toBeVisible()
+    await expect(viewer.getByText('No records in this view.')).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Request adjustment', exact: true })).toHaveCount(0)
+    await viewer.goto('/inventory/details?tenant=' + tenant + '&warehouse=' + restricted)
+    await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
   } finally {
     await context.close()
     if (grantPath) expect((await request.delete(grantPath)).status()).toBe(204)
@@ -306,8 +312,8 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
   }
 })
 
-test('receives, inspects and puts away inventory through the authenticated RF workflows', async ({ page, protectedApi: request }) => {
-  test.setTimeout(120_000)
+test('receives, puts away, moves and counts inventory through authenticated RF workflows', async ({ page, protectedApi: request }) => {
+  test.setTimeout(180_000)
   const records = []
   const prefix = 'IN_E2E_' + randomUUID().slice(0, 8).toUpperCase()
   const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, 'Inbound verification tenant')
@@ -317,6 +323,7 @@ test('receives, inspects and puts away inventory through the authenticated RF wo
   const locations = '/api/v1/warehouses/' + warehouse + '/zones/' + zone + '/locations'
   const receiving = await createFixture(request, records, locations, 'RECEIVE', 'Receiving')
   const storage = await createFixture(request, records, locations, 'STORE', 'Storage')
+  const second = await createFixture(request, records, locations, 'SECOND', 'Second storage')
   const root = '/api/v1/inbound/tenants/' + tenant + '/warehouses/' + warehouse
   const master = '/api/v1/master/tenants/' + tenant
 
@@ -341,9 +348,9 @@ test('receives, inspects and puts away inventory through the authenticated RF wo
     putawayOrder: 'PRIORITY', defaultPriority: 1,
   } })
   expect(policy.status()).toBe(200)
-  for (const [id, kind, capacity] of [[receiving, 'RECEIVING'], [storage, 'STORAGE', '10']]) {
+  for (const [id, kind, capacity, priority] of [[receiving, 'RECEIVING'], [storage, 'STORAGE', '10', 1], [second, 'STORAGE', '10', 2]]) {
     const profile = await request.put(root + '/location-profiles/' + id, { headers: { 'If-Match': '"0"' },
-      data: { kind, capacity, status: 'ACTIVE', hazmatAllowed: false, priority: 1 } })
+      data: { kind, capacity, status: 'ACTIVE', hazmatAllowed: false, priority: priority ?? 1 } })
     expect(profile.status()).toBe(200)
   }
 
@@ -419,6 +426,77 @@ test('receives, inspects and puts away inventory through the authenticated RF wo
   await nav.getByRole('link', { name: 'Inbound Planner', exact: true }).click()
   await expect(page.getByText('Findings come from fixed checks on current warehouse records.')).toBeVisible()
   await expect(page.getByText('No records in this view.')).toBeVisible()
+
+  const inventory = page.getByRole('navigation', { name: 'Inventory', exact: true })
+  await page.goto('/inventory/summary' + scope)
+  await expect(row(page, 'LIVE-SKU')).toContainText('EA')
+  await inventory.getByRole('link', { name: 'Inventory Movements', exact: true }).click()
+  await edit('Plan movement', 'Save changes', async form => {
+    const lpns = await request.get('/api/v1/inventory/tenants/' + tenant + '/warehouses/' + warehouse + '/lpns')
+    expect(lpns.ok()).toBeTruthy()
+    const [plate] = (await lpns.json()).items
+    await form.getByLabel('License plate for a whole move', { exact: true }).selectOption(plate.id)
+    await form.getByLabel('Destination', { exact: true }).selectOption(second)
+  })
+  await edit('Start movement', 'Save changes')
+  await edit('RF confirm movement', 'Save scan', async form => {
+    const scan = form.getByLabel('Scan license plate', { exact: true })
+    await expect(scan).toBeFocused()
+    await scan.fill('RF-LPN-01')
+    await scan.press('Enter')
+    await expect(form.getByLabel('Scan destination', { exact: true })).toBeFocused()
+    await form.getByLabel('Scan destination', { exact: true }).fill('SECOND')
+  })
+  await expect(row(page, 'RF-LPN-01')).toContainText('CONFIRMED')
+  await inventory.getByRole('link', { name: 'Cycle Count Planner', exact: true }).click()
+  await edit('Schedule cycle count', 'Save changes', async form => {
+    await form.getByLabel('Plan code').fill('BROWSER-CYCLE')
+    await form.getByLabel('Location', { exact: true }).selectOption(second)
+  })
+  await edit('Open count', 'Save changes')
+  await inventory.getByRole('link', { name: 'Cycle Count Tasks', exact: true }).click()
+  await expect(page.getByRole('columnheader', { name: 'Expected quantity' })).toHaveCount(0)
+  await edit('Assign to me', 'Save changes')
+  await edit('RF submit count', 'Save scan', async form => {
+    await expect(form.getByLabel('Scan count location')).toBeFocused()
+    await form.getByLabel('Scan count location').fill('SECOND')
+    await form.getByLabel('Scan counted license plate').fill('RF-LPN-01')
+    await form.getByLabel('Base quantity').fill('1')
+  })
+  await expect(row(page, 'BROWSER-CYCLE')).toContainText('COUNTED')
+  await inventory.getByRole('link', { name: 'Cycle Count Planner', exact: true }).click()
+  await edit('Complete count', 'Save changes')
+  await expect(row(page, 'BROWSER-CYCLE')).toContainText('COMPLETED')
+  await inventory.getByRole('link', { name: 'Transaction History', exact: true }).click()
+  const selected = page.getByRole('row').filter({ hasText: 'RF-LPN-01' }).filter({ hasText: 'MOVE' }).first()
+  await selected.getByRole('button', { name: 'View record' }).click()
+  const detail = page.getByRole('region', { name: 'Record details' })
+  await expect(detail.getByText('Stock delta', { exact: true })).toBeVisible()
+  await detail.getByRole('link', { name: 'Audit history' }).click()
+  await expect(page.getByRole('heading', { name: 'Audit history' })).toBeVisible()
+  await expect(page.getByText('MOVE inventory_balance')).toBeVisible()
+  await page.goto('/inventory/reconciliations' + scope)
+  await page.getByRole('link', { name: 'WarehouseOS Snapshots' }).click()
+  await edit('Capture local snapshot', 'Save changes', form => form.getByLabel('Local control reference').fill('BROWSER-WMS'))
+  await expect(row(page, 'BROWSER-WMS')).toBeVisible()
+  await inventory.getByRole('link', { name: 'Inventory Reconciliation', exact: true }).click()
+  await edit('Import external CSV', 'Save changes', async form => {
+    const snapshot = form.getByLabel('WarehouseOS snapshot', { exact: true })
+    const option = snapshot.locator('option').filter({ hasText: 'BROWSER-WMS' })
+    await expect(option).toHaveCount(1)
+    await snapshot.selectOption(await option.getAttribute('value'))
+    await form.getByLabel('Source system').fill('BROWSER')
+    await form.getByLabel('External control reference').fill('BROWSER-EXTERNAL')
+    const localTime = new Date()
+    localTime.setMinutes(localTime.getMinutes() - localTime.getTimezoneOffset())
+    await form.getByLabel('External snapshot time').fill(localTime.toISOString().slice(0, 16))
+    await form.getByLabel('CSV content').fill('item,uom,quantity\nLIVE-SKU,EA,2\n')
+  })
+  await expect(row(page, 'BROWSER-EXTERNAL')).toContainText('REVIEW')
+  await row(page, 'BROWSER-EXTERNAL').getByRole('button', { name: 'View record' }).click()
+  await page.getByRole('region', { name: 'Record details' }).getByRole('link', { name: 'Reconciliation details' }).click()
+  await expect(page.getByRole('heading', { name: 'Reconciliation Findings' })).toBeVisible()
+  await expect(row(page, 'QUANTITY_DIFFERENCE')).toBeVisible()
 })
 
 test('maintains master data and views deterministic findings and audit history', async ({ page, protectedApi: request }) => {

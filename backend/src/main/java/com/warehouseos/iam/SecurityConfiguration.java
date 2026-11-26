@@ -51,7 +51,7 @@ class SecurityConfiguration {
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/api/v1/me", "/api/v1/me/warehouses", "/api/v1/tenants/**",
                                 "/api/v1/companies/**", "/api/v1/warehouses/**", "/api/v1/iam/**",
-                                "/api/v1/audit/**", "/api/v1/master/**", "/api/v1/inbound/**").authenticated()
+                                "/api/v1/audit/**", "/api/v1/master/**", "/api/v1/inbound/**", "/api/v1/inventory/**").authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> reject(audit, response, 401))

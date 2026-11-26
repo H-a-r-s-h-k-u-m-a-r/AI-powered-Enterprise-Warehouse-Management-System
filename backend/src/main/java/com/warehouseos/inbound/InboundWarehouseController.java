@@ -23,8 +23,8 @@ class InboundWarehouseController {
               AND EXISTS (
                   SELECT 1 FROM iam.user_role grant_role JOIN iam.role_permission link ON link.role_id = grant_role.role_id
                   JOIN iam.permission_master p ON p.id = link.permission_id
-                  WHERE grant_role.user_id = ? AND p.code IN ('inbound.read','receiving.execute','quality.read',
-                      'inventory.read','putaway.read','inbound.policy.write')
+                  WHERE grant_role.user_id = ? AND (CASE WHEN ? THEN p.code LIKE 'inventory.%'
+                    ELSE p.code IN ('inbound.read','receiving.execute','quality.read','inventory.read','putaway.read','inbound.policy.write') END)
                     AND (grant_role.scope = 'GLOBAL' OR (grant_role.tenant_id = c.tenant_id
                         AND (grant_role.warehouse_id IS NULL OR grant_role.warehouse_id = w.id))))
             """;
@@ -36,23 +36,26 @@ class InboundWarehouseController {
         this.access = access;
     }
 
-    @GetMapping("/api/v1/inbound/warehouses")
+    @GetMapping({"/api/v1/inbound/warehouses", "/api/v1/inventory/warehouses"})
     @Transactional(readOnly = true)
     public ResultPage<Choice> warehouses(@Valid @ModelAttribute CatalogPagination pagination,
-            @RequestParam(defaultValue = "") @Size(max = 100) String q) {
-        if (access.grants().stream().noneMatch(grant -> java.util.Set.of("inbound.read", "receiving.execute",
-                "quality.read", "inventory.read", "putaway.read", "inbound.policy.write").contains(grant.permission()))) {
-            throw new AccessDeniedException("This identity has no inbound warehouse scope.");
+            @RequestParam(defaultValue = "") @Size(max = 100) String q, jakarta.servlet.http.HttpServletRequest request) {
+        boolean inventory = request.getRequestURI().endsWith("/inventory/warehouses");
+        var inboundPermissions = java.util.Set.of("inbound.read", "receiving.execute", "quality.read",
+                "inventory.read", "putaway.read", "inbound.policy.write");
+        if (access.grants().stream().noneMatch(grant -> inventory ? grant.permission().startsWith("inventory.")
+                : inboundPermissions.contains(grant.permission()))) {
+            throw new AccessDeniedException("This identity has no operating warehouse scope.");
         }
         var page = pagination.toPageRequest();
         long actor = access.actor().id();
-        long total = jdbc.queryForObject("SELECT count(*) " + FROM, Long.class, q, actor);
+        long total = jdbc.queryForObject("SELECT count(*) " + FROM, Long.class, q, actor, inventory);
         var items = jdbc.query("""
                 SELECT w.id, w.code, w.name, tenant.id AS tenant_id, tenant.name AS tenant_name
                 """ + FROM + " ORDER BY tenant.code, w.code, w.id LIMIT ? OFFSET ?",
                 (row, number) -> new Choice(row.getString("id"), row.getString("tenant_id"),
                         row.getString("tenant_name"), row.getString("code"), row.getString("name")),
-                q, actor, page.getPageSize(), page.getOffset());
+                q, actor, inventory, page.getPageSize(), page.getOffset());
         return ResultPage.of(items, page, total);
     }
 }

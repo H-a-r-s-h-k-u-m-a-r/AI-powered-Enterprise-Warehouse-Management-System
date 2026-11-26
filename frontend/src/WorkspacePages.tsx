@@ -69,9 +69,11 @@ export function AuditScreen({ canReadSecurity }: { canReadSecurity: boolean }) {
   const [params, setParams] = useSearchParams()
   const security = canReadSecurity && params.get('view') === 'security'
   const warehouse = params.get('warehouseId')
+  const correlation = params.get('correlationId')
   const [page, setPage] = useState(0)
   const path = '/api/v1/audit/' + (security ? 'security' : 'events') + '?page=' + page
     + (!security && warehouse ? '&warehouseId=' + encodeURIComponent(warehouse) : '')
+    + (!security && correlation ? '&correlationId=' + encodeURIComponent(correlation) : '')
   const result = useResource<ResultPage<AuditEvent>>(path)
 
   function select(showSecurity: boolean) {
@@ -86,6 +88,7 @@ export function AuditScreen({ canReadSecurity }: { canReadSecurity: boolean }) {
       <button aria-pressed={security} onClick={() => select(true)}>Security events</button>
     </div>}
     {warehouse && !security && <p><Link to="/audit" onClick={() => setPage(0)}>Remove warehouse filter</Link></p>}
+    {correlation && !security && <p>Correlation ID <code>{correlation}</code></p>}
     {!result && <p role="status">Loading audit events…</p>}
     {result?.error && <p className="error-message" role="alert">{result.error}</p>}
     {result?.data && <section className="table-panel">

@@ -27,6 +27,35 @@ CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
 SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$';
 DELETE FROM event.operation_key WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM event.outbox_event WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+DO $inventory$
+BEGIN
+    IF to_regclass('inventory.hold_history') IS NOT NULL THEN
+        DELETE FROM inventory.hold_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('inventory.count_plan') IS NOT NULL THEN
+        DELETE FROM inventory.count_variance WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.count_result WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.count_task WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.count_location WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.physical_session WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.count_plan WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('inventory.movement_request') IS NOT NULL THEN
+        DELETE FROM inventory.movement_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.movement_serial WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.movement_line WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.movement_request WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('inventory.stock_snapshot') IS NOT NULL THEN
+        DELETE FROM inventory.reconciliation_evidence WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.reconciliation_detail WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.external_snapshot_line WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.reconciliation_session WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.snapshot_line WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.stock_snapshot WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+END
+$inventory$;
 DELETE FROM putaway.putaway_confirmation WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM putaway.putaway_exception WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM putaway.putaway_candidate WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);

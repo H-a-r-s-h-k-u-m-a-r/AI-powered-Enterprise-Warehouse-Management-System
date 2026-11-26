@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.warehouseos.iam.Scope;
+import com.warehouseos.inventory.InventoryLedger;
 import static com.warehouseos.inbound.InboundOrders.requireStatus;
 import static com.warehouseos.inbound.OpsDatabase.*;
 
@@ -17,9 +18,9 @@ class InboundQuality {
     record Resolution(@Positive Long reasonCodeId, @NotBlank @Size(max = 500) String notes) {}
 
     private final OpsDatabase db;
-    private final StockLedger stock;
+    private final InventoryLedger stock;
 
-    InboundQuality(OpsDatabase db, StockLedger stock) {
+    InboundQuality(OpsDatabase db, InventoryLedger stock) {
         this.db = db;
         this.stock = stock;
     }

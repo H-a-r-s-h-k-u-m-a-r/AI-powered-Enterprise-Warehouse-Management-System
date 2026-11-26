@@ -153,7 +153,7 @@ class CatalogPolicyPostgresTest {
         servicePrincipal(subject);
         assertThat(facilities.listWarehouses(company, PAGE).items()).extracting(CatalogItem::id)
                 .containsExactly(Long.toString(warehouse));
-        assertThat(audit.events(PAGE, warehouse, null, null).totalElements()).isPositive();
+        assertThat(audit.events(PAGE, warehouse, null, null, null).totalElements()).isPositive();
 
         servicePrincipal(administrator);
         identity.revoke(userId, Long.parseLong(grant.id()));

@@ -158,3 +158,6 @@ th:last-child { text-align: right; }
   .topbar-section { display: none; }
   th, td { padding: .65rem .75rem; }
 }
+.ops-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .85rem 1.2rem; }
+.ops-detail dt { font-weight: 600; }
+.ops-detail dd { margin: .25rem 0 0; overflow-wrap: anywhere; }

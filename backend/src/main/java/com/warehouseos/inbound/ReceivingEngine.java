@@ -11,6 +11,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.warehouseos.iam.Scope;
+import com.warehouseos.inventory.InventoryLedger;
 import tools.jackson.databind.JsonNode;
 import static com.warehouseos.inbound.InboundOrders.*;
 import static com.warehouseos.inbound.OpsDatabase.*;
@@ -31,10 +32,10 @@ class ReceivingEngine {
     private final OpsDatabase db;
     private final InboundPolicy policy;
     private final InboundOrders orders;
-    private final StockLedger stock;
+    private final InventoryLedger stock;
     private final InboundQuality quality;
 
-    ReceivingEngine(OpsDatabase db, InboundPolicy policy, InboundOrders orders, StockLedger stock, InboundQuality quality) {
+    ReceivingEngine(OpsDatabase db, InboundPolicy policy, InboundOrders orders, InventoryLedger stock, InboundQuality quality) {
         this.db = db;
         this.policy = policy;
         this.orders = orders;

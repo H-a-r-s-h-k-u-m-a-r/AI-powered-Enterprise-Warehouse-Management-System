@@ -26,6 +26,8 @@ Master Data uses a typed JDBC repository for scoped pagination, exact decimals, 
 
 Inbound, quality, foundational inventory, and putaway run in one modular Spring transaction boundary. Operational writes lock the warehouse anchor before validating stock, dock occupancy, tolerances, or destination capacity. Receiving pins a policy revision and uses a durable idempotency key. Putaway revalidates its reservation and posts a location move without changing physical on-hand. The application commits inventory history, business audit, and outbox events with the originating warehouse transition. See the [Inbound module contract](inbound.md).
 
+Phase 7 centralizes physical stock writes in InventoryLedger. Inventory position projections derive availability from active assignments, location, holds, reservations, expiry and operating locks. Inventory movement and putaway share capacity checks. Count variances post corrections through the adjustment workflow with independent approval. The inventory transaction boundary includes audit and durable outbox records. See the [Inventory data dictionary and API](inventory.md).
+
 ## Warehouse Copilot
 
 The React application will provide a chat entry point and contextual AI columns on operational pages, including wave risk, probable cause, and suggested actions. A request such as “Help me plan today's waves” resolves to a scoped intent, reads the relevant orders and warehouse policies through registered tools, and returns a draft plan with links to the corresponding WMS screens. Release, adjustment, retry, and shipment confirmation flow through authorized business APIs with explicit approval and audit records.
@@ -39,6 +41,8 @@ Maintain a versioned data dictionary of table relationships, operational statuse
 Phase 5 provides the first business metadata and deterministic quality rules for missing dimensions, invalid unit conversions, incomplete packaging, and missing warehouse configuration. The quality endpoint reads within the caller's scope and returns rule identifiers and concrete findings. Copilot and predictive diagnostics remain planned.
 
 Phase 6 adds a scoped diagnostic read model for overdue ASNs, receipt exceptions, idle receipts, missing putaway work, failed location selection, quarantine, and missing confirmation evidence. The Inbound Planner reports the observed state and the matching rule.
+
+Phase 7 adds scoped inventory integrity findings and read-only evidence for balances, commitments, counts, expiry, reconciliation and missing confirmations. Imported snapshots preserve raw rows, normalized base quantities and the ledger interval used in comparison. The support SQL and API return deterministic findings for later incident tooling. Corrections use the authorized adjustment workflow.
 
 - **Stuck wave allocation** Correlate wave state, allocation progress and exceptions, inventory availability, job execution, and approved lock telemetry. Return the supporting observations, likely cause, and an authorized retry or escalation path.
 - **Load failing to close or dispatch** Compare assigned and loaded cartons, scan confirmations, shipment state, and integration events. Identify the missing transition and link to the relevant work item or approved recovery action.

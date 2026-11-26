@@ -39,6 +39,13 @@
 - V11–V17 add PO/ASN planning, docks, versioned warehouse policies, operating locations, receiving, foundational inventory, quality, task execution, and a durable event outbox.
 - Authenticated React screens cover the inbound workspace, RF receiving and putaway, stock views, and the Inbound Planner's deterministic findings.
 - Passed 32 backend tests, the TypeScript/Vite production build, and all six authenticated Edge tests without skips. The disposable V2–V17 upgrade preserved seeded catalog records. The development database remained at V2.
+
+## Phase 7 — Enterprise Inventory Management
+
+- V18–V24 centralize the stock ledger and add reservations, approved corrections, holds, whole and split LPN moves, count locks and physical sessions, external snapshot reconciliation, aging and expiry, and scoped diagnostics.
+- Inventory uses the same Keycloak identity and warehouse grants as Inbound. The React workspace exposes 16 primary views, scanner forms, linked evidence, and transaction audit history.
+- Passed 39 backend tests, the TypeScript/Vite production build, all six authenticated Edge tests, and the bounded diagnostic SQL templates. The isolated V2–V24 upgrade preserved the seeded catalog. The development database remained at V2.
+- Progress is 13 of 24 verified capability groups. Outbound order management is next. In-transit accounting and actual RMS integration are deferred.
 - The verified ledger is 12 of 24 groups, or 50%. Inventory and warehouse policy management remain partial. Full inventory management is the next planned milestone.
 
 ## Planned
