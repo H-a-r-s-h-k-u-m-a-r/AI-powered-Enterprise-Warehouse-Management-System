@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
-import { CatalogError, deleteItem, loadCatalog, saveItem } from './catalog'
+import { useSearchParams } from 'react-router-dom'
+import { permits } from './auth'
+import type { Session } from './auth'
+import { CatalogError, deleteItem, loadCatalog, read, saveItem } from './catalog'
 import type { CatalogItem, CatalogPage, CatalogWrite } from './catalog'
 
 const levels = [
@@ -30,7 +33,7 @@ function errorMessage(error: unknown) {
   return error instanceof CatalogError ? error.message : 'The server could not be reached. Try again.'
 }
 
-function BackendStatus() {
+export function BackendStatus() {
   const [status, setStatus] = useState('Checking backend')
 
   useEffect(() => {
@@ -75,7 +78,7 @@ function CatalogEditor({ editor, level, path, onClose, onSaved }: {
       if (editor.action === 'delete') {
         await deleteItem(path, editor.record.id)
       } else {
-        await saveItem(path, input, record?.id)
+        await saveItem(path, input, record)
       }
       onSaved(deleting)
     } catch (error) {
@@ -118,7 +121,14 @@ function CatalogEditor({ editor, level, path, onClose, onSaved }: {
   )
 }
 
-function Catalog({ level, path, onOpen }: { level: Level; path: string; onOpen: (record: CatalogItem) => void }) {
+function Catalog({ level, path, onOpen, allowCreate, canEdit, canDelete }: {
+  level: Level
+  path: string
+  onOpen: (record: CatalogItem) => void
+  allowCreate: boolean
+  canEdit: (record: CatalogItem) => boolean
+  canDelete: (record: CatalogItem) => boolean
+}) {
   const [query, setQuery] = useState({ page: 0, revision: 0 })
   const [load, setLoad] = useState<Load>({ status: 'loading' })
   const [editor, setEditor] = useState<Editor | null>(null)
@@ -156,10 +166,10 @@ function Catalog({ level, path, onOpen }: { level: Level; path: string; onOpen: 
             <p className="record-count">{`${load.result.totalElements} ${load.result.totalElements === 1 ? 'record' : 'records'}`}</p>
           )}
         </div>
-        <button className="primary" disabled={load.status !== 'ready' || Boolean(editor)}
+        {allowCreate && <button className="primary" disabled={load.status !== 'ready' || Boolean(editor)}
           onClick={() => { setNotice(''); setEditor({ action: 'create' }) }}>
           + Add {level.item}
-        </button>
+        </button>}
       </div>
       {notice && <p className="notice" role="status">{notice}</p>}
       {editor && <CatalogEditor
@@ -186,12 +196,12 @@ function Catalog({ level, path, onOpen }: { level: Level; path: string; onOpen: 
                       <td>{record.name}</td>
                       <td className="row-actions">
                         {level.next && <button disabled={Boolean(editor)} onClick={() => onOpen(record)}>Open {level.next.toLowerCase()}</button>}
-                        <button disabled={Boolean(editor)} onClick={() => { setNotice(''); setEditor({ action: 'edit', record }) }}>
+                        {canEdit(record) && <button disabled={Boolean(editor)} onClick={() => { setNotice(''); setEditor({ action: 'edit', record }) }}>
                           Edit<span className="sr-only"> {record.code}</span>
-                        </button>
-                        <button disabled={Boolean(editor)} onClick={() => { setNotice(''); setEditor({ action: 'delete', record }) }}>
+                        </button>}
+                        {canDelete(record) && <button disabled={Boolean(editor)} onClick={() => { setNotice(''); setEditor({ action: 'delete', record }) }}>
                           Delete<span className="sr-only"> {record.code}</span>
-                        </button>
+                        </button>}
                       </td>
                     </tr>
                   ))}
@@ -213,18 +223,54 @@ function Catalog({ level, path, onOpen }: { level: Level; path: string; onOpen: 
   )
 }
 
-export function App() {
-  const [scope, setScope] = useState<CatalogItem[]>([])
+type ScopeLoad = { key: string; records: CatalogItem[]; error?: string }
+
+export function CatalogWorkspace({ session }: { session: Session }) {
+  const [search, setSearch] = useSearchParams()
+  const scopeKey = search.get('scope') ?? ''
+  const [selection, setSelection] = useState<ScopeLoad>({ key: '', records: [] })
+
+  useEffect(() => {
+    if (selection.key === scopeKey) return
+    const request = new AbortController()
+    async function openScope() {
+      try {
+        const ids = scopeKey === '' ? [] : scopeKey.split(',')
+        if (ids.length > 4 || ids.some(id => !/^[1-9][0-9]{0,18}$/.test(id))) {
+          throw new CatalogError('This catalog link is invalid.')
+        }
+        const records: CatalogItem[] = []
+        for (const id of ids) {
+          records.push(await read<CatalogItem>(collectionPath(records) + '/' + id, request.signal))
+        }
+        if (!request.signal.aborted) setSelection({ key: scopeKey, records })
+      } catch (error) {
+        if (!request.signal.aborted) setSelection({ key: scopeKey, records: [], error: errorMessage(error) })
+      }
+    }
+    void openScope()
+    return () => request.abort()
+  }, [scopeKey, selection.key])
+
+  function setScope(records: CatalogItem[]) {
+    const key = records.map(record => record.id).join(',')
+    setSelection({ key, records })
+    setSearch(key ? { scope: key } : {})
+  }
+
+  if (selection.key !== scopeKey) return <main><p role="status">Opening catalog…</p></main>
+  if (selection.error) return <main><p role="alert">{selection.error}</p>
+    <button onClick={() => setScope([])}>Return to tenants</button></main>
+
+  const scope = selection.records
   const path = collectionPath(scope)
   const level = levels[scope.length]
+  const write = (tenantId?: string, warehouseId?: string) => permits(session, 'catalog.write', tenantId, warehouseId)
+  const canEdit = (record: CatalogItem) => write(scope[0]?.id ?? record.id, scope[2]?.id ?? (
+    level.item === 'warehouse' ? record.id : undefined
+  ))
 
   return (
-    <>
-      <header className="topbar">
-        <div className="brand"><span className="brand-mark" aria-hidden="true">W</span><span>WarehouseOS</span></div>
-        <span className="topbar-section">Administration</span>
-        <BackendStatus />
-      </header>
       <div className="workspace">
         <aside className="sidebar">
           <nav aria-label="Enterprise foundation">
@@ -254,9 +300,10 @@ export function App() {
               </ol>
             </nav>
           )}
-          <Catalog key={path} level={level} path={path} onOpen={record => setScope([...scope, record])} />
+          <Catalog key={path} level={level} path={path} onOpen={record => setScope([...scope, record])}
+            allowCreate={write(scope[0]?.id, scope[2]?.id)} canEdit={canEdit}
+            canDelete={record => level.item === 'tenant' ? write() : canEdit(record)} />
         </main>
       </div>
-    </>
   )
 }

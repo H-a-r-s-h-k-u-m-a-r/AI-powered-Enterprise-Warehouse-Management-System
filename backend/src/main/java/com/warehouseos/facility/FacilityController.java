@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,8 +40,8 @@ public class FacilityController {
     }
 
     @GetMapping("/companies/{companyId}/warehouses/{id}")
-    CatalogItem getWarehouse(@PathVariable @Positive long companyId, @PathVariable @Positive long id) {
-        return directory.getWarehouse(companyId, id);
+    ResponseEntity<CatalogItem> getWarehouse(@PathVariable @Positive long companyId, @PathVariable @Positive long id) {
+        return directory.getWarehouse(companyId, id).response();
     }
 
     @PostMapping("/companies/{companyId}/warehouses")
@@ -49,9 +50,10 @@ public class FacilityController {
     }
 
     @PutMapping("/companies/{companyId}/warehouses/{id}")
-    CatalogItem updateWarehouse(@PathVariable @Positive long companyId, @PathVariable @Positive long id,
+    ResponseEntity<CatalogItem> updateWarehouse(@PathVariable @Positive long companyId, @PathVariable @Positive long id,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @Valid @RequestBody CatalogWrite input) {
-        return directory.updateWarehouse(companyId, id, input);
+        return directory.updateWarehouse(companyId, id, ifMatch, input).response();
     }
 
     @DeleteMapping("/companies/{companyId}/warehouses/{id}")
@@ -66,8 +68,8 @@ public class FacilityController {
     }
 
     @GetMapping("/warehouses/{warehouseId}/zones/{id}")
-    CatalogItem getZone(@PathVariable @Positive long warehouseId, @PathVariable @Positive long id) {
-        return directory.getZone(warehouseId, id);
+    ResponseEntity<CatalogItem> getZone(@PathVariable @Positive long warehouseId, @PathVariable @Positive long id) {
+        return directory.getZone(warehouseId, id).response();
     }
 
     @PostMapping("/warehouses/{warehouseId}/zones")
@@ -76,9 +78,10 @@ public class FacilityController {
     }
 
     @PutMapping("/warehouses/{warehouseId}/zones/{id}")
-    CatalogItem updateZone(@PathVariable @Positive long warehouseId, @PathVariable @Positive long id,
+    ResponseEntity<CatalogItem> updateZone(@PathVariable @Positive long warehouseId, @PathVariable @Positive long id,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @Valid @RequestBody CatalogWrite input) {
-        return directory.updateZone(warehouseId, id, input);
+        return directory.updateZone(warehouseId, id, ifMatch, input).response();
     }
 
     @DeleteMapping("/warehouses/{warehouseId}/zones/{id}")
@@ -93,8 +96,8 @@ public class FacilityController {
     }
 
     @GetMapping("/warehouses/{warehouseId}/zones/{zoneId}/locations/{id}")
-    CatalogItem getLocation(@PathVariable @Positive long warehouseId, @PathVariable @Positive long zoneId, @PathVariable @Positive long id) {
-        return directory.getLocation(warehouseId, zoneId, id);
+    ResponseEntity<CatalogItem> getLocation(@PathVariable @Positive long warehouseId, @PathVariable @Positive long zoneId, @PathVariable @Positive long id) {
+        return directory.getLocation(warehouseId, zoneId, id).response();
     }
 
     @PostMapping("/warehouses/{warehouseId}/zones/{zoneId}/locations")
@@ -103,9 +106,10 @@ public class FacilityController {
     }
 
     @PutMapping("/warehouses/{warehouseId}/zones/{zoneId}/locations/{id}")
-    CatalogItem updateLocation(@PathVariable @Positive long warehouseId, @PathVariable @Positive long zoneId, @PathVariable @Positive long id,
+    ResponseEntity<CatalogItem> updateLocation(@PathVariable @Positive long warehouseId, @PathVariable @Positive long zoneId, @PathVariable @Positive long id,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @Valid @RequestBody CatalogWrite input) {
-        return directory.updateLocation(warehouseId, zoneId, id, input);
+        return directory.updateLocation(warehouseId, zoneId, id, ifMatch, input).response();
     }
 
     @DeleteMapping("/warehouses/{warehouseId}/zones/{zoneId}/locations/{id}")

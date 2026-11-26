@@ -19,6 +19,14 @@
 - The React TypeScript production build and both Edge browser tests passed. The browser tests exercised the hierarchy, validation, editing and deletion, and warehouse pagination through the real APIs.
 - Flyway applied V1 and V2 to the new test database and upgraded the existing development database from V1 to V2. The development catalog returned HTTP 200.
 
+## Phase 4 — Identity, Warehouse Access, and Audit
+
+- Created the initial local commit after rerunning the complete Phase 3 build and test baseline.
+- Applied V3–V5 to the test database for IAM, audit history, optimistic locking, and restricted runtime grants.
+- Verified the official Keycloak 26.8.2 ZIP, imported the WarehouseOS realm, and checked loopback OIDC discovery and RSA keys on Java 21.
+- Accepted Phase 4 with 18 backend tests and 4 authenticated Edge tests passing without skips. Both builds passed. The Edge suite covered login, refresh, logout, scoped navigation, IAM edits, audit history, and catalog workflows.
+- Confirmed test catalog cleanup and left the development database unchanged. The capability ledger advances to 10 of 24 verified groups, or 42%. Master data management remains pending.
+
 ## Planned
 
 - Authentication and warehouse-scoped role enforcement before shared use.

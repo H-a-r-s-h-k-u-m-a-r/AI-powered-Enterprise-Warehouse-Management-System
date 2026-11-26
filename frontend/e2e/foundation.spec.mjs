@@ -1,5 +1,43 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test } from '@playwright/test'
+import { expect, request as apiRequest, test as base } from '@playwright/test'
+
+async function signIn(page, username, password) {
+  await page.goto('/catalog')
+  await expect(page.getByRole('heading', { name: 'Sign in to WarehouseOS' })).toBeVisible()
+  await page.getByRole('button', { name: 'Sign in with Keycloak' }).click()
+  const usernameField = page.locator('#username')
+  const passwordField = page.locator('#password')
+  await expect(usernameField).toBeVisible()
+  await expect(passwordField).toBeVisible()
+  await usernameField.fill(username)
+  try { await passwordField.fill(password) }
+  catch { throw new Error('The Keycloak password field could not be filled.') }
+  const session = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/me'
+    && response.request().method() === 'GET')
+  await page.locator('#kc-login').click()
+  const response = await session
+  expect(response.status()).toBe(200)
+  expect((await response.json()).testDatabase, 'Browser tests require warehouse_os_test').toBe(true)
+  return response
+}
+
+const test = base.extend({
+  protectedApi: async ({ page, baseURL }, use) => {
+    const response = await signIn(page, process.env.WAREHOUSE_E2E_USERNAME, process.env.WAREHOUSE_E2E_PASSWORD)
+    const authorization = process.env.WAREHOUSE_TEST_ADMIN_TOKEN
+      ? 'Bearer ' + process.env.WAREHOUSE_TEST_ADMIN_TOKEN
+      : await response.request().headerValue('Authorization')
+    if (!authorization) throw new Error('Authenticated browser request is missing its bearer token.')
+    const authenticated = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { Authorization: authorization } })
+    try {
+      const fixtureSession = await authenticated.get('/api/v1/me')
+      expect(fixtureSession.status()).toBe(200)
+      expect((await fixtureSession.json()).testDatabase, 'Fixture API must use warehouse_os_test').toBe(true)
+      await use(authenticated)
+    }
+    finally { await authenticated.dispose() }
+  },
+})
 
 function fixture() {
   return 'E2E_' + randomUUID().slice(0, 8).toUpperCase()
@@ -21,7 +59,15 @@ async function removeFixtures(request, records) {
   }
 }
 
-test('creates the hierarchy and manages a location through the browser', async ({ page, request }) => {
+async function createFixture(request, records, path, code, name) {
+  const response = await request.post(path, { data: { code, name } })
+  expect(response.status()).toBe(201)
+  const result = await response.json()
+  records.push(path + '/' + result.id)
+  return result.id
+}
+
+test('creates the hierarchy and manages a location through the browser', async ({ page, protectedApi: request }) => {
   const records = []
   const key = fixture()
 
@@ -34,21 +80,26 @@ test('creates the hierarchy and manages a location through the browser', async (
       && new URL(response.url()).pathname.startsWith('/api/v1/'))
     await editor.getByRole('button', { name: 'Save', exact: true }).click()
     const response = await saved
-    expect(response.status(), await response.text()).toBe(201)
-    const result = await response.json()
-    records.push(new URL(response.url()).pathname + '/' + result.id)
+    expect(response.status()).toBe(201)
+    const created = response.headers().location
+    expect(created).toBeTruthy()
+    records.push(new URL(created, response.url()).pathname)
     await expect(row(page, code)).toContainText(name)
   }
 
   try {
-    await page.goto('/')
     await expect(page.getByRole('heading', { name: 'Tenants', exact: true })).toBeVisible()
     await add('tenant', key, 'Browser test tenant')
     await openChild(page, key, 'Companies')
     await add('company', 'COMPANY', 'Browser test company')
     await openChild(page, 'COMPANY', 'Warehouses')
     await add('warehouse', 'NORTH', 'North warehouse')
-    await openChild(page, 'NORTH', 'Zones')
+    await page.getByRole('navigation', { name: 'Application', exact: true })
+      .getByRole('link', { name: 'Warehouses', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Select a warehouse' })).toBeVisible()
+    await page.getByRole('row').filter({ hasText: 'Browser test tenant' })
+      .getByRole('link', { name: 'Open zones' }).click()
+    await expect(page.getByRole('heading', { name: 'Zones', exact: true })).toBeVisible()
     await add('zone', 'PICK', 'Picking area')
     await openChild(page, 'PICK', 'Locations')
 
@@ -78,26 +129,20 @@ test('creates the hierarchy and manages a location through the browser', async (
   }
 })
 
-test('moves between warehouse pages backed by PostgreSQL', async ({ page, request }) => {
+test('moves between warehouse pages backed by PostgreSQL', async ({ page, protectedApi: request }) => {
   const records = []
   const key = fixture()
 
-  async function create(path, code, name) {
-    const response = await request.post(path, { data: { code, name } })
-    expect(response.status(), await response.text()).toBe(201)
-    const result = await response.json()
-    records.push(path + '/' + result.id)
-    return result.id
-  }
-
   try {
-    const tenantId = await create('/api/v1/tenants', key, 'Pagination tenant')
-    const companyId = await create('/api/v1/tenants/' + tenantId + '/companies', 'COMPANY', 'Pagination company')
+    const tenantId = await createFixture(request, records, '/api/v1/tenants', key, 'Pagination tenant')
+    const companyId = await createFixture(request, records, '/api/v1/tenants/' + tenantId + '/companies',
+      'COMPANY', 'Pagination company')
     for (let index = 1; index <= 21; index++) {
       const code = 'WAREHOUSE_' + String(index).padStart(2, '0')
-      await create('/api/v1/companies/' + companyId + '/warehouses', code, 'Warehouse ' + index)
+      await createFixture(request, records, '/api/v1/companies/' + companyId + '/warehouses',
+        code, 'Warehouse ' + index)
     }
-    await page.goto('/')
+    await page.reload()
     await openChild(page, key, 'Companies')
     await openChild(page, 'COMPANY', 'Warehouses')
     await expect(row(page, 'WAREHOUSE_01')).toBeVisible()
@@ -108,6 +153,142 @@ test('moves between warehouse pages backed by PostgreSQL', async ({ page, reques
     await page.getByRole('button', { name: 'Previous', exact: true }).click()
     await expect(row(page, 'WAREHOUSE_01')).toBeVisible()
   } finally {
+    await removeFixtures(request, records)
+  }
+})
+
+test('opens IAM and audit pages and protects routes after logout', async ({ page, protectedApi }) => {
+  expect((await protectedApi.get('/api/v1/iam/permissions')).ok()).toBe(true)
+  const link = page.getByRole('link', { name: 'Identity and access' })
+  let refreshSession
+  if (process.env.WAREHOUSE_E2E_VERIFY_REFRESH === 'true') {
+    await expect(page.getByRole('heading', { name: 'Tenants', exact: true })).toBeVisible()
+    await page.waitForTimeout(8_000)
+    const refresh = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/token')
+      && new URLSearchParams(response.request().postData() ?? '').get('grant_type') === 'refresh_token')
+    await link.click()
+    const response = await refresh
+    expect(response.status()).toBe(200)
+    refreshSession = { endpoint: response.url(), token: (await response.json()).refresh_token }
+  } else {
+    await link.click()
+  }
+  await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible()
+
+  const subject = process.env.WAREHOUSE_E2E_ONBOARDING_SUBJECT
+  if (subject) {
+    const enrolled = page.getByRole('row').filter({ has: page.getByRole('cell', { name: subject, exact: true }) })
+    const users = await (await protectedApi.get('/api/v1/iam/users?size=100')).json()
+    if (!users.items.some(user => user.subject === subject)) {
+      await page.getByRole('button', { name: 'Add user', exact: true }).click()
+      await page.getByLabel('Keycloak subject').fill(subject)
+      await page.getByLabel('Display name').fill('Browser enrolled identity')
+      await page.getByRole('button', { name: 'Save user' }).click()
+    }
+    await expect(enrolled).toBeVisible()
+    await enrolled.getByRole('button', { name: 'Edit user' }).click()
+    await page.getByLabel('Display name').fill('Browser verified identity')
+    await page.getByRole('button', { name: 'Save user' }).click()
+    await expect(enrolled).toContainText('Browser verified identity')
+  }
+
+  await page.getByRole('link', { name: 'Roles', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Roles', exact: true })).toBeVisible()
+  const roleCode = fixture()
+  await page.getByRole('button', { name: 'Add role' }).click()
+  await page.getByLabel('Role code').fill(roleCode)
+  await page.getByLabel('Role name').fill('Browser operator')
+  await page.getByLabel('View enterprise catalog', { exact: true }).check()
+  await page.getByRole('button', { name: 'Save role' }).click()
+  const browserRole = page.getByRole('row').filter({ hasText: roleCode })
+  await expect(browserRole).toContainText('catalog.read')
+  await browserRole.getByRole('button', { name: 'Edit permissions' }).click()
+  await page.getByLabel('Role name').fill('Browser auditor')
+  await page.getByLabel('Read audit history', { exact: true }).check()
+  const updated = page.waitForResponse(response => response.request().method() === 'PUT'
+    && /\/api\/v1\/iam\/roles\/[0-9]+$/.test(new URL(response.url()).pathname))
+  await page.getByRole('button', { name: 'Save role' }).click()
+  const saved = await updated
+  expect(saved.status()).toBe(200)
+  const correlation = await saved.headerValue('X-Correlation-ID')
+  await expect(browserRole).toContainText('audit.read')
+  await page.getByRole('link', { name: 'Permissions', exact: true }).click()
+  await expect(page.getByText('Manage identities and grants')).toBeVisible()
+  await page.getByRole('link', { name: 'Audit history' }).click()
+  await expect(page.getByRole('heading', { name: 'Audit history' })).toBeVisible()
+  const auditRow = page.getByRole('row').filter({ hasText: correlation })
+  await expect(auditRow).toContainText('UPDATE ROLE')
+  await auditRow.getByText('View changes').click()
+  await expect(auditRow).toContainText('Browser auditor')
+  await page.getByRole('button', { name: 'Security events' }).click()
+  await expect(page.getByRole('button', { name: 'Security events' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in to WarehouseOS' })).toBeVisible()
+  await page.goto('/access/users')
+  await expect(page.getByRole('button', { name: 'Sign in with Keycloak' })).toBeVisible()
+  if (refreshSession) {
+    const endpoint = new URL(refreshSession.endpoint)
+    expect(endpoint.hostname).toBe('127.0.0.1')
+    const loggedOut = await fetch(endpoint, {
+      method: 'POST',
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshSession.token,
+        client_id: process.env.VITE_WAREHOUSE_OIDC_CLIENT || 'warehouseos-web' }),
+    })
+    expect(loggedOut.status).toBe(400)
+    expect((await loggedOut.json()).error).toBe('invalid_grant')
+  }
+})
+
+test('scopes the warehouse picker and hides restricted actions for a real viewer', async ({ page, browser, baseURL,
+  protectedApi: request }) => {
+  const subject = process.env.WAREHOUSE_E2E_VIEWER_SUBJECT
+  const username = process.env.WAREHOUSE_E2E_VIEWER_USERNAME
+  const password = process.env.WAREHOUSE_E2E_VIEWER_PASSWORD
+  test.skip(!subject || !username || !password, 'Provide a dedicated Keycloak viewer and its IAM subject.')
+  const records = []
+  let grantPath
+  const key = fixture()
+  const context = await browser.newContext({ baseURL })
+  try {
+    const tenant = await createFixture(request, records, '/api/v1/tenants', key, 'Viewer tenant')
+    const company = await createFixture(request, records, '/api/v1/tenants/' + tenant + '/companies', 'CO', 'Company')
+    const warehouses = '/api/v1/companies/' + company + '/warehouses'
+    const permitted = await createFixture(request, records, warehouses, 'VISIBLE', 'Assigned warehouse')
+    const restricted = await createFixture(request, records, warehouses, 'HIDDEN', 'Restricted warehouse')
+    const users = await (await request.get('/api/v1/iam/users?size=100')).json()
+    if (!users.items.some(user => user.subject === subject)) {
+      const created = await request.post('/api/v1/iam/users', { data: { subject, displayName: 'Verification viewer' } })
+      expect(created.status()).toBe(201)
+    }
+    await page.getByRole('link', { name: 'Identity and access' }).click()
+    const user = page.getByRole('row').filter({ has: page.getByRole('cell', { name: subject, exact: true }) })
+    await user.getByRole('button', { name: 'Manage grants' }).click()
+    await page.getByLabel('Role', { exact: true }).selectOption({ label: 'Warehouse viewer (WAREHOUSE)' })
+    await page.getByLabel('Warehouse ID').fill(permitted)
+    const grant = page.waitForResponse(response => response.request().method() === 'POST'
+      && new URL(response.url()).pathname.endsWith('/grants'))
+    await page.getByRole('button', { name: 'Grant role' }).click()
+    const response = await grant
+    expect(response.status()).toBe(201)
+    grantPath = new URL(response.url()).pathname + '/' + (await response.json()).id
+
+    const viewer = await context.newPage()
+    await signIn(viewer, username, password)
+    const navigation = viewer.getByRole('navigation', { name: 'Application', exact: true })
+    await expect(navigation.getByRole('link', { name: 'Identity and access' })).toHaveCount(0)
+    await expect(navigation.getByRole('link', { name: 'Audit history' })).toHaveCount(0)
+    await navigation.getByRole('link', { name: 'Warehouses', exact: true }).click()
+    await expect(viewer.getByText('Assigned warehouse')).toBeVisible()
+    await expect(viewer.getByText('Restricted warehouse')).toHaveCount(0)
+    await viewer.getByRole('link', { name: 'Open zones' }).click()
+    await expect(viewer.getByRole('heading', { name: 'Zones', exact: true })).toBeVisible()
+    await expect(viewer.getByText('No zones in this scope yet.')).toBeVisible()
+    await expect(viewer.getByRole('button', { name: '+ Add zone', exact: true })).toHaveCount(0)
+    await viewer.goto('/catalog?scope=' + [tenant, company, restricted].join(','))
+    await expect(viewer.getByRole('alert')).toHaveText('This identity lacks the required permission.')
+  } finally {
+    await context.close()
+    if (grantPath) expect((await request.delete(grantPath)).status()).toBe(204)
     await removeFixtures(request, records)
   }
 })

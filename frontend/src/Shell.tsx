@@ -1,0 +1,107 @@
+import { useEffect, useState } from 'react'
+import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
+import { BackendStatus, CatalogWorkspace } from './App'
+import { initializeLogin, hasPermission, oidc, permits, signIn, signOut } from './auth'
+import type { Session } from './auth'
+import { read } from './catalog'
+import { AuditScreen, WarehousePicker } from './WorkspacePages'
+import { IdentityScreen } from './IdentityScreen'
+
+type LoginState =
+  | { status: 'loading' }
+  | { status: 'signed-out' }
+  | { status: 'error'; message: string }
+  | { status: 'signed-in'; session: Session }
+
+function SignInPage() {
+  const [failure, setFailure] = useState('')
+  return <main className="sign-in">
+    <h1>Sign in to WarehouseOS</h1>
+    <p>Use your organization’s Keycloak account.</p>
+    <button className="primary" onClick={() => {
+      setFailure('')
+      void signIn().catch(() => setFailure('Could not open Keycloak sign-in.'))
+    }}>Sign in with Keycloak</button>
+    {failure && <p className="error-message" role="alert">{failure}</p>}
+  </main>
+}
+
+export function Shell() {
+  const [state, setState] = useState<LoginState>({ status: 'loading' })
+  const [logoutError, setLogoutError] = useState('')
+
+  useEffect(() => {
+    const pending = new AbortController()
+    oidc.onAuthLogout = () => setState({ status: 'signed-out' })
+    async function register() {
+      try {
+        if (!await initializeLogin()) {
+          if (!pending.signal.aborted) setState({ status: 'signed-out' })
+          return
+        }
+        const session = await read<Session>('/api/v1/me', pending.signal)
+        if (!pending.signal.aborted) setState({ status: 'signed-in', session })
+      } catch (error) {
+        if (!pending.signal.aborted && oidc.authenticated) {
+          setState({ status: 'error', message: error instanceof Error ? error.message : 'Access could not be verified.' })
+        } else if (!pending.signal.aborted) {
+          setState(previous => previous.status === 'signed-out' ? previous
+            : { status: 'error', message: 'Unable to connect to Keycloak. Check the local identity server.' })
+        }
+      }
+    }
+    void register()
+    return () => pending.abort()
+  }, [])
+
+  function logout() {
+    void signOut().catch(() => setLogoutError('Could not sign out from Keycloak. Try again.'))
+  }
+
+  const session = state.status === 'signed-in' ? state.session : undefined
+  const catalog = session && hasPermission(session, 'catalog.read')
+  const iam = session && permits(session, 'iam.manage')
+  const audit = session && hasPermission(session, 'audit.read')
+  const start = catalog ? '/catalog' : iam ? '/access/users' : audit ? '/audit' : '/access-unavailable'
+
+  return <>
+    <header className="topbar">
+      <div className="brand"><span className="brand-mark" aria-hidden="true">W</span><span>WarehouseOS</span></div>
+      {session && <nav className="product-nav" aria-label="Application">
+        {catalog && <><NavLink to="/catalog">Catalog</NavLink><NavLink to="/warehouses">Warehouses</NavLink></>}
+        {iam && <NavLink to="/access/users">Identity and access</NavLink>}
+        {audit && <NavLink to="/audit">Audit history</NavLink>}
+      </nav>}
+      <BackendStatus />
+      {session && <div className="account"><span>{session.displayName}</span><button onClick={logout}>Sign out</button></div>}
+    </header>
+    {logoutError && <p className="error-message" role="alert">{logoutError}</p>}
+    {state.status === 'loading' && <main><p role="status">Checking your session…</p></main>}
+    {state.status === 'error' && <main className="sign-in">
+      <h1>Access unavailable</h1><p role="alert">{state.message}</p>
+      {oidc.authenticated
+        ? <button onClick={logout}>Sign out</button>
+        : <button onClick={() => window.location.reload()}>Retry</button>}
+    </main>}
+    {state.status === 'signed-out' && <Routes>
+      <Route path="/login" element={<SignInPage />} />
+      <Route path="*" element={<Navigate to="/login" replace />} />
+    </Routes>}
+    {session && <Routes>
+      <Route path="/" element={<Navigate to={start} replace />} />
+      <Route path="/login" element={<Navigate to={start} replace />} />
+      {catalog && <>
+        <Route path="/catalog" element={<CatalogWorkspace session={session} />} />
+        <Route path="/warehouses" element={<WarehousePicker />} />
+      </>}
+      {iam && <>
+        <Route path="/access/users" element={<IdentityScreen key="users" view="users" />} />
+        <Route path="/access/roles" element={<IdentityScreen key="roles" view="roles" />} />
+        <Route path="/access/permissions" element={<IdentityScreen key="permissions" view="permissions" />} />
+      </>}
+      {audit && <Route path="/audit" element={<AuditScreen canReadSecurity={permits(session, 'audit.read')} />} />}
+      <Route path="*" element={<main><h1>Access unavailable</h1>
+        <p>Your account has no permission for this page.</p></main>} />
+    </Routes>}
+  </>
+}

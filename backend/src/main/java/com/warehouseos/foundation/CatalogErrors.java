@@ -6,6 +6,7 @@ import java.util.Map;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -14,11 +15,23 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.validation.method.ParameterErrors;
 
 @RestControllerAdvice
 @Profile("local")
 public class CatalogErrors {
+
+    @ExceptionHandler(ResponseStatusException.class)
+    ProblemDetail requestProblem(ResponseStatusException exception) {
+        return exception.getBody();
+    }
+
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    ProblemDetail staleWrite() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.PRECONDITION_FAILED,
+                "This record changed. Reload it before saving.");
+    }
 
     @ExceptionHandler(CatalogNotFound.class)
     ProblemDetail notFound(CatalogNotFound exception) {

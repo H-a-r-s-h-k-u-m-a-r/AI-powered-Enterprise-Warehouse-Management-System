@@ -1,29 +1,29 @@
 # WarehouseOS Development Status
 
-**Last verified:** 2026-11-25, IST
+**Last checked:** 2026-11-26, IST
 
-**Checkout:** `main` working tree. Git is initialized. The checkout has no commits or configured remote.
+**Checkout:** `main`. Initial local commit `c048e00` records the verified Phase 3 baseline. Phase 4 acceptance is recorded locally. No remote is configured.
 
-**Current milestone:** Phase 3 Enterprise Foundation is verified for local development.
+**Current milestone:** Phase 4 Identity, Warehouse Access, and Audit is complete for local development.
 
 ## Completion
 
-**33% verified overall** from 8 completed capability groups out of 24. Each group has equal weight. The three partially completed groups and 13 pending groups receive zero credit until their stated scope is implemented and verified. This measures verified capability coverage across the project roadmap.
+**42% verified**, with 10 of 24 equal-weight capability groups completed (41.7%, rounded). Two groups are partial and 12 are pending. Phase 4 adds verified audit and identity capabilities to the eight previously completed groups.
 
 | ID | Capability group | Status | Evidence or remaining scope |
 | --- | --- | --- | --- |
-| 01 | Windows workspace and build setup | Completed | Git, Java 21, Maven Wrapper, Node, and the project build commands work locally. |
-| 02 | Spring Boot startup and health | Completed | Standalone and PostgreSQL profiles start. HTTP health checks pass. |
-| 03 | PostgreSQL and Flyway setup | Completed | Workspace cluster, separate development and test databases, and V1/V2 migration history verified. |
-| 04 | Tenant and company catalog | Completed | Local CRUD, parent constraints, and company code uniqueness verified. |
-| 05 | Warehouse, zone, and location catalog | Completed | Local CRUD, scoped codes, and warehouse/zone integrity verified. |
-| 06 | Catalog API contract | Completed | HTTP status codes, field validation, pagination, and conflict responses verified. |
-| 07 | React catalog administration | Completed | Five catalog views use the real APIs through Vite. Browser workflows pass. |
-| 08 | Local automated verification | Completed | Backend integration suite, frontend build, and browser suite run against the local stack. |
+| 01 | Windows workspace and build setup | Completed | Git, Java 21, Maven Wrapper, Node, and local builds verified. |
+| 02 | Spring Boot startup and health | Completed | Standalone and PostgreSQL profiles passed health checks. |
+| 03 | PostgreSQL and Flyway setup | Completed | V1–V2 verified in development. V3–V5 applied to the isolated test database and runtime/owner grants verified. |
+| 04 | Tenant and company catalog | Completed | Signed-token CRUD, conditional writes, and audit snapshots passed on PostgreSQL. |
+| 05 | Warehouse, zone, and location catalog | Completed | Authenticated CRUD, warehouse-scoped filtering, selection, and cross-scope denial passed. |
+| 06 | Catalog API contract | Completed | Signed bearer authentication, paging, validation, restricted deletes, and stale-update rejection passed. |
+| 07 | React catalog administration | Completed | Real Keycloak login and protected routes, warehouse picker, management controls, and catalog regression passed in Edge. |
+| 08 | Local automated verification | Completed | 18 backend tests and 4 authenticated Edge tests passed with zero skips. Both builds passed. |
 | 09 | Item and trading partner master data | Partial | The `master` schema exists. SKU, unit-of-measure, and partner tables and workflows are pending. |
 | 10 | Warehouse configuration and policies | Partial | The `config` schema exists. Policy data and rule evaluation are pending. |
-| 11 | Operational and security audit trail | Partial | The `audit` schema exists. Actor-attributed audit records, APIs, and review screens are pending. |
-| 12 | Identity and access management | Pending | Sign-in, identity provider integration, and tenant and warehouse permissions. |
+| 11 | Operational and security audit trail | Completed | Catalog and IAM mutations, actor-attributed denials, before/after values, correlations, history UI, and restricted runtime grants are verified. |
+| 12 | Identity and access management | Completed | Live Keycloak discovery, signed tokens, PKCE login, refresh and logout, scoped permissions, revocation, and IAM screens passed. |
 | 13 | Inbound and putaway | Pending | Receiving, verification, and directed putaway workflows. |
 | 14 | Inventory | Pending | Balances, movement ledger, counting, and reconciliation. |
 | 15 | Outbound order management | Pending | Order intake, lifecycle, and release eligibility. |
@@ -41,136 +41,98 @@
 
 ```text
 WarehouseOS/
-├── .gitattributes
-├── .gitignore
-├── AGENTS.md
-├── DEVELOPMENT_STATUS.md
-├── README.md
+├── .gitattributes, .gitignore, AGENTS.md
+├── DEVELOPMENT_STATUS.md, README.md
 ├── backend/
 │   ├── .mvn/wrapper/maven-wrapper.properties
 │   ├── mvnw, mvnw.cmd, pom.xml
 │   └── src/
-│       ├── main/
-│       │   ├── java/com/warehouseos/
-│       │   │   ├── WarehouseOsApplication.java
-│       │   │   ├── tenant/       tenant and company entities, repositories, service, controller
-│       │   │   ├── facility/     warehouse, zone, and location entities, repositories, service, controller
-│       │   │   └── foundation/   shared catalog DTOs, pagination, validation, and REST errors
-│       │   └── resources/
-│       │       ├── application.yml, application-local.yml, application-standalone.yml
-│       │       └── db/migration/  V1 and V2 SQL
+│       ├── main/java/com/warehouseos/
+│       │   ├── WarehouseOsApplication.java
+│       │   ├── tenant/       tenant and company catalog
+│       │   ├── facility/     warehouse, zone, and location catalog
+│       │   ├── foundation/   catalog DTOs, mutations, paging, validation, and errors
+│       │   ├── iam/          security, identities, grant enforcement, and warehouse choices
+│       │   └── audit/        correlation, transactional writes, and history reads
+│       ├── main/resources/  profile configuration and db/migration (V1–V5)
 │       └── test/java/com/warehouseos/
-│           ├── EnterpriseFoundationTest.java
-│           ├── HealthEndpointTest.java
-│           └── LocalPostgresTest.java
+│           ├── CatalogPolicyPostgresTest.java, EnterpriseFoundationTest.java
+│           ├── HealthEndpointTest.java, LocalPostgresTest.java, PostgresTestDatabase.java
+│           └── iam/JwtClaimsTest.java
 ├── frontend/
-│   ├── src/                     App.tsx, catalog.ts, main.tsx, styles.css
+│   ├── src/                 shell, catalog, auth, IAM, warehouse and audit views, styles
 │   ├── e2e/foundation.spec.mjs
-│   ├── index.html, tsconfig.json, vite.config.ts, playwright.config.mjs
-│   └── package.json, package-lock.json
-├── database/                    local-postgres.ps1, README.md
-├── docs/                        architecture.md, development-progress.md, enterprise-foundation.md
-├── ai-engine/                   README.md
-└── infrastructure/              README.md
+│   └── package manifests, Vite, TypeScript, and Playwright configuration
+├── database/                local-postgres.ps1, bootstrap-identity.ps1, README.md
+├── docs/                    architecture, catalog API, identity and audit, progress
+├── ai-engine/               README.md
+└── infrastructure/
+    ├── README.md
+    └── keycloak/warehouseos-realm.json
 ```
 
-Git metadata and generated directories such as `.local/`, `backend/target/`, `frontend/node_modules/`, `frontend/dist/`, and browser test output are omitted from the source tree.
+Generated and local directories are excluded from source control. Ignore checks covered the PostgreSQL cluster and runtime credential, Keycloak state, `.env`, build outputs, dependencies, and test results. The baseline commit also passed a targeted check for common credential patterns and sensitive file paths.
 
 ## Database and Migrations
 
-Read-only PostgreSQL metadata checks confirmed the same six project schemas, five catalog tables, and Flyway history table in `warehouse_os` and `warehouse_os_test`.
+| Schema | Tables or status |
+| --- | --- |
+| `tenant` | `tenant_master`, `company_master`. Company codes are unique within their owning tenant. |
+| `facility` | `warehouse_master`, `warehouse_zone`, `location_master`. Foreign keys and scoped uniqueness remain. A composite key binds a location to its zone and warehouse. |
+| `iam` | `user_profile`, `role_master`, `permission_master`, `user_role`, `role_permission`, `user_tenant`, `user_warehouse`, `service_account`. |
+| `audit` | `audit_event`, `entity_change`, `security_event`. |
+| `master`, `config` | Reserved schemas. |
+| `warehouseos_meta` | `flyway_schema_history`. |
 
-| Schema | Implemented tables | Status |
-| --- | --- | --- |
-| `tenant` | `tenant_master`, `company_master` | Company references tenant. Tenant codes are globally unique and company codes are unique per tenant. |
-| `facility` | `warehouse_master`, `warehouse_zone`, `location_master` | Warehouses reference companies. Zones reference warehouses. A composite key requires each location's zone to belong to that warehouse. Codes are unique per company for warehouses and per warehouse for zones and locations. |
-| `master` | None | Reserved for master data. |
-| `config` | None | Reserved for configuration and policies. |
-| `audit` | None | Reserved for audit events. |
-| `warehouseos_meta` | `flyway_schema_history` | Flyway metadata. Both numbered migrations report success in both databases. |
+- [V1](backend/src/main/resources/db/migration/V1__create_foundation_schemas.sql) creates tenant and facility schemas. [V2](backend/src/main/resources/db/migration/V2__create_enterprise_catalog.sql) adds the first catalog and reserved schemas. Both files are unchanged from the baseline.
+- [V3](backend/src/main/resources/db/migration/V3__identity_and_scoped_roles.sql) adds IAM, scoped foreign keys, built-in roles, and permission vocabulary for the catalog and future WMS/AI modules.
+- [V4](backend/src/main/resources/db/migration/V4__audit_and_catalog_revisions.sql) adds audit tables and catalog revisions. [V5](backend/src/main/resources/db/migration/V5__runtime_privileges.sql) separates Flyway owner privileges from runtime table grants.
+- The existing `warehouse_os_test` database upgraded from V2 to V5. Hibernate schema validation and migration history checks passed. The Phase 4 verification used the test database and left the development database at its last verified migration state.
 
-- [V1 — Create foundation schemas](backend/src/main/resources/db/migration/V1__create_foundation_schemas.sql) creates `tenant` and `facility`.
-- [V2 — Create enterprise catalog](backend/src/main/resources/db/migration/V2__create_enterprise_catalog.sql) adds the three reserved schemas and five tables with generated IDs, required names, code checks, scoped uniqueness, and restricted parent deletion. An index supports location listing within a warehouse and zone.
-- The audit validated the existing Flyway histories and ran Hibernate schema validation. The Phase 3 milestone also verified the original V1-to-V2 development upgrade.
+## REST APIs and Frontend
 
-## REST API Inventory
+The 25 existing catalog method-and-path combinations remain in [the catalog API](docs/enterprise-foundation.md). New `PUT` requests require `If-Match`. Missing conditions return `428` and stale revisions return `412`. Anonymous catalog, IAM, and audit routes returned `401`. Health stays public.
 
-Each listed catalog collection supports `GET` (page) and `POST` (create). Append `/{id}` for `GET` (detail), `PUT` (update), and `DELETE`. The 25 catalog method-and-path combinations are exercised across the backend HTTP and browser suites. Catalog routes require the `local` Spring profile.
+The [identity and audit API reference](docs/identity-and-audit.md#api) lists session and warehouse choices, user and role management, grant operations, permission vocabulary, and audit reads. Direct PostgreSQL tests and real signed-token tests verified access rules, disable/re-enable, live grant revocation, and correlated audit records.
 
-| Resource | Collection path | Verification |
-| --- | --- | --- |
-| Tenants | `/api/v1/tenants` | Browser list and create. Backend item read, update, and delete, plus request and pagination validation. |
-| Companies | `/api/v1/tenants/{tenantId}/companies` | Backend CRUD, ordered paging, duplicate handling, and wrong-tenant scope rejection. Browser list and create. |
-| Warehouses | `/api/v1/companies/{companyId}/warehouses` | Backend writes and detail read. Browser list, create, and next/previous pagination. |
-| Zones | `/api/v1/warehouses/{warehouseId}/zones` | Backend writes, detail read, and deletion restriction. Browser list and create. |
-| Locations | `/api/v1/warehouses/{warehouseId}/zones/{zoneId}/locations` | Backend CRUD, invalid scope, duplicate codes, and composite foreign key. Browser list, create, field error, edit, and delete. |
-| Health | `GET /actuator/health` | Standalone and PostgreSQL tests, plus a packaged-backend HTTP 200 check. |
-| Availability | `GET /actuator/health/liveness` and `GET /actuator/health/readiness` | Both returned HTTP 200 and `UP` on the packaged backend. Failure behavior and database-aware readiness policy remain unverified. |
-
-Tests cover `201` and `Location` headers, `204` deletes, bounded pagination ordered by code and ID, and `400`, `404`, and `409` responses for representative failures. The [API reference](docs/enterprise-foundation.md) gives the contract.
-
-## Frontend and Integration
-
-| View | Status | Browser evidence |
-| --- | --- | --- |
-| Tenants | Live catalog view | Displayed the list, created a tenant, and opened its companies. |
-| Companies | Live tenant-scoped view | Created a company and opened its warehouses. |
-| Warehouses | Live company-scoped view | Created a warehouse and moved between server-backed pages with 21 test records. |
-| Zones | Live warehouse-scoped view | Created a zone and opened its locations. |
-| Locations | Live zone-scoped view | Viewed validation, created and edited a location, and deleted it at a mobile viewport. |
-
-The views share one React application and editor. The Vite development proxy routes health and catalog requests to the packaged backend. Browser verification used real PostgreSQL data with generated fixtures, and the test catalog contained zero tenants after cleanup. Authentication, dashboard, operational, and Copilot views are pending. Production hosting and routing remain unverified.
+| Frontend area | Current integration |
+| --- | --- |
+| Tenants, companies, warehouses, zones, locations | Verified authenticated navigation, create/edit/delete, validation feedback, pagination, and conditional saves. |
+| Login and logout | Edge completed PKCE login and refresh. Logout protected routes and Keycloak rejected the old refresh token. |
+| Warehouse selection | Edge opened a warehouse-filtered catalog. The viewer saw the assigned warehouse only and could not open another warehouse's URL. |
+| Users, roles, permissions | Edge bound and edited a Keycloak subject, created a scoped custom role, edited permissions, and granted a warehouse role. Disable and revocation were verified through the signed-token HTTP suite. |
+| Audit history | Edge read the correlated role update and its before/after values, and opened the security history. |
 
 ## Automated Verification
 
-Fresh run on Windows with 7.6 GiB reported RAM, Git 2.49.0, Java 21, Node 22.14.0, npm 10.9.2, PostgreSQL 18.4, and installed Microsoft Edge.
-
-| Command or check | Result | Scope |
-| --- | --- | --- |
-| `.\mvnw.cmd verify` with `WAREHOUSE_TEST_POSTGRES=true` | **8 passed**, 0 failed, 0 skipped. Executable JAR built. | Enterprise Foundation HTTP/database tests (3), standalone health and endpoint exposure (3), and PostgreSQL migrations and health (2). Used the workspace Maven cache in offline mode. |
-| `npm.cmd run build` | **Passed** | TypeScript check and Vite production bundle. |
-| `npm.cmd run test:e2e` | **2 passed**, 0 failed. | Edge with one worker, a Vite server, the packaged Spring Boot backend, and the isolated PostgreSQL test database. |
-| Packaged backend health smoke test | **Passed** | All three health URLs returned HTTP 200 and status `UP`. |
-| Read-only PostgreSQL metadata checks | **Passed** | Both databases had V1 and V2 recorded as successful, the expected tables and schemas, and the expected application-role flags. |
-
-The audit stopped the services it started. The [README](README.md#5-run-the-postgresql-and-browser-tests) has the reproduction steps. A coverage report, dependency vulnerability scan, load test, and browser runs beyond Edge were outside this verification run.
-
-## Security
-
-| Control | Implementation and verification |
+| Check | Actual outcome |
 | --- | --- |
-| Local exposure | Backend and Vite default to loopback. Catalog controllers are enabled only under `local`. The standalone HTTP suite verifies catalog and environment endpoints return `404` and that health details are hidden. |
-| PostgreSQL access | The project cluster uses loopback and SCRAM password authentication. The Windows bootstrap encrypts generated credentials for the current account. Read-only checks confirmed `warehouse_app` has no superuser, create-database, or create-role privilege. |
-| Relational scope and input validation | Parent scopes and database constraints are implemented. Tests reject a wrong tenant scope, a mismatched warehouse and zone, malformed input, duplicate codes, and deletion of a record with children. |
-| Identity and tenant isolation | Pending. The local admin API has no sign-in, token validation, actor-based permissions, or database row-level security. The tested scope checks validate relationships. |
-| Shared environment hardening | Pending. Separate runtime and migration DB roles, transport security, and an actor-attributed audit trail are unimplemented. The local role owns both project databases for development. |
+| Phase 3 baseline re-run before commit | Maven packaged successfully, 8 backend tests and 2 Edge browser tests passed, and the frontend production build passed. |
+| Phase 4 `.\mvnw.cmd verify` with PostgreSQL and real Keycloak tokens | Build passed. **18 passed, 0 skipped, 0 failed**. Passed standalone health (3), PostgreSQL HTTP/migration/privileges (3), database-backed policy and IAM (3), JWT claim rules (1), and signed-token HTTP acceptance (8). |
+| Runtime-only packaged backend | Started on the migrated test database with Flyway disabled and the migration credential variables removed. Health returned `UP` and an anonymous catalog request returned `401`. |
+| Keycloak discovery and JWKS | **Passed**. Keycloak 26.8.2 ran on Java 21 at `127.0.0.1:8180` with a 512 MB heap cap. The official ZIP's SHA-256 matched the release digest. The WarehouseOS realm and isolated fixtures returned the expected OIDC metadata and RSA signing keys. |
+| Phase 4 `npm.cmd run build` | **Passed**. TypeScript and Vite bundled the protected client. |
+| Phase 4 `npm.cmd run test:e2e` | **4 passed, 0 skipped, 0 failed, 0 flaky** on Edge with one worker. Included PKCE login, refresh, logout, protected routes, catalog workflows, warehouse filtering, IAM management, and audit history. |
 
-## Bugs and Technical Debt
+The direct service tests use real PostgreSQL with rolled-back fixtures. Signed-token HTTP fixtures came from Keycloak authorization-code exchanges with PKCE. The API rejected anonymous, malformed, tampered, expired, wrong-audience, and wrong-issuer tokens. A final read-only check found zero acceptance catalog tenants in the test database and confirmed migration versions V1–V5 there and V1–V2 in the unchanged development database.
 
-| Finding | Status and impact |
-| --- | --- |
-| Windows JAR locking | Previously reproduced when a running JVM held the packaged file during a rebuild. The fresh audit build passed after the earlier cleanup. Stop the running backend before rebuilding. |
-| Catalog navigation lives in React state | Source-confirmed. Refresh resets the hierarchy to Tenants. Addressable admin routes and back/forward navigation coverage are pending. |
-| Concurrent edits | Source-confirmed. Updates have no version or conditional-write check. A stale edit can overwrite a newer edit. |
-| Test isolation guard | The mutating backend suite checks the database name. Playwright trusts the configured Vite URL, so its real writes depend on following the test database setup instructions. |
-| Test infrastructure | CI, separate frontend unit coverage, and a coverage gate are pending. Maven reports a Mockito dynamic-agent warning on Java 21 in the otherwise passing suite. |
-| Source-control baseline | Git has no first commit or remote. There is no revision to pin for team reproduction. |
+## Security and Technical Debt
 
-No application test failed during this audit. The README's incorrect local cluster path was corrected to `.local\postgres-dev`.
+- Catalog paths require an authenticated access token plus a persisted scope grant. Signed-token and browser tests exercised restricted writes, stale updates, and cross-tenant and cross-warehouse access. The API rechecks disabled profiles and revoked grants on subsequent requests.
+- Business mutations and before/after snapshots share a transaction. The runtime account has append/read access to audit storage and lacks modification and migration-history access. Rejected anonymous attempts record a server-generated correlation ID. Passwords and bearer headers are excluded from audit inputs.
+- The browser uses memory-only Keycloak tokens, PKCE, and protected routes. Test guards require the dedicated database before Spring migrations and check the authenticated session's database before Playwright fixture writes. Browser trace, screenshot, and video capture are disabled for credential-bearing tests.
+- Logout ends the browser session and revokes its refresh token. An issued access token remains valid until expiry, subject to database authorization on every request. Action visibility refreshes on sign-in or page reload.
+- Single-user tooling still uses a fixed localhost PostgreSQL role name. Shared production deployment needs managed secrets, HTTPS, migration orchestration, and retention policies. Service-account provisioning and its live client-credentials acceptance are open.
+- Windows JAR locking remains a developer environment constraint if the running backend holds the executable. CI, a coverage gate, and production deployment remain pending. Maven still prints a Mockito dynamic-agent warning on Java 21.
 
-## Architecture Alignment
+## Architecture and Next Milestone
 
-- The package-based Spring Boot modular monolith, PostgreSQL schema ownership, Flyway, and React TypeScript match the current [architecture plan](docs/architecture.md).
-- The catalog uses nested collection paths to represent parent scopes where early planning used flat company and warehouse collections. The current contract is documented and verified.
-- Local PostgreSQL integration tests replace the early Docker/Testcontainers setup. The React admin uses plain CSS and a Vite development proxy. These are local delivery choices.
-- Shared identity, actor-scoped access, audit events, and production service boundaries remain open architecture obligations. Kafka, Redis, AI runtime, and database diagnostics are deferred to their dependent workflows. `ai-engine/` and `infrastructure/` currently contain documentation only.
+Phase 4 keeps the Spring Boot modular monolith, schema ownership, and React TypeScript architecture. IAM grants live in PostgreSQL. Keycloak owns authentication and signing keys. The local setup uses the ZIP distribution and a workspace PostgreSQL cluster. It introduces no Docker dependency or application credential store. Catalog navigation now has URL-backed scope state. Early flat endpoint paths remain superseded by the verified parent-relative catalog design.
 
-## Blockers and Next Milestone
+**Current blocker:** None for Phase 4 local acceptance. The verified Keycloak ZIP, generated test identities, and Windows-encrypted credentials are in the ignored workspace directory. PostgreSQL, Keycloak, Vite, and Spring Boot were stopped after acceptance.
 
-- **Local development:** No current blocker. The existing checkout builds and passes the tested workflows.
-- **Shared deployment:** Blocked on identity and enforced tenant and warehouse permissions, audit events, scoped database roles, and shared deployment configuration.
-- **Next milestone:** Phase 4, Identity, Warehouse Access, and Audit. Add authenticated principals and warehouse assignments, enforce permissions across the catalog API, and record actor-attributed mutations. Verify anonymous, permitted, and cross-scope requests against PostgreSQL, and exercise the authenticated browser path before marking the milestone complete.
+**Next milestone:** Phase 5 master data management. The [Keycloak setup and verification guide](docs/identity-and-audit.md) describes the accepted local stack. Shared deployment still requires the hardening listed above.
 
 ## Milestone Maintenance
 
-Update this file before closing every development milestone. Rerun the relevant build and test commands, record the date, environment, results, and verification limits, and revise the affected inventory, security, debt, blockers, and next milestone. Keep capability IDs stable and recalculate completion from verified groups. Record and explain any change to the denominator.
+Update this file before closing each milestone. Rerun relevant build and test commands and record the date, environment, results, and verification limits. Keep capability IDs stable and recalculate completion from verified groups. Record and explain changes to the denominator.

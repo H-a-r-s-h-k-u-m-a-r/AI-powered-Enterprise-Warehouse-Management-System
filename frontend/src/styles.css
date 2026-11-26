@@ -49,6 +49,17 @@ button:disabled { opacity: .5; cursor: default; }
 }
 .topbar-section { padding-left: 1.15rem; border-left: 1px solid #65817a; color: #c6dcd4; }
 .backend-status { margin-left: auto; font-size: .85rem; color: #c6dcd4; text-align: right; }
+.product-nav, .admin-nav, .account { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.topbar { flex-wrap: wrap; }
+.product-nav a, .admin-nav a { color: inherit; border-radius: .35rem; padding: .35rem .5rem; text-decoration: none; }
+.product-nav a[aria-current] { background: #285148; }
+.admin-nav { margin-bottom: 1.4rem; }
+.admin-nav a[aria-current] { background: #dcf1e8; color: #124d40; font-weight: 650; }
+.account { font-size: .85rem; }
+.account button { background: transparent; color: inherit; border-color: #65817a; }
+.sign-in { margin: auto; max-width: 34rem; }
+.sign-in p { margin: .75rem 0 1.2rem; }
+.full-page { margin: auto; }
 
 .workspace { min-height: calc(100vh - 4.25rem); display: grid; grid-template-columns: 15rem minmax(0, 1fr); }
 .sidebar { border-right: 1px solid var(--line); background: #fcfdfc; padding: 2rem 1.25rem; }
@@ -88,6 +99,16 @@ th:last-child { text-align: right; }
 .editor form { margin-top: .8rem; }
 .editor label { display: block; font-weight: 600; margin: .65rem 0 .25rem; }
 .editor input { width: 100%; border: 1px solid #a7bcb6; border-radius: .35rem; padding: .5rem .6rem; color: inherit; }
+.editor select { font: inherit; width: 100%; border: 1px solid #a7bcb6; border-radius: .35rem; padding: .5rem; margin-bottom: .65rem; }
+.editor fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.editor .permission-list { margin-top: 1rem; }
+.editor label.check-row { display: flex; gap: .45rem; align-items: center; font-weight: 400; }
+.editor .check-row input { width: auto; }
+.grants-list { padding-left: 1.1rem; }
+.grants-list button { margin-left: .6rem; }
+.audit-tabs { justify-content: flex-start; margin-bottom: .9rem; }
+.audit-tabs [aria-pressed="true"] { background: #dcf1e8; }
+.table-panel pre { max-width: 24rem; overflow: auto; }
 .editor input[aria-invalid="true"] { border-color: var(--danger); }
 .field-help, .field-error { margin-top: .2rem; color: var(--muted); font-size: .85rem; }
 .field-error, .error-message { color: var(--danger); }

@@ -1,88 +1,125 @@
 package com.warehouseos.tenant;
 
+import java.util.Objects;
+
 import org.springframework.context.annotation.Profile;
+import org.springframework.data.domain.Page;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.warehouseos.foundation.CatalogItem;
+import com.warehouseos.foundation.CatalogMutations;
 import com.warehouseos.foundation.CatalogNotFound;
 import com.warehouseos.foundation.CatalogPage;
 import com.warehouseos.foundation.CatalogPagination;
 import com.warehouseos.foundation.CatalogWrite;
+import com.warehouseos.iam.Scope;
+import com.warehouseos.iam.SessionAccess;
+
+import static com.warehouseos.iam.SessionAccess.READ_CATALOG;
+import static com.warehouseos.iam.SessionAccess.WRITE_CATALOG;
 
 @Service
 @Profile("local")
 @Transactional
 public class TenantDirectory {
 
-    private final TenantRepository tenantRepository;
-    private final CompanyRepository companyRepository;
+    private final TenantRepository tenants;
+    private final CompanyRepository companies;
+    private final SessionAccess access;
+    private final CatalogMutations mutations;
 
-    TenantDirectory(TenantRepository tenantRepository, CompanyRepository companyRepository) {
-        this.tenantRepository = tenantRepository;
-        this.companyRepository = companyRepository;
+    TenantDirectory(TenantRepository tenants, CompanyRepository companies, SessionAccess access,
+            CatalogMutations mutations) {
+        this.tenants = tenants;
+        this.companies = companies;
+        this.access = access;
+        this.mutations = mutations;
     }
 
     @Transactional(readOnly = true)
     public CatalogPage listTenants(CatalogPagination pagination) {
-        return CatalogPage.from(tenantRepository.findAll(pagination.toPageRequest()));
+        var matching = access.withPermission(READ_CATALOG);
+        var page = pagination.toPageRequest();
+        if (access.can(READ_CATALOG, Scope.global())) {
+            return CatalogPage.from(tenants.findAll(page));
+        }
+        var ids = matching.stream().map(SessionAccess.Grant::tenantId).distinct().toList();
+        return CatalogPage.from(tenants.findAllByIdIn(ids, page));
     }
 
     @Transactional(readOnly = true)
     public CatalogItem getTenant(long id) {
+        access.requireCatalogRead(Scope.tenant(id));
         return CatalogItem.from(tenant(id));
     }
 
     public CatalogItem createTenant(CatalogWrite input) {
-        return CatalogItem.from(tenantRepository.save(new Tenant(input)));
+        access.require(WRITE_CATALOG, Scope.global());
+        return mutations.create(tenants, new Tenant(input), "TENANT", saved -> Scope.tenant(saved.getId()));
     }
 
-    public CatalogItem updateTenant(long id, CatalogWrite input) {
-        Tenant record = tenant(id);
-        record.update(input);
-        return CatalogItem.from(record);
+    public CatalogItem updateTenant(long id, String ifMatch, CatalogWrite input) {
+        Scope scope = Scope.tenant(id);
+        access.require(WRITE_CATALOG, scope);
+        return mutations.update(tenants, tenant(id), "TENANT", scope, ifMatch, input);
     }
 
     public void deleteTenant(long id) {
-        tenantRepository.delete(tenant(id));
-    }
-
-    private Tenant tenant(long id) {
-        return CatalogNotFound.require(tenantRepository.findById(id), "Tenant");
+        access.require(WRITE_CATALOG, Scope.global());
+        mutations.delete(tenants, tenant(id), "TENANT", Scope.tenant(id));
     }
 
     @Transactional(readOnly = true)
     public CatalogPage listCompanies(long tenantId, CatalogPagination pagination) {
+        Scope scope = Scope.tenant(tenantId);
+        access.requireCatalogRead(scope);
         tenant(tenantId);
-        return CatalogPage.from(companyRepository.findAllByTenantId(tenantId, pagination.toPageRequest()));
+        var page = pagination.toPageRequest();
+        if (access.can(READ_CATALOG, scope)) {
+            return CatalogPage.from(companies.findAllByTenantId(tenantId, page));
+        }
+        var ids = access.withPermission(READ_CATALOG).stream()
+                .filter(grant -> Objects.equals(grant.tenantId(), tenantId))
+                .map(SessionAccess.Grant::companyId).filter(Objects::nonNull).distinct().toList();
+        return CatalogPage.from(ids.isEmpty() ? Page.empty(page)
+                : companies.findAllByTenantIdAndIdIn(tenantId, ids, page));
     }
 
     @Transactional(readOnly = true)
     public CatalogItem getCompany(long tenantId, long id) {
+        access.requireCatalogRead(companyScope(tenantId, id));
         return CatalogItem.from(company(tenantId, id));
     }
 
     public CatalogItem createCompany(long tenantId, CatalogWrite input) {
+        Scope scope = Scope.tenant(tenantId);
+        access.require(WRITE_CATALOG, scope);
         tenant(tenantId);
-        return CatalogItem.from(companyRepository.save(new Company(tenantId, input)));
+        return mutations.create(companies, new Company(tenantId, input), "COMPANY", saved -> scope);
     }
 
-    public CatalogItem updateCompany(long tenantId, long id, CatalogWrite input) {
-        Company record = company(tenantId, id);
-        record.update(input);
-        return CatalogItem.from(record);
+    public CatalogItem updateCompany(long tenantId, long id, String ifMatch, CatalogWrite input) {
+        Scope scope = companyScope(tenantId, id);
+        access.require(WRITE_CATALOG, scope);
+        return mutations.update(companies, company(tenantId, id), "COMPANY", scope, ifMatch, input);
     }
 
     public void deleteCompany(long tenantId, long id) {
-        companyRepository.delete(company(tenantId, id));
+        Scope scope = companyScope(tenantId, id);
+        access.require(WRITE_CATALOG, scope);
+        mutations.delete(companies, company(tenantId, id), "COMPANY", scope);
+    }
+
+    private Tenant tenant(long id) {
+        return CatalogNotFound.require(tenants.findById(id), "Tenant");
     }
 
     private Company company(long tenantId, long id) {
-        return CatalogNotFound.require(companyRepository.findByIdAndTenantId(id, tenantId), "Company");
+        return CatalogNotFound.require(companies.findByIdAndTenantId(id, tenantId), "Company");
     }
 
-    @Transactional(readOnly = true)
-    public void requireCompany(long companyId) {
-        CatalogNotFound.require(companyRepository.findById(companyId), "Company");
+    private Scope companyScope(long tenantId, long companyId) {
+        return new Scope(tenantId, companyId, null);
     }
 }

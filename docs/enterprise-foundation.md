@@ -28,4 +28,8 @@ Write JSON has `code` and `name` fields. A code starts with an uppercase ASCII l
 
 Lists accept zero-based `page` and `size` from 1 to 100. The defaults are 0 and 20. Results are ordered by code and ID and return `items`, `page`, `size`, `totalElements`, and `totalPages`. Validation failures return HTTP `400` with field errors in a problem response when available. Unavailable records or incorrect parent scopes return `404`. Duplicate codes and protected deletes return `409`.
 
-The local profile serves administration on loopback. The tenant and parent checks enforce catalog relationships. Authentication, role-based warehouse access, and audit events are prerequisites for a shared deployment.
+The local profile serves administration on loopback and requires a Keycloak bearer access token. The backend filters lists and validates the applicable tenant and warehouse grant before serving catalog data or changes. Root catalog creation and deletion require global write access.
+
+Item reads, creates, and updates return a string revision and an `ETag`. Send that revision using `If-Match` on `PUT`. A missing precondition returns `428`. A stale revision returns `412`. Successful writes add before/after audit snapshots in the same transaction.
+
+See [Identity, Warehouse Access, and Audit](identity-and-audit.md) for identity setup, permission scopes, audit endpoints, and verification.

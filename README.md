@@ -1,6 +1,6 @@
 # WarehouseOS
 
-WarehouseOS is an enterprise warehouse management system. The Enterprise Foundation milestone provides a PostgreSQL-backed catalog for tenants, companies, warehouses, zones, and locations.
+WarehouseOS is an enterprise warehouse management system. The PostgreSQL-backed catalog covers tenants, companies, warehouses, zones, and locations. Phase 4 adds verified local Keycloak sign-in, scoped access, and audit history. See the [verification ledger](DEVELOPMENT_STATUS.md) for results and shared-deployment limits.
 
 ## 1. Check your tools
 
@@ -41,7 +41,7 @@ Expect HTTP `200` and status `UP`. Press Ctrl+C in the server terminal to stop i
 
 ## 3. Run the administration frontend
 
-Keep the backend running. From a second terminal at the repository root:
+Use the `local` backend and configure Keycloak 26.8.2 on port 8180 with the [identity setup guide](docs/identity-and-audit.md). Its native Windows ZIP uses the installed Java 21 and a 512 MB heap cap. From a second terminal at the repository root:
 
 ```powershell
 Set-Location frontend
@@ -71,7 +71,7 @@ java -jar .\target\warehouseos-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
 
 `Start` uses the installed PostgreSQL 18 binaries to create a cluster under `.local\postgres-dev`. It listens on `127.0.0.1:55432` and exports the connection settings into this terminal. The script encrypts the generated credentials for this Windows user and machine and keeps them under the ignored `.local` directory. Use `-PostgresBin` if PostgreSQL is installed elsewhere.
 
-The `local` profile applies Flyway migrations, validates the database mapping, and serves the administration API. Run the health check in step 2 again after starting the app. Flyway records migrations in `warehouseos_meta.flyway_schema_history`.
+The `local` profile applies Flyway migrations using separate migration credentials, validates the database mapping with the runtime role, and serves the authenticated administration API. Run the health check in step 2 after starting the app. Flyway records migrations in `warehouseos_meta.flyway_schema_history`.
 
 After stopping the backend, run these commands from the repository root:
 
@@ -79,6 +79,7 @@ After stopping the backend, run these commands from the repository root:
 .\database\local-postgres.ps1 -Action Status
 .\database\local-postgres.ps1 -Action Stop
 Remove-Item Env:WAREHOUSE_TEST_POSTGRES, Env:WAREHOUSE_DB_URL, Env:WAREHOUSE_DB_USER, Env:WAREHOUSE_DB_PASSWORD -ErrorAction SilentlyContinue
+Remove-Item Env:WAREHOUSE_MIGRATION_USER, Env:WAREHOUSE_MIGRATION_PASSWORD -ErrorAction SilentlyContinue
 ```
 
 `Stop` stops the project cluster and preserves its data for the next `Start`.
@@ -90,25 +91,30 @@ From an administrator connection to the existing local server's `postgres` datab
 ```sql
 CREATE ROLE warehouse_app LOGIN;
 \password warehouse_app
+CREATE ROLE warehouse_runtime LOGIN;
+\password warehouse_runtime
 CREATE DATABASE warehouse_os OWNER warehouse_app;
+REVOKE CONNECT ON DATABASE warehouse_os FROM PUBLIC;
+GRANT CONNECT ON DATABASE warehouse_os TO warehouse_runtime;
 ```
 
-The role owns only the project database and needs no cluster administrator privileges. PostgreSQL's Windows installer places `psql.exe` in its versioned `bin` folder. For example, with PostgreSQL 18, use `& "$env:ProgramFiles\PostgreSQL\18\bin\psql.exe" -U postgres -h 127.0.0.1 -d postgres -W`.
+The migration role owns the project database. The runtime role receives its table grants from Flyway. Both roles run without cluster administrator privileges. PostgreSQL's Windows installer places `psql.exe` in its versioned `bin` folder.
 
 Stop the standalone backend with Ctrl+C. In the same backend terminal, load the application role password and start with the `local` profile:
 
 ```powershell
-$env:WAREHOUSE_DB_PASSWORD = (Get-Credential -UserName 'warehouse_app' -Message 'WarehouseOS local database').GetNetworkCredential().Password
+$env:WAREHOUSE_DB_PASSWORD = (Get-Credential -UserName 'warehouse_runtime' -Message 'WarehouseOS runtime database').GetNetworkCredential().Password
+$env:WAREHOUSE_MIGRATION_PASSWORD = (Get-Credential -UserName 'warehouse_app' -Message 'WarehouseOS Flyway owner').GetNetworkCredential().Password
 java -jar .\target\warehouseos-0.1.0-SNAPSHOT.jar --spring.profiles.active=local
 ```
 
-The defaults are `jdbc:postgresql://127.0.0.1:5432/warehouse_os` and user `warehouse_app`. Set `WAREHOUSE_DB_URL` or `WAREHOUSE_DB_USER` in the same terminal if your setup differs. The local profile includes database connectivity in Actuator health. Flyway applies the foundation migration and records it in `warehouseos_meta.flyway_schema_history`.
+The default URL is `jdbc:postgresql://127.0.0.1:5432/warehouse_os`. The local profile includes database connectivity in Actuator health. Flyway applies the migrations under `warehouse_app` and the application uses `warehouse_runtime`.
 
 Run the health check again and connect to `warehouse_os` as `warehouse_app` to verify the schemas and migration:
 
 ```sql
 SELECT schema_name FROM information_schema.schemata
-WHERE schema_name IN ('tenant', 'facility', 'master', 'config', 'audit', 'warehouseos_meta')
+WHERE schema_name IN ('tenant', 'facility', 'master', 'config', 'audit', 'iam', 'warehouseos_meta')
 ORDER BY schema_name;
 
 SELECT version, description, success
@@ -117,7 +123,7 @@ WHERE version IS NOT NULL
 ORDER BY installed_rank;
 ```
 
-Expect all six schemas and successful versions `1` and `2`. Once the app stops, remove the password from the terminal environment with `Remove-Item Env:WAREHOUSE_DB_PASSWORD`.
+Expect all seven schemas and successful versions `1` through `5`. Clear both database passwords from the terminal environment after stopping the backend.
 
 ## 5. Run the PostgreSQL and browser tests
 
@@ -130,7 +136,7 @@ Set-Location backend
 .\mvnw.cmd verify
 ```
 
-For browser tests, keep PostgreSQL running and launch the packaged backend with the `local` profile in the same terminal. Start Vite in a separate frontend terminal as described in step 3. In a third terminal:
+Use the [test realm and fixtures](docs/identity-and-audit.md#audit-and-verification) for authenticated HTTP and browser tests. Keep PostgreSQL running and launch the packaged backend with the `local` profile and test issuer in the same terminal. Start Vite with the test realm in a separate frontend terminal. In a third terminal, supply the test account credentials as environment variables and run:
 
 ```powershell
 Set-Location frontend
@@ -139,6 +145,8 @@ npm.cmd run test:e2e
 ```
 
 Playwright uses the installed Microsoft Edge by default. Set `WAREHOUSE_E2E_BROWSER` to `chrome` to use an installed Google Chrome. Browser tests use the real API and create and remove records in the test database. Stop the app and Vite before stopping the PostgreSQL cluster or rebuilding the running JAR on Windows.
+
+The Phase 4 acceptance run passed 18 backend tests and 4 Edge tests without skips, and both builds passed. After local work, stop Spring Boot, Vite, and Keycloak with Ctrl+C in their terminals. Stop the project PostgreSQL cluster with `.\database\local-postgres.ps1 -Action Stop`.
 
 See [Enterprise Foundation API](docs/enterprise-foundation.md) and [development progress](docs/development-progress.md) for scope, constraints, and remaining work.
 

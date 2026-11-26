@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -39,8 +40,8 @@ public class TenantController {
     }
 
     @GetMapping("/tenants/{id}")
-    CatalogItem getTenant(@PathVariable @Positive long id) {
-        return directory.getTenant(id);
+    ResponseEntity<CatalogItem> getTenant(@PathVariable @Positive long id) {
+        return directory.getTenant(id).response();
     }
 
     @PostMapping("/tenants")
@@ -49,9 +50,10 @@ public class TenantController {
     }
 
     @PutMapping("/tenants/{id}")
-    CatalogItem updateTenant(@PathVariable @Positive long id,
+    ResponseEntity<CatalogItem> updateTenant(@PathVariable @Positive long id,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @Valid @RequestBody CatalogWrite input) {
-        return directory.updateTenant(id, input);
+        return directory.updateTenant(id, ifMatch, input).response();
     }
 
     @DeleteMapping("/tenants/{id}")
@@ -66,8 +68,8 @@ public class TenantController {
     }
 
     @GetMapping("/tenants/{tenantId}/companies/{id}")
-    CatalogItem getCompany(@PathVariable @Positive long tenantId, @PathVariable @Positive long id) {
-        return directory.getCompany(tenantId, id);
+    ResponseEntity<CatalogItem> getCompany(@PathVariable @Positive long tenantId, @PathVariable @Positive long id) {
+        return directory.getCompany(tenantId, id).response();
     }
 
     @PostMapping("/tenants/{tenantId}/companies")
@@ -76,9 +78,10 @@ public class TenantController {
     }
 
     @PutMapping("/tenants/{tenantId}/companies/{id}")
-    CatalogItem updateCompany(@PathVariable @Positive long tenantId, @PathVariable @Positive long id,
+    ResponseEntity<CatalogItem> updateCompany(@PathVariable @Positive long tenantId, @PathVariable @Positive long id,
+            @RequestHeader(value = "If-Match", required = false) String ifMatch,
             @Valid @RequestBody CatalogWrite input) {
-        return directory.updateCompany(tenantId, id, input);
+        return directory.updateCompany(tenantId, id, ifMatch, input).response();
     }
 
     @DeleteMapping("/tenants/{tenantId}/companies/{id}")

@@ -1,13 +1,21 @@
 spring:
   datasource:
     url: ${WAREHOUSE_DB_URL:jdbc:postgresql://127.0.0.1:5432/warehouse_os}
-    username: ${WAREHOUSE_DB_USER:warehouse_app}
+    username: ${WAREHOUSE_DB_USER:warehouse_runtime}
     password: ${WAREHOUSE_DB_PASSWORD}
     hikari:
       maximum-pool-size: 4
   flyway:
     default-schema: warehouseos_meta
+    url: ${spring.datasource.url}
+    user: ${WAREHOUSE_MIGRATION_USER:warehouse_app}
+    password: ${WAREHOUSE_MIGRATION_PASSWORD}
   jpa:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+
+warehouse:
+  oidc:
+    issuer: ${WAREHOUSE_OIDC_ISSUER:http://127.0.0.1:8180/realms/warehouseos}
+    audience: ${WAREHOUSE_OIDC_AUDIENCE:warehouseos-api}
