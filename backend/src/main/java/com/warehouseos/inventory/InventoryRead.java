@@ -180,7 +180,7 @@ class InventoryRead {
                 "offset", page.getOffset(), "parent", parent);
         from += diagnosticFilter(type, scope, params);
         String order = switch (type) {
-            case AVAILABILITY, EXPIRY -> "expiration_date NULLS LAST, received_at, id";
+            case AVAILABILITY, EXPIRY -> InventoryAvailability.FEFO;
             case AGING -> "received_at, id";
             default -> "id DESC";
         };

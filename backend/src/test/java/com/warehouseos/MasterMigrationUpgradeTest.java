@@ -67,8 +67,20 @@ class MasterMigrationUpgradeTest {
                         assertThat(tables.next()).isTrue();
                         assertThat(tables.getInt(1)).isEqualTo(15);
                     }
+                    try (var outbound = sql.executeQuery("""
+                            SELECT count(*) AS tables,
+                                NOT has_table_privilege('warehouse_runtime','outbound.order_status_history','UPDATE') AS immutable,
+                                NOT has_column_privilege('warehouse_runtime','outbound.order_fulfillment','allocated_quantity','UPDATE')
+                                    AS execution_protected
+                            FROM information_schema.tables WHERE table_schema='outbound' AND table_type='BASE TABLE'
+                            """)) {
+                        assertThat(outbound.next()).isTrue();
+                        assertThat(outbound.getInt("tables")).isEqualTo(19);
+                        assertThat(outbound.getBoolean("immutable")).isTrue();
+                        assertThat(outbound.getBoolean("execution_protected")).isTrue();
+                    }
                 }
-                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("24");
+                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("27");
             } finally {
                 ddl.executeUpdate("DROP DATABASE " + database);
             }

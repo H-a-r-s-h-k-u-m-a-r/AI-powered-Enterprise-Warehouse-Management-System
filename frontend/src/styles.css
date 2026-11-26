@@ -161,3 +161,8 @@ th:last-child { text-align: right; }
 .ops-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .85rem 1.2rem; }
 .ops-detail dt { font-weight: 600; }
 .ops-detail dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+.outbound-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
+.outbound-filters .editor-actions { align-self: end; flex-wrap: wrap; }
+.outbound-selection { align-items: center; flex-wrap: wrap; margin-block: 1rem; }
+.outbound-summary { padding: 1rem 1.2rem; margin-bottom: 1rem; }
+.outbound-summary article + article { border-top: 1px solid var(--line); margin-top: .75rem; }

@@ -46,6 +46,13 @@
 - Inventory uses the same Keycloak identity and warehouse grants as Inbound. The React workspace exposes 16 primary views, scanner forms, linked evidence, and transaction audit history.
 - Passed 39 backend tests, the TypeScript/Vite production build, all six authenticated Edge tests, and the bounded diagnostic SQL templates. The isolated V2–V24 upgrade preserved the seeded catalog. The development database remained at V2.
 - Progress is 13 of 24 verified capability groups. Outbound order management is next. In-transit accounting and actual RMS integration are deferred.
+
+## Phase 8 — Enterprise Outbound Order Management
+
+- V25–V27 add scoped demand and import records, protected execution quantities, revisioned warehouse policies, durable order events and deterministic diagnostics.
+- Outbound orders support seven demand types, manual and external intake, JSON/CSV import, persisted retry evidence, validation, holds, cancellations, splits and backorders. Accepted data retains conversion and destination snapshots. Eligibility uses warehouse-local dates and live inventory availability.
+- Passed 47 backend tests, seven authenticated Edge tests, both builds and all three bounded diagnostic SQL templates. The isolated V2–V27 upgrade preserved seeded records. The development database remains at V2.
+- Progress is 14 of 24 verified capability groups. Wave planning and allocation are next. Eligibility previews apply no inventory commitments. Transfer execution and live external delivery are deferred.
 - The verified ledger is 12 of 24 groups, or 50%. Inventory and warehouse policy management remain partial. Full inventory management is the next planned milestone.
 
 ## Planned

@@ -174,7 +174,7 @@ public class OpsDatabase {
         return json.readTree(response);
     }
 
-    private String fingerprint(Object input) {
+    public String fingerprint(Object input) {
         try {
             byte[] canonical = json.writeValueAsString(input).getBytes(StandardCharsets.UTF_8);
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical));

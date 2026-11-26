@@ -199,8 +199,23 @@ test('opens IAM and audit pages and protects routes after logout', async ({ page
   await page.getByLabel('Role code').fill(roleCode)
   await page.getByLabel('Role name').fill('Browser operator')
   await page.getByLabel('View enterprise catalog', { exact: true }).check()
+  const roleCreated = page.waitForResponse(response => response.request().method() === 'POST'
+    && new URL(response.url()).pathname === '/api/v1/iam/roles')
+  const rolesReloaded = page.waitForResponse(response => response.request().method() === 'GET'
+    && new URL(response.url()).pathname === '/api/v1/iam/roles')
   await page.getByRole('button', { name: 'Save role' }).click()
+  expect((await roleCreated).status()).toBe(201)
+  expect((await rolesReloaded).status()).toBe(200)
+  await expect(page.getByRole('button', { name: 'Save role' })).toBeHidden()
   const browserRole = page.getByRole('row').filter({ hasText: roleCode })
+  const rolePages = page.getByRole('navigation', { name: 'Pagination', exact: true })
+  await expect(page.getByRole('table')).toBeVisible()
+  for (let nextPage = 2; !(await browserRole.count()); nextPage++) {
+    const next = rolePages.getByRole('button', { name: 'Next', exact: true })
+    await expect(next, 'The created role must appear on a role page').toBeEnabled()
+    await next.click()
+    await expect(rolePages.getByText(new RegExp('^Page ' + nextPage + ' of '))).toBeVisible()
+  }
   await expect(browserRole).toContainText('catalog.read')
   await browserRole.getByRole('button', { name: 'Edit permissions' }).click()
   await page.getByLabel('Role name').fill('Browser auditor')
@@ -304,6 +319,14 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
     await expect(viewer.getByText('No records in this view.')).toBeVisible()
     await expect(viewer.getByRole('button', { name: 'Request adjustment', exact: true })).toHaveCount(0)
     await viewer.goto('/inventory/details?tenant=' + tenant + '&warehouse=' + restricted)
+    await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
+    await viewer.goto('/outbound/orders?tenant=' + tenant + '&warehouse=' + permitted)
+    await expect(viewer.getByRole('heading', { name: 'Order Management' })).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Create order', exact: true })).toHaveCount(0)
+    await viewer.goto('/outbound/planner?tenant=' + tenant + '&warehouse=' + permitted)
+    await expect(viewer.getByRole('heading', { name: 'Outbound Planner' })).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Evaluate selected orders', exact: true })).toHaveCount(0)
+    await viewer.goto('/outbound/planner?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
   } finally {
     await context.close()
@@ -497,6 +520,89 @@ test('receives, puts away, moves and counts inventory through authenticated RF w
   await page.getByRole('region', { name: 'Record details' }).getByRole('link', { name: 'Reconciliation details' }).click()
   await expect(page.getByRole('heading', { name: 'Reconciliation Findings' })).toBeVisible()
   await expect(row(page, 'QUANTITY_DIFFERENCE')).toBeVisible()
+})
+
+test('creates outbound demand, previews selected orders and reviews a live import batch', async ({ page, protectedApi: request }) => {
+  test.setTimeout(150_000)
+  const records = []
+  const prefix = 'OUT_E2E_' + randomUUID().slice(0, 8).toUpperCase()
+  const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, 'Outbound verification tenant')
+  const company = await createFixture(request, records, '/api/v1/tenants/' + tenant + '/companies', 'CO', 'Company')
+  const warehouse = await createFixture(request, records, '/api/v1/companies/' + company + '/warehouses', 'WH', 'Outbound warehouse')
+  const master = '/api/v1/master/tenants/' + tenant
+  async function add(endpoint, attributes) {
+    const response = await request.post(master + endpoint, { data: { status: 'ACTIVE', attributes } })
+    expect(response.status()).toBe(201)
+    return (await response.json()).id
+  }
+  const address = await add('/addresses', {code: 'DEST', name: 'Delivery address', line1: '9 Market Road', city: 'Pune', countryCode: 'IN'})
+  await add('/customers', { code: 'BUYER', name: 'Demand customer', addressId: address })
+  const item = await add('/items', { code: 'DEMAND-SKU', name: 'Demand item', baseUom: 'EA', lotControlled: false,
+    serialControlled: false, expirationRequired: false, hazmat: false, temperatureControlled: false, conveyable: true })
+  await add('/items/' + item + '/warehouses/' + warehouse + '/assignments', { pickMode: 'EACH', replenishmentEnabled: false })
+  const holdReason = await add('/reason-codes', {code: 'CHECK', name: 'Verify destination', transactionType: 'HOLD', requiresComment: true})
+  const scope = '?tenant=' + tenant + '&warehouse=' + warehouse
+  const day = new Date().toISOString().slice(0, 10)
+  const later = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10)
+  const nav = page.getByRole('navigation', { name: 'Outbound', exact: true })
+  await page.goto('/outbound/orders' + scope)
+
+  async function edit(label, fill) {
+    await page.getByRole('button', { name: label, exact: true }).click()
+    const editor = page.getByRole('region', { name: label, exact: true })
+    if (fill) await fill(editor)
+    await editor.getByRole('button', { name: 'Save changes', exact: true }).click()
+    await expect(editor).toBeHidden()
+  }
+
+  await edit('Create order', async editor => {
+    await editor.getByLabel('Order code', { exact: true }).fill('BROWSER-DEMAND')
+    await editor.getByLabel('Order type', { exact: true }).selectOption('CUSTOMER')
+    await editor.getByLabel('Priority', { exact: true }).selectOption('HIGH')
+    await editor.getByLabel('Service level', { exact: true }).selectOption('STANDARD')
+    await editor.getByLabel('Customer', { exact: true }).selectOption('BUYER')
+    await editor.getByLabel('Destination address', { exact: true }).selectOption('DEST')
+    await editor.getByLabel('Seasonal event code').fill('WINTER')
+    await editor.getByLabel('Requested ship date').fill(day)
+    await editor.getByLabel('Late ship date').fill(later)
+    await editor.getByLabel('Line reference').fill('1')
+    await editor.getByLabel('Item', { exact: true }).selectOption('DEMAND-SKU')
+    await editor.getByLabel('Requested UOM').fill('EA')
+    await editor.getByLabel('Requested quantity').fill('7')
+  })
+  await edit('Validate order')
+  await expect(row(page, 'BROWSER-DEMAND')).toContainText('OPEN')
+  await edit('Place order hold', async editor => {
+    await editor.getByLabel('Reason code', { exact: true }).selectOption(holdReason)
+    await editor.getByLabel('Notes').fill('Review destination')
+  })
+  await nav.getByRole('link', { name: 'Order Holds', exact: true }).click()
+  await expect(row(page, 'BROWSER-DEMAND')).toContainText('ACTIVE')
+  await edit('Release order hold', editor => editor.getByLabel('Notes').fill('Destination confirmed'))
+  await nav.getByRole('link', { name: 'Outbound Planner', exact: true }).click()
+  await page.getByLabel('Order priority').fill('HIGH')
+  await page.getByLabel('Event code').fill('WINTER')
+  await page.getByRole('button', { name: 'Apply filters', exact: true }).click()
+  await expect(page).toHaveURL(/priority=HIGH/)
+  await page.getByRole('checkbox', {name: 'Select order BROWSER-DEMAND'}).check()
+  await expect(page.getByRole('region', {name: 'Selected demand'})).toContainText('7 EA remaining')
+  await page.getByRole('button', {name: 'Evaluate selected orders'}).click()
+  await expect(page.getByRole('region', {name: 'Eligibility results'})).toContainText('No eligible stock')
+  await row(page, 'BROWSER-DEMAND').getByRole('link', {name: 'BROWSER-DEMAND'}).click()
+  await expect(page.getByRole('region', {name: 'Record details'})).toContainText('BROWSER-DEMAND')
+  await nav.getByRole('link', { name: 'Order Import', exact: true }).click()
+  await edit('Import JSON orders', async editor => {
+    const make = (externalReference, item) => ({ externalReference, header: { type: 'CUSTOMER', priority: 'LOW', serviceLevel: 'STANDARD',
+      customer: 'BUYER', destination: 'DEST', requestedShipDate: day, lateShipDate: later },
+    lines: [{ lineReference: '1', item, uom: 'EA', quantity: '2' }] })
+    await editor.getByLabel('Batch control reference').fill('BROWSER-IMPORT')
+    await editor.getByLabel('JSON order array').fill(JSON.stringify([make('ERP-1','DEMAND-SKU'),make('ERP-2','UNKNOWN')]))
+  })
+  await nav.getByRole('link', { name: 'Import History', exact: true }).click()
+  await expect(row(page, 'BROWSER-IMPORT')).toContainText('COMPLETED_WITH_ERRORS')
+  await row(page, 'BROWSER-IMPORT').getByRole('button', { name: 'View record' }).click()
+  await page.getByRole('region', { name: 'Record details' }).getByRole('link', { name: 'Import errors' }).click()
+  await expect(row(page, 'ORDER_VALIDATION_FAILED')).toContainText('UNKNOWN')
 })
 
 test('maintains master data and views deterministic findings and audit history', async ({ page, protectedApi: request }) => {

@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import type { FormEvent, KeyboardEvent } from 'react'
+import type { FormEvent, KeyboardEvent, ReactNode } from 'react'
 import { Link, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { hasPermission, permits } from './auth'
 import type { Session } from './auth'
@@ -7,8 +7,8 @@ import { CatalogError, read, request } from './catalog'
 import { views, policyFields, profileFields } from './inboundViews'
 import type { Action, Field, Row, View } from './inboundViews'
 
-type Page<T> = { items: T[]; page: number; size: number; totalElements: number }
-type Warehouse = { id: string; tenantId: string; tenantName: string; code: string; name: string }
+export type Page<T> = { items: T[]; page: number; size: number; totalElements: number }
+export type Warehouse = { id: string; tenantId: string; tenantName: string; code: string; name: string }
 type Value = string | boolean | Values[]
 type Values = { [key: string]: Value }
 type Editor = { action: Action; row?: Row }
@@ -17,16 +17,16 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : '
 const plain = (value: unknown) => value == null ? '—' : value === true ? 'Yes' : value === false ? 'No' : String(value)
 const snake = (key: string) => key.replace(/[A-Z]/g, character => '_' + character.toLowerCase())
 const human = (key: string) => key.replaceAll('_', ' ').toLowerCase().replace(/^\w/, c => c.toUpperCase())
-const warehouseUrl = (area: string, tenant: string, warehouse: string) =>
+export const warehouseUrl = (area: string, tenant: string, warehouse: string) =>
   '/api/v1/' + area + '/tenants/' + tenant + '/warehouses/' + warehouse
 
-function params(values: Record<string, string | number | undefined>) {
+export function params(values: Record<string, string | number | undefined>) {
   const query = new URLSearchParams()
   for (const [key, value] of Object.entries(values)) if (value !== undefined && value !== '') query.set(key, String(value))
   return query.toString()
 }
 
-function useData<T>(path: string, refresh = 0) {
+export function useData<T>(path: string, refresh = 0) {
   const key = path + ':' + refresh
   const [state, setState] = useState<{ key: string; data?: T; error?: string }>()
   useEffect(() => {
@@ -42,7 +42,7 @@ function useData<T>(path: string, refresh = 0) {
 
 function defaults(fields: Field[], row?: Row): Values {
   return Object.fromEntries(fields.map(field => {
-    const value = row?.[snake(field.name)]
+    const value = row?.[field.rowKey ?? snake(field.name)]
     if (field.type === 'lines') return [field.name, field.optional ? [] : [defaults(field.children ?? [])]]
     if (field.type === 'flag') return [field.name, value == null ? field.initial === true : value === true]
     if (field.type === 'time' && typeof value === 'string') {
@@ -63,24 +63,28 @@ function payload(fields: Field[], values: Values): Record<string, unknown> {
     if (Array.isArray(value)) result[field.name] = flatten
       ? value.map(row => row[flatten]) : value.map(row => payload(field.children ?? [], row))
     else if (field.type === 'codes') result[field.name] = String(value).split(/[\s,]+/).filter(Boolean)
+    else if (field.type === 'json') {
+      try { result[field.name] = JSON.parse(String(value)) }
+      catch { throw new Error(field.label + ' must contain valid JSON.') }
+    }
     else if (field.type === 'time') result[field.name] = new Date(String(value)).toISOString()
     else result[field.name] = value
   }
   return result
 }
 
-function Reference({ id, root, field, value, change }: {
-  id: string; root: string; field: Field; value: string; change: (value: string) => void
+function Reference({ id, root, field, value, change, parent }: {
+  id: string; root: string; field: Field; value: string; change: (value: string) => void; parent?: string
 }) {
   const [q, setQ] = useState('')
   const [search, setSearch] = useState('')
   const query = params({ page: 0, size: 30, q: search || field.referenceKind,
-    status: field.referenceStatus ?? (field.referenceKind ? 'ACTIVE' : undefined) })
+    status: field.referenceStatus ?? (field.referenceKind ? 'ACTIVE' : undefined), parent: field.referenceScoped ? parent : undefined })
   const state = useData<Page<Row>>(root + '/' + field.reference + '?' + query)
   const choices = (state?.data?.items ?? []).filter(row => !field.referenceKind || row.kind === field.referenceKind)
   const key = (row: Row) => String(row[field.referenceId ?? 'id'])
   const label = (row: Row) => {
-    const title = row.code ?? row.lpn_code ?? row.location_code ?? row.control_reference ?? row.business_reference
+    const title = row.code ?? row.lpn_code ?? row.location_code ?? row.control_reference ?? row.business_reference ?? row.line_reference
       ?? row.trailer_reference ?? row.line_number
     const detail = row.name ?? row.item_code ?? (row.purchase_order_id ? 'PO ' + row.purchase_order_id : row.status)
     return [title, detail, '#' + key(row)].filter(Boolean).join(' · ')
@@ -110,8 +114,8 @@ function scannerAdvance(event: KeyboardEvent<HTMLInputElement>) {
   controls[controls.indexOf(event.currentTarget) + 1]?.focus()
 }
 
-function Control({ field, root, value, change, errors, focus }: {
-  field: Field; root: string; value: Value; change: (value: Value) => void; errors: Record<string, string>; focus?: boolean
+function Control({ field, root, value, change, errors, focus, parent }: {
+  field: Field; root: string; value: Value; change: (value: Value) => void; errors: Record<string, string>; focus?: boolean; parent?: string
 }) {
   const id = useId()
   const error = errors[field.name]
@@ -121,7 +125,7 @@ function Control({ field, root, value, change, errors, focus }: {
       <legend>{field.label}s</legend>
       {rows.map((row, index) => <section key={index} aria-label={field.label + ' ' + (index + 1)}>
         <div className="master-fields">
-          {(field.children ?? []).map(child => <Control key={child.name} field={child} root={root} errors={errors}
+          {(field.children ?? []).map(child => <Control key={child.name} field={child} root={root} errors={errors} parent={parent}
             value={row[child.name]} change={next => change(rows.map((entry, offset) =>
               offset === index ? { ...entry, [child.name]: next } : entry))} />)}
         </div>
@@ -134,13 +138,13 @@ function Control({ field, root, value, change, errors, focus }: {
   }
   return <div className={field.type === 'flag' ? 'master-flag' : ''}>
     <label htmlFor={id}>{field.label}</label>
-    {field.reference ? <Reference id={id} root={root} field={field} value={String(value ?? '')} change={change} />
+    {field.reference ? <Reference id={id} root={root} field={field} value={String(value ?? '')} change={change} parent={parent} />
       : field.type === 'flag' ? <input id={id} type="checkbox" checked={value === true}
         onChange={event => change(event.target.checked)} />
       : field.choices ? <select id={id} required value={String(value)} onChange={event => change(event.target.value)}>
         {field.choices.map(entry => <option key={entry} value={entry}>{human(entry)}</option>)}
       </select>
-      : field.type === 'codes' || field.type === 'textArea' ? <textarea id={id} value={String(value)}
+      : field.type === 'codes' || field.type === 'textArea' || field.type === 'json' ? <textarea id={id} value={String(value)}
         placeholder={field.placeholder ?? (field.type === 'codes' ? 'One code per line' : undefined)} required={!field.optional}
         onChange={event => change(event.target.value)} />
       : <input id={id} type={field.type === 'date' ? 'date' : field.type === 'time' ? 'datetime-local' : 'text'}
@@ -169,21 +173,29 @@ function EditorPanel({ editor, root, close, saved }: {
     setPending(true)
     setError('')
     setErrors({})
-    const target = action.route.replace('{id}', String(row?.id ?? values[action.routeField ?? ''] ?? ''))
-    const headers: Record<string, string> = {}
-    const bodyFields = fields.filter(field => field.name !== action.routeField)
-    const data = payload(bodyFields, values)
-    let url = root + '/' + target
-    let body = bodyFields.length ? JSON.stringify(data) : undefined
-    if (action.csvField) {
-      body = String(data[action.csvField] ?? '')
-      delete data[action.csvField]
-      url += '?' + params(Object.fromEntries(Object.entries(data).map(([name, value]) => [name, String(value)])))
-    }
-    if (bodyFields.length) headers['Content-Type'] = action.csvField ? 'text/csv; charset=UTF-8' : 'application/json'
-    if (action.match !== false) headers['If-Match'] = '"' + (row?.[action.match || 'version'] ?? '0') + '"'
-    if (action.idempotent) headers['Idempotency-Key'] = key
     try {
+      const target = action.route.replace('{id}', encodeURIComponent(String(row?.id ?? values[action.routeField ?? ''] ?? '')))
+      const headers: Record<string, string> = {}
+      const bodyFields = fields.filter(field => field.name !== action.routeField)
+      const data = payload(bodyFields, values)
+      if (action.group) {
+        const nested: Record<string, unknown> = {}
+        for (const field of action.group.fields) {
+          if (field in data) nested[field] = data[field]
+          delete data[field]
+        }
+        data[action.group.name] = nested
+      }
+      let url = root + '/' + target
+      let body = bodyFields.length ? JSON.stringify(data) : undefined
+      if (action.csvField) {
+        body = String(data[action.csvField] ?? '')
+        delete data[action.csvField]
+        url += '?' + params(Object.fromEntries(Object.entries(data).map(([name, value]) => [name, String(value)])))
+      }
+      if (bodyFields.length) headers['Content-Type'] = action.csvField ? 'text/csv; charset=UTF-8' : 'application/json'
+      if (action.match !== false) headers['If-Match'] = '"' + (row?.[action.match || 'version'] ?? '0') + '"'
+      if (action.idempotent) headers['Idempotency-Key'] = key
       const response = await request(url, { method: action.method ?? 'POST', headers, body })
       saved(await response.json() as Row)
     } catch (failure) {
@@ -198,7 +210,7 @@ function EditorPanel({ editor, root, close, saved }: {
     <form onSubmit={save}>
       <fieldset disabled={pending}>
         <div className="master-fields">{fields.filter(field => !field.hidden).map(field => <Control key={field.name} root={root} field={field}
-          value={values[field.name]} errors={errors} focus={scanner === field.name}
+          value={values[field.name]} errors={errors} focus={scanner === field.name} parent={row?.id == null ? undefined : String(row.id)}
           change={value => setValues(previous => ({ ...previous, [field.name]: value }))} />)}</div>
         {error && <p className="error-message" role="alert">{error}</p>}
         <div className="editor-actions">
@@ -227,15 +239,15 @@ function RecordDetails({ root, view, id, close, link, audit }: {
   </section>
 }
 
-function OpsList({ view, session, warehouse, link, area, availableViews, parent }: {
+function OpsList({ view, session, warehouse, link, area, availableViews, parent, initialRecord }: {
   view: View; session: Session; warehouse: Warehouse; link: (path: string, parent?: string) => string
-  area: string; availableViews: View[]; parent?: string
+  area: string; availableViews: View[]; parent?: string; initialRecord?: string
 }) {
   const root = warehouseUrl(area, warehouse.tenantId, warehouse.id)
   const isInbound = area === 'inbound'
   const inboundDiagnostics = isInbound && view.path === 'diagnostics'
   const [editor, setEditor] = useState<Editor>()
-  const [record, setRecord] = useState<string>()
+  const [record, setRecord] = useState(initialRecord)
   const [search, setSearch] = useState('')
   const [q, setQuery] = useState('')
   const [status, setStatus] = useState('')
@@ -272,9 +284,10 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent 
   return <section className="catalog">
     <div className="catalog-heading"><div><h1>{view.title}</h1>
       {state?.data && <p className="record-count">{state.data.totalElements} records</p>}</div>
-      {create && allowed(create.permission) && <button className="primary"
-        disabled={Boolean(editor) || !state?.data || view.path === 'policy-revisions' && !(inboundPolicy?.data || currentPolicy?.data)}
-        onClick={() => create && begin(create, isInbound ? inboundPolicy?.data?.items[0] : currentPolicy?.data)}>{create.label}</button>}
+      <div className="editor-actions">{(create ? [create] : view.creates ?? []).filter(action => allowed(action.permission)).map(action =>
+        <button key={action.label} className="primary"
+          disabled={Boolean(editor) || !state?.data || view.path === 'policy-revisions' && !(inboundPolicy?.data || currentPolicy?.data)}
+          onClick={() => begin(action, isInbound ? inboundPolicy?.data?.items[0] : currentPolicy?.data)}>{action.label}</button>)}</div>
     </div>
     {view.related && <nav className="admin-nav" aria-label="Related records">
       {view.related.map(path => availableViews.find(entry => entry.path === path)).filter(entry => entry && allowed(entry.permission))
@@ -329,7 +342,11 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent 
   </section>
 }
 
-export function OperationsWorkspace({ session, area, availableViews }: { session: Session; area: string; availableViews: View[] }) {
+type WorkspaceView = { view: View; warehouse: Warehouse; session: Session; link: (path: string, parent?: string) => string }
+
+export function OperationsWorkspace({ session, area, availableViews, render }: {
+  session: Session; area: string; availableViews: View[]; render?: (view: WorkspaceView) => ReactNode
+}) {
   const { view: path } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
   const [draft, setDraft] = useState('')
@@ -346,8 +363,11 @@ export function OperationsWorkspace({ session, area, availableViews }: { session
   const visible = availableViews.filter(canSee)
   const active = path ? visible.find(view => view.path === path) : visible.find(view => view.primary) ?? visible[0]
   const link = (resource: string, parent?: string) => '/' + area + '/' + resource + (warehouse
-    ? '?' + params({ tenant: warehouse.tenantId, warehouse: warehouse.id, parent }) : '')
+    ? '?' + params({ tenant: warehouse.tenantId, warehouse: warehouse.id,
+        ...(area === 'outbound' && resource === 'order-details' ? { record: parent } : { parent }) }) : '')
   const parent = searchParams.get('parent') ?? undefined
+  const selectedRecord = searchParams.get('record') ?? undefined
+  const record = selectedRecord && /^[1-9]\d{0,18}$/.test(selectedRecord) ? selectedRecord : undefined
   const title = human(area)
   return <div className="workspace">
     <aside className="sidebar"><nav aria-label={title}><h2>{title}</h2><ol>
@@ -371,8 +391,9 @@ export function OperationsWorkspace({ session, area, availableViews }: { session
       {!warehouse && !choices ? <p role="status">Loading {area} warehouses…</p>
         : !warehouse ? <p className="state-panel">No {area} warehouse access.</p>
         : !active ? <p role="alert">This view is unavailable in the selected warehouse.</p>
-        : <OpsList key={warehouse.id + '/' + active.path + '/' + parent} view={active} session={session} warehouse={warehouse}
-          link={link} area={area} availableViews={availableViews} parent={parent} />}
+        : render?.({view: active, warehouse, session, link}) ?? <OpsList key={warehouse.id + '/' + active.path + '/' + parent + '/' + record}
+          view={active} session={session} warehouse={warehouse} link={link} area={area} availableViews={availableViews}
+          parent={parent} initialRecord={record} />}
     </main>
   </div>
 }

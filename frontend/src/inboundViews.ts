@@ -1,19 +1,21 @@
 export type Row = Record<string, string | number | boolean | null>
 export type Field = {
-  name: string; label: string; type?: 'quantity' | 'date' | 'time' | 'flag' | 'scanner' | 'lines' | 'codes' | 'textArea'
+  name: string; label: string; type?: 'quantity' | 'date' | 'time' | 'flag' | 'scanner' | 'lines' | 'codes' | 'textArea' | 'json'
   optional?: boolean; choices?: string[]; children?: Field[]; initial?: string | boolean
   reference?: string; referenceId?: string; referenceKind?: string; referenceStatus?: string
-  hidden?: boolean; flatten?: string; placeholder?: string
+  hidden?: boolean; flatten?: string; placeholder?: string; rowKey?: string; referenceScoped?: boolean
 }
 export type Action = {
   label: string; permission: string; route: string; method?: 'PUT'; match?: string | false
   idempotent?: boolean; fields?: Field[]; states?: string[]; routeField?: string; csvField?: string
   ownerField?: string; excludeActorField?: string; requires?: Record<string, string>
+  group?: { name: string; fields: string[] }
 }
 export type View = {
   path: string; title: string; permission: string; columns: string[]; filters?: string[]
   create?: Action; actions?: Action[]; related?: string[]; primary?: boolean
   parent?: string; detail?: boolean
+  creates?: Action[]
 }
 
 const inbound = 'inbound.read'
