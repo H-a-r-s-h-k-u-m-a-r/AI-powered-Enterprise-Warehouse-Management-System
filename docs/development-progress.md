@@ -34,6 +34,13 @@
 - Passed 24 Maven tests, including the V2–V10 upgrade in a disposable PostgreSQL database. Passed the frontend production build and all five authenticated Edge tests without failures or skips. The normal development database was left untouched.
 - The verified ledger is 11 of 24 groups, or 46%. The next planned milestone is inbound receiving and putaway.
 
+## Phase 6 — Inbound Receiving and Putaway
+
+- V11–V17 add PO/ASN planning, docks, versioned warehouse policies, operating locations, receiving, foundational inventory, quality, task execution, and a durable event outbox.
+- Authenticated React screens cover the inbound workspace, RF receiving and putaway, stock views, and the Inbound Planner's deterministic findings.
+- Passed 32 backend tests, the TypeScript/Vite production build, and all six authenticated Edge tests without skips. The disposable V2–V17 upgrade preserved seeded catalog records. The development database remained at V2.
+- The verified ledger is 12 of 24 groups, or 50%. Inventory and warehouse policy management remain partial. Full inventory management is the next planned milestone.
+
 ## Planned
 
 - Production identity configuration, monitoring, and warehouse policies.

@@ -7,6 +7,7 @@ import { read } from './catalog'
 import { AuditScreen, WarehousePicker } from './WorkspacePages'
 import { IdentityScreen } from './IdentityScreen'
 import { MasterData } from './MasterData'
+import { Inbound } from './Inbound'
 
 type LoginState =
   | { status: 'loading' }
@@ -64,7 +65,9 @@ export function Shell() {
   const iam = session && permits(session, 'iam.manage')
   const audit = session && hasPermission(session, 'audit.read')
   const master = session && session.grants.some(grant => grant.permission.startsWith('master.') && grant.permission.endsWith('.read'))
-  const start = catalog ? '/catalog' : master ? '/master' : iam ? '/access/users' : audit ? '/audit' : '/access-unavailable'
+  const inbound = session && ['inbound.read', 'quality.read', 'inventory.read', 'putaway.read']
+    .some(permission => hasPermission(session, permission))
+  const start = catalog ? '/catalog' : master ? '/master' : inbound ? '/inbound' : iam ? '/access/users' : audit ? '/audit' : '/access-unavailable'
 
   return <>
     <header className="topbar">
@@ -72,6 +75,7 @@ export function Shell() {
       {session && <nav className="product-nav" aria-label="Application">
         {catalog && <><NavLink to="/catalog">Catalog</NavLink><NavLink to="/warehouses">Warehouses</NavLink></>}
         {master && <NavLink to="/master">Master data</NavLink>}
+        {inbound && <NavLink to="/inbound">Inbound</NavLink>}
         {iam && <NavLink to="/access/users">Identity and access</NavLink>}
         {audit && <NavLink to="/audit">Audit history</NavLink>}
       </nav>}
@@ -101,6 +105,10 @@ export function Shell() {
         <Route path="/master" element={<MasterData session={session} />} />
         <Route path="/master/:resource" element={<MasterData session={session} />} />
         <Route path="/master/:resource/:itemId" element={<MasterData session={session} />} />
+      </>}
+      {inbound && <>
+        <Route path="/inbound" element={<Inbound session={session} />} />
+        <Route path="/inbound/:view" element={<Inbound session={session} />} />
       </>}
       {iam && <>
         <Route path="/access/users" element={<IdentityScreen key="users" view="users" />} />

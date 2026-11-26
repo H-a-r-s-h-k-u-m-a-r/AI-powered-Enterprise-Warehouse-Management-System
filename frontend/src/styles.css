@@ -137,6 +137,16 @@ th:last-child { text-align: right; }
 .master-flag { display: flex; flex-direction: row-reverse; align-items: center; justify-content: flex-end; gap: .45rem; }
 .master-flag label + input { margin: 0; }
 .reference-picker { display: grid; gap: .3rem; }
+.ops-lookup { display: flex; gap: .35rem; }
+.ops-lines { grid-column: 1 / -1; border: 1px solid var(--line) !important; border-radius: .35rem;
+  padding: .65rem !important; }
+.ops-lines section { padding: .6rem 0; border-bottom: 1px solid var(--line); margin-bottom: .6rem; }
+.ops-lines section button { margin-top: .55rem; }
+.master-fields textarea { display: block; width: 100%; min-height: 4.5rem; resize: vertical; padding: .5rem;
+  border: 1px solid #a7bcb6; border-radius: .35rem; font: inherit; }
+.rf-form { border-top: .25rem solid #287662; }
+.rf-form > p, .ops-rule-note { margin-bottom: 1rem; color: var(--muted); }
+.rf-form input, .rf-form select, .rf-form button { min-height: 2.75rem; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 @media (max-width: 720px) {

@@ -24,6 +24,8 @@ Business audit snapshots share the catalog, IAM, or master data transaction. The
 
 Master Data uses a typed JDBC repository for scoped pagination, exact decimals, and revision-checked writes. Domain validation locks the item aggregate during changes to conversions, packaging, and warehouse rules. The database enforces tenant, item, company, and warehouse relationships. Warehouse readers see items through active assignments. Lifecycle changes retain record IDs, and the runtime role has no physical-delete grant in the master schema. See the [Master Data API and metadata](master-data.md).
 
+Inbound, quality, foundational inventory, and putaway run in one modular Spring transaction boundary. Operational writes lock the warehouse anchor before validating stock, dock occupancy, tolerances, or destination capacity. Receiving pins a policy revision and uses a durable idempotency key. Putaway revalidates its reservation and posts a location move without changing physical on-hand. The application commits inventory history, business audit, and outbox events with the originating warehouse transition. See the [Inbound module contract](inbound.md).
+
 ## Warehouse Copilot
 
 The React application will provide a chat entry point and contextual AI columns on operational pages, including wave risk, probable cause, and suggested actions. A request such as “Help me plan today's waves” resolves to a scoped intent, reads the relevant orders and warehouse policies through registered tools, and returns a draft plan with links to the corresponding WMS screens. Release, adjustment, retry, and shipment confirmation flow through authorized business APIs with explicit approval and audit records.
@@ -35,6 +37,8 @@ The later Python and FastAPI service will coordinate intent extraction, tool cal
 Maintain a versioned data dictionary of table relationships, operational statuses, and allowed diagnostic views. Scope diagnostic access to the operator's tenant and warehouse. Use a dedicated read-only identity with allowlisted queries or views, timeouts, row limits, sensitive column controls, and query auditing.
 
 Phase 5 provides the first business metadata and deterministic quality rules for missing dimensions, invalid unit conversions, incomplete packaging, and missing warehouse configuration. The quality endpoint reads within the caller's scope and returns rule identifiers and concrete findings. Copilot and predictive diagnostics remain planned.
+
+Phase 6 adds a scoped diagnostic read model for overdue ASNs, receipt exceptions, idle receipts, missing putaway work, failed location selection, quarantine, and missing confirmation evidence. The Inbound Planner reports the observed state and the matching rule.
 
 - **Stuck wave allocation** Correlate wave state, allocation progress and exceptions, inventory availability, job execution, and approved lock telemetry. Return the supporting observations, likely cause, and an authorized retry or escalation path.
 - **Load failing to close or dispatch** Compare assigned and loaded cartons, scan confirmations, shipment state, and integration events. Identify the missing transition and link to the relevant work item or approved recovery action.

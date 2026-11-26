@@ -14,5 +14,7 @@ final class PostgresTestDatabase {
         }
         registry.add("spring.datasource.url", () -> url);
         registry.add("spring.flyway.url", () -> url);
+        registry.add("spring.datasource.hikari.minimum-idle", () -> 0);
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> 3);
     }
 }

@@ -478,6 +478,13 @@ class EnterpriseFoundationTest {
                     + "/items?warehouseContext=" + id(assigned), null, viewerToken, null).statusCode()).isEqualTo(403);
             assertThat(authenticated("POST", assignments, assignmentFields, viewerToken, null).statusCode()).isEqualTo(403);
             String assignedZones = API + "/warehouses/" + id(assigned) + "/zones";
+            String inbound = API + "/inbound/tenants/" + id(tenant) + "/warehouses/";
+            assertThat(authenticated("GET", inbound + id(assigned) + "/inventory-balances", null, viewerToken, null)
+                    .statusCode()).isEqualTo(200);
+            assertThat(authenticated("GET", inbound + id(forbidden) + "/inventory-balances", null, viewerToken, null)
+                    .statusCode()).isEqualTo(403);
+            assertThat(authenticated("POST", inbound + id(assigned) + "/putaway-requests",
+                    "{\"balanceId\":1}", viewerToken, null).statusCode()).isEqualTo(403);
             assertThat(authenticated("GET", assignedZones, null, viewerToken, null).statusCode()).isEqualTo(200);
             assertThat(authenticated("GET", API + "/warehouses/" + id(forbidden) + "/zones", null, viewerToken, null)
                     .statusCode()).isEqualTo(403);

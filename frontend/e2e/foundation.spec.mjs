@@ -293,11 +293,132 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
     await expect(viewer.getByRole('link', { name: 'Suppliers', exact: true })).toHaveCount(0)
     await viewer.goto('/master/items?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('Choose an authorized warehouse.')).toBeVisible()
+    await viewer.goto('/inbound/purchase-orders?tenant=' + tenant + '&warehouse=' + permitted)
+    await expect(viewer.getByRole('heading', { name: 'Purchase Orders' })).toBeVisible()
+    await expect(viewer.getByText('No records in this view.')).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Create purchase order' })).toHaveCount(0)
+    await viewer.goto('/inbound/inventory-balances?tenant=' + tenant + '&warehouse=' + restricted)
+    await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
   } finally {
     await context.close()
     if (grantPath) expect((await request.delete(grantPath)).status()).toBe(204)
     await removeFixtures(request, records)
   }
+})
+
+test('receives, inspects and puts away inventory through the authenticated RF workflows', async ({ page, protectedApi: request }) => {
+  test.setTimeout(120_000)
+  const records = []
+  const prefix = 'IN_E2E_' + randomUUID().slice(0, 8).toUpperCase()
+  const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, 'Inbound verification tenant')
+  const company = await createFixture(request, records, '/api/v1/tenants/' + tenant + '/companies', 'CO', 'Company')
+  const warehouse = await createFixture(request, records, '/api/v1/companies/' + company + '/warehouses', 'WH', 'Verification warehouse')
+  const zone = await createFixture(request, records, '/api/v1/warehouses/' + warehouse + '/zones', 'ZONE', 'Zone')
+  const locations = '/api/v1/warehouses/' + warehouse + '/zones/' + zone + '/locations'
+  const receiving = await createFixture(request, records, locations, 'RECEIVE', 'Receiving')
+  const storage = await createFixture(request, records, locations, 'STORE', 'Storage')
+  const root = '/api/v1/inbound/tenants/' + tenant + '/warehouses/' + warehouse
+  const master = '/api/v1/master/tenants/' + tenant
+
+  async function createMaster(endpoint, attributes) {
+    const response = await request.post(master + endpoint, { data: { status: 'ACTIVE', attributes } })
+    expect(response.status()).toBe(201)
+    return (await response.json()).id
+  }
+  async function current(collection) {
+    const response = await request.get(root + '/' + collection + '?size=1')
+    expect(response.status()).toBe(200)
+    return (await response.json()).items[0]
+  }
+  const supplier = await createMaster('/suppliers', { code: 'VENDOR', name: 'Inbound vendor' })
+  const item = await createMaster('/items', { code: 'LIVE-SKU', name: 'Live SKU', baseUom: 'EA', lotControlled: false,
+    serialControlled: false, expirationRequired: false, hazmat: false, temperatureControlled: false, conveyable: true })
+  await createMaster('/items/' + item + '/warehouses/' + warehouse + '/assignments',
+    { pickMode: 'EACH', replenishmentEnabled: false })
+  const policy = await request.put(root + '/policy', { headers: { 'If-Match': '"0"' }, data: {
+    overReceiptPercent: '0', underReceipt: 'EXCEPTION', requireAsn: false, requireInspection: true,
+    requireLot: false, requireSerial: false, minExpiryDays: 0, allowItemMix: false, allowLotMix: false,
+    putawayOrder: 'PRIORITY', defaultPriority: 1,
+  } })
+  expect(policy.status()).toBe(200)
+  for (const [id, kind, capacity] of [[receiving, 'RECEIVING'], [storage, 'STORAGE', '10']]) {
+    const profile = await request.put(root + '/location-profiles/' + id, { headers: { 'If-Match': '"0"' },
+      data: { kind, capacity, status: 'ACTIVE', hazmatAllowed: false, priority: 1 } })
+    expect(profile.status()).toBe(200)
+  }
+
+  const nav = page.getByRole('navigation', { name: 'Inbound', exact: true })
+  const scope = '?tenant=' + tenant + '&warehouse=' + warehouse
+  await page.goto('/inbound/purchase-orders' + scope)
+  await expect(page.getByRole('heading', { name: 'Purchase Orders' })).toBeVisible()
+
+  async function edit(label, submit, fill) {
+    await page.getByRole('button', { name: label, exact: true }).click()
+    const editor = page.getByRole('region', { name: label, exact: true })
+    if (fill) await fill(editor)
+    await editor.getByRole('button', { name: submit, exact: true }).click()
+    await expect(editor).toBeHidden()
+  }
+
+  await edit('Create purchase order', 'Save changes', async form => {
+    await form.getByLabel('Code', { exact: true }).fill('BROWSER-PO')
+    await form.getByLabel('Supplier', { exact: true }).selectOption(supplier)
+    await form.getByLabel('Expected delivery date').fill('2027-04-02')
+    await form.getByLabel('Item', { exact: true }).selectOption(item)
+    await form.getByLabel('Unit of measure').fill('EA')
+    await form.getByLabel('Quantity', { exact: true }).fill('1')
+  })
+  const po = await current('purchase-orders')
+  const line = await current('purchase-order-lines')
+  await nav.getByRole('link', { name: 'Expected Receipts', exact: true }).click()
+  await expect(row(page, 'BROWSER-PO')).toBeVisible()
+  await nav.getByRole('link', { name: 'Receiving Workbench', exact: true }).click()
+  await edit('Open receipt', 'Save changes', async form => {
+    await form.getByLabel('Code', { exact: true }).fill('BROWSER-RECEIPT')
+    await form.getByLabel('Purchase order', { exact: true }).selectOption(po.id)
+    await form.getByLabel('Receiving location', { exact: true }).selectOption(receiving)
+  })
+  await edit('RF receive', 'Save scan', async form => {
+    await expect(form.getByLabel('Scan SKU or barcode')).toBeFocused()
+    await form.getByLabel('Scan SKU or barcode').fill('LIVE-SKU')
+    await form.getByLabel('Purchase order line', { exact: true }).selectOption(line.id)
+    await form.getByLabel('Unit of measure').fill('EA')
+    await form.getByLabel('Quantity', { exact: true }).fill('1')
+    await form.getByLabel('LPN code', { exact: true }).fill('RF-LPN-01')
+  })
+  await expect(page.getByText('Received LPN RF-LPN-01')).toBeVisible()
+  await edit('Complete receipt', 'Save changes')
+  await nav.getByRole('link', { name: 'Quality Inspection', exact: true }).click()
+  await edit('Record inspection result', 'Save changes', form => form.getByLabel('Inspection notes').fill('Count and seal verified'))
+  const balance = await current('inventory-balances')
+  expect(balance.status).toBe('AVAILABLE')
+  expect(balance.allocation_eligible).toBe(false)
+  await nav.getByRole('link', { name: 'Putaway Planner', exact: true }).click()
+  await edit('Plan putaway', 'Save changes', form => form.getByLabel('Inventory balance', { exact: true }).selectOption(balance.id))
+  await nav.getByRole('link', { name: 'Putaway Tasks', exact: true }).click()
+  await edit('Start task', 'Save changes')
+  await edit('RF putaway', 'Save scan', async form => {
+    await expect(form.getByLabel('Scan LPN', { exact: true })).toBeFocused()
+    await form.getByLabel('Scan LPN', { exact: true }).fill('RF-LPN-01')
+    await form.getByLabel('Scan destination', { exact: true }).fill('STORE')
+  })
+  await expect(row(page, 'RF-LPN-01')).toContainText('COMPLETED')
+  await nav.getByRole('link', { name: 'Inventory Balances', exact: true }).click()
+  await expect(row(page, 'RF-LPN-01')).toContainText('STORE')
+  expect((await current('inventory-balances')).allocation_eligible).toBe(true)
+  await nav.getByRole('link', { name: 'Inventory Transactions', exact: true }).click()
+  await page.getByLabel('Status', { exact: true }).selectOption('MOVE')
+  await expect(row(page, 'RF-LPN-01')).toContainText('MOVE')
+  const audit = await request.get('/api/v1/audit/events?warehouseId=' + warehouse + '&size=100')
+  expect(audit.status()).toBe(200)
+  const movement = (await audit.json()).items.find(event => event.entityType === 'inventory_balance' && event.action === 'MOVE')
+  expect(movement.actorId).toBeTruthy()
+  expect(movement.correlationId).toBeTruthy()
+  expect(movement.beforeValues.location_id).toBe(receiving)
+  expect(movement.afterValues.location_id).toBe(storage)
+  await nav.getByRole('link', { name: 'Inbound Planner', exact: true }).click()
+  await expect(page.getByText('Findings come from fixed checks on current warehouse records.')).toBeVisible()
+  await expect(page.getByText('No records in this view.')).toBeVisible()
 })
 
 test('maintains master data and views deterministic findings and audit history', async ({ page, protectedApi: request }) => {
