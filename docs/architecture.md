@@ -32,6 +32,8 @@ Phase 8 adds scoped outbound demand with immutable conversion, destination and r
 
 Phase 9 shares a per-position supply budget across every line in a wave plan. Release takes the warehouse anchor and revalidates the selected plan before creating Inventory-owned reservations, outbound commitments and initial pick tasks in one transaction. An exact scoped database operation controls outbound counter changes. Lifecycle evidence, audit and outbox records carry the same correlation. See the [Wave planning and allocation contract](waves.md).
 
+Phase 10 extends the work-task lifecycle with exclusive claims and replenishment dependencies. RF picks move committed stock into order-specific totes. Packing and staging then move the same stock while preserving the warehouse total. Domain functions reconcile protected counters to inventory and execution evidence in the same transaction. See the [Picking and packing contract](execution.md).
+
 ## Warehouse Copilot
 
 The React application will provide a chat entry point and contextual AI columns on operational pages, including wave risk, probable cause, and suggested actions. A request such as “Help me plan today's waves” resolves to a scoped intent, reads the relevant orders and warehouse policies through registered tools, and returns a draft plan with links to the corresponding WMS screens. Release, adjustment, retry, and shipment confirmation flow through authorized business APIs with explicit approval and audit records.
@@ -51,6 +53,8 @@ Phase 7 adds scoped inventory integrity findings and read-only evidence for bala
 Phase 8 exposes warehouse-scoped demand, missing planner previews, inactive master configuration, import errors, and missing correlated confirmations. The planner and order details have stable URL parameters so future Copilot tools can direct an operator to evidence. See the [Outbound diagnostics contract](outbound.md#navigation-and-diagnostics).
 
 Phase 9 adds scoped planning and release findings, including stale revisions, stock and candidate evidence, missing reservations or tasks, and counter or outbox inconsistencies. The wave planner and operational pages expose stable scope and wave filters for later incident navigation. See the [Wave diagnostics contract](waves.md#events-and-diagnostics).
+
+Phase 10 adds scoped task, replenishment, pick, carton and staging diagnostics. Findings carry business references and correlation IDs to connect inventory moves, audit, confirmations and outbox events. See the [Execution diagnostics contract](execution.md#events-and-diagnostics).
 
 - **Stuck wave allocation** Correlate wave state, allocation progress and exceptions, inventory availability, job execution, and approved lock telemetry. Return the supporting observations, likely cause, and an authorized retry or escalation path.
 - **Load failing to close or dispatch** Compare assigned and loaded cartons, scan confirmations, shipment state, and integration events. Identify the missing transition and link to the relevant work item or approved recovery action.

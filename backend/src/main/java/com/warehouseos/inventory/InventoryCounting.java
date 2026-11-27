@@ -121,6 +121,9 @@ class InventoryCounting {
                        + (SELECT count(*) FROM inventory.movement_line m JOIN inventory.movement_request r ON r.id=m.movement_id
                           WHERE m.tenant_id=:tenant_id AND m.warehouse_id=:warehouse_id AND m.active
                             AND (r.source_location_id=:location OR m.destination_location_id=:location))
+                       + (SELECT count(*) FROM replenishment.request r
+                          WHERE r.tenant_id=:tenant_id AND r.warehouse_id=:warehouse_id AND r.status='PLANNED'
+                            AND (r.source_location_id=:location OR r.destination_location_id=:location))
                     """, scope, v("location", location)) > 0) throw conflict("Resolve active placement tasks at the count locations first.");
             db.execute("""
                     UPDATE inventory.count_location SET locked_at=clock_timestamp()

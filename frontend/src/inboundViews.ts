@@ -4,6 +4,7 @@ export type Field = {
   optional?: boolean; choices?: string[]; children?: Field[]; initial?: string | boolean
   reference?: string; referenceId?: string; referenceKind?: string; referenceStatus?: string
   hidden?: boolean; flatten?: string; placeholder?: string; rowKey?: string; referenceScoped?: boolean
+  referenceQuery?: Record<string, string>
 }
 export type Action = {
   label: string; permission: string; route: string; method?: 'PUT' | 'DELETE'; match?: string | false
@@ -16,6 +17,8 @@ export type View = {
   create?: Action; actions?: Action[]; related?: string[]; primary?: boolean
   parent?: string; detail?: boolean
   creates?: Action[]
+  query?: Record<string, string>
+  navigationId?: string
 }
 
 const inbound = 'inbound.read'

@@ -21,7 +21,7 @@ All business records carry a tenant and warehouse scope. IDs and revisions are s
 | `wave.wave_history`, `wave.wave_exception` | Append-only state and action evidence, revision, actor, time, correlation and diagnostic codes. |
 | `wave.diagnostic_finding` | Read-only operational evidence linking findings to waves, plans, business references, policy revisions and correlation IDs. |
 
-The wave detail, workload and monitoring queries project the active immutable plan, current membership, ready task count and reservation alerts. Initial picking classifications are EACH, CASE and PALLET. Work execution, scanners for picks, list or zone picking, pick-to-light and packing remain separate milestones.
+The wave detail, workload and monitoring queries project the active immutable plan, current membership, ready task count and reservation alerts. Initial picking classifications are EACH, CASE and PALLET. Phase 10 executes these tasks through RF scans and supports ordered list, batch and zone groupings. Its [execution monitor](execution.md#task-and-inventory-invariants) derives progress from pick, carton and staging confirmations. Pick-to-light remains deferred.
 
 ## Selection, policy and planning
 

@@ -159,6 +159,123 @@ public class InventoryReservations {
         return close(scope,before,"CANCELLED","CANCEL");
     }
 
+    @Transactional(propagation=Propagation.MANDATORY)
+    public Map<String, Object> waveStock(Scope scope, long reservation, String permission) {
+        requireWave(scope, permission);
+        var reserved = db.find(RESERVATION, scope, reservation);
+        var demand = db.find("inventory.demand_reference", scope, number(reserved, "demand_id"));
+        if (!"WAVE".equals(demand.get("source")) || !"ACTIVE".equals(reserved.get("status")) || !live(scope, reservation)) {
+            throw conflict("A live wave reservation is required.");
+        }
+        var source = ledger.position(scope, number(reserved, "balance_id"));
+        if (number(source, "item_id") != number(reserved, "item_id") || !Boolean.TRUE.equals(source.get("eligible"))
+                || decimal(source, "quantity").subtract(decimal(source, "held_quantity"))
+                    .compareTo(decimal(source, "reserved_quantity")) < 0) {
+            throw conflict("The reserved source is unavailable.");
+        }
+        ledger.unlocked(scope, number(source, "location_id"), null);
+        return source;
+    }
+
+    @Transactional(propagation=Propagation.MANDATORY)
+    public Map<String, Object> replenishWave(Scope scope, long reservation, long destination, String lpnCode,
+            List<String> serials, long request) {
+        var source = waveStock(scope, reservation, "execution.replenish");
+        var reserved = db.find(RESERVATION, scope, reservation);
+        if (number(source, "location_id") == destination) throw conflict("Transfer the reserved remainder to a different location.");
+        var original = db.find("inventory.inventory_lpn", scope, number(source, "lpn_id"));
+        var target = ledger.newLpn(scope, InventoryLedger.code(lpnCode), (String) original.get("kind"));
+        var quantity = decimal(reserved, "remaining_quantity");
+        var moved = ledger.transferExecution(scope, source, destination, number(target, "id"), "AVAILABLE",
+                quantity, serials, "replenishment", request);
+        var after = db.revise(RESERVATION, scope, reserved, v("balance_id", moved.get("id")));
+        changeHistory(scope, reserved, after, "RELOCATE", quantity, "inventory.reservation.relocated");
+        return moved;
+    }
+
+    @Transactional(propagation=Propagation.MANDATORY)
+    public Map<String, Object> pickWave(Scope scope, long reservation, long destination, long toteLpn,
+            BigDecimal quantity, List<String> serials, long task) {
+        var source = waveStock(scope, reservation, "execution.pick");
+        var reserved = db.find(RESERVATION, scope, reservation);
+        if (quantity.signum()<=0 || quantity.compareTo(decimal(reserved, "remaining_quantity"))>0) {
+            throw conflict("Pick quantity exceeds the remaining reservation.");
+        }
+        var target = ledger.transferExecution(scope, source, destination, toteLpn, "OUTBOUND",
+                quantity, serials, "picking", task);
+        var remaining = decimal(reserved, "remaining_quantity").subtract(quantity);
+        var after = db.revise(RESERVATION, scope, reserved, v("remaining_quantity", remaining,
+                "consumed_quantity", decimal(reserved, "consumed_quantity").add(quantity),
+                "status", remaining.signum()==0 ? "CONSUMED" : "ACTIVE"));
+        changeHistory(scope, reserved, after, "CONSUME", quantity, "inventory.reservation.picked");
+        return target;
+    }
+
+    @Transactional(propagation=Propagation.MANDATORY)
+    public Map<String,Object> reallocateWave(Scope scope, long reservation, long replacement) {
+        var before = waveRemainder(scope, reservation);
+        var original = ledger.position(scope, number(before, "balance_id"));
+        var target = ledger.position(scope, replacement);
+        ledger.unlocked(scope, number(target, "location_id"), null);
+        ledger.requireNoMovement(scope, replacement);
+        if (replacement == number(original, "id") || number(before, "item_id") != number(target, "item_id")
+                || !java.util.Objects.equals(original.get("lot_id"), target.get("lot_id"))
+                || decimal(target, "allocatable_quantity").compareTo(decimal(before, "remaining_quantity"))<0
+                || !live(scope, reservation)) throw conflict("Choose sufficient live, uncommitted stock of the same item and lot.");
+        var after = db.revise(RESERVATION, scope, before, v("balance_id", replacement));
+        changeHistory(scope, before, after, "RELOCATE", decimal(before, "remaining_quantity"), "inventory.reservation.reallocated");
+        return after;
+    }
+
+    @Transactional(propagation=Propagation.MANDATORY)
+    public void reversePickedWave(Scope scope, long reservation, long original, long toteBalance,
+            BigDecimal quantity, List<String> serials, long proof) {
+        requireWave(scope, "execution.resolve");
+        var before = db.find(RESERVATION, scope, reservation);
+        var demand = db.find("inventory.demand_reference", scope, number(before, "demand_id"));
+        if (!"WAVE".equals(demand.get("source")) || !List.of("ACTIVE", "CONSUMED").contains(before.get("status"))
+                || number(before, "balance_id")!=original || quantity.compareTo(decimal(before, "consumed_quantity"))>0
+                || !live(scope, reservation)) throw conflict("The original live reservation must still cover the reversal.");
+        var source = ledger.position(scope, original);
+        ledger.returnPick(scope, source, toteBalance, quantity, serials, proof);
+        var next = db.revise(RESERVATION, scope, before, v("remaining_quantity", decimal(before, "remaining_quantity").add(quantity),
+                "consumed_quantity", decimal(before, "consumed_quantity").subtract(quantity), "status", "ACTIVE"));
+        changeHistory(scope, before, next, "RETURN", quantity, "inventory.reservation.restored");
+    }
+
+    @Transactional(propagation=Propagation.MANDATORY)
+    public Map<String,Object> backorderWaveRemainder(Scope scope, long reservation) {
+        return close(scope, waveRemainder(scope, reservation), "RELEASED", "RELEASE");
+    }
+
+    @Transactional(propagation=Propagation.MANDATORY)
+    public void protectSuspectStock(Scope scope, long balance, BigDecimal quantity, Long reason, String notes) {
+        requireWave(scope, "execution.resolve");
+        var position = ledger.position(scope, balance);
+        var free = decimal(position, "quantity").subtract(decimal(position, "reserved_quantity"));
+        var amount = quantity.min(free);
+        if (amount.signum()<=0 || decimal(position, "held_quantity").compareTo(amount)>=0) return;
+        if (position.get("hold_id") != null) throw conflict("Review the existing hold before releasing the suspect stock.");
+        if (reason == null || db.count("""
+                SELECT count(*) FROM master.reason_code WHERE tenant_id=:tenant_id AND id=:id AND status='ACTIVE' AND transaction_type='HOLD'
+                """, scope, v("id", reason))!=1) throw invalid("Select an active inventory hold reason for the suspect quantity.");
+        ledger.requireNoMovement(scope, balance);
+        var hold = db.insert("inventory.inventory_hold", scope, v("balance_id", balance, "reason", "MANUAL",
+                "held_quantity", amount, "reason_code_id", reason, "justification", notes.strip(), "actor_id", db.actor()));
+        db.audit("CREATE", "inventory_hold", scope, null, hold);
+        ledger.holdTransition(scope, hold, amount, true);
+    }
+
+    private Map<String,Object> waveRemainder(Scope scope, long id) {
+        requireWave(scope, "execution.resolve");
+        var before = db.find(RESERVATION, scope, id);
+        var demand = db.find("inventory.demand_reference", scope, number(before, "demand_id"));
+        if (!"WAVE".equals(demand.get("source")) || !"ACTIVE".equals(before.get("status"))) {
+            throw conflict("A wave reservation with an outstanding quantity is required.");
+        }
+        return before;
+    }
+
     private Map<String,Object> close(Scope scope,Map<String,Object> before,String status,String action) {
         var after=db.revise(RESERVATION,scope,before,v("remaining_quantity",BigDecimal.ZERO,"status",status));
         changeHistory(scope,before,after,action,decimal(before,"remaining_quantity"),"inventory.reservation.released");

@@ -79,7 +79,8 @@ function Reference({ id, root, field, value, change, parent }: {
   const [q, setQ] = useState('')
   const [search, setSearch] = useState('')
   const query = params({ page: 0, size: 30, q: search || field.referenceKind,
-    status: field.referenceStatus ?? (field.referenceKind ? 'ACTIVE' : undefined), parent: field.referenceScoped ? parent : undefined })
+    status: field.referenceStatus ?? (field.referenceKind ? 'ACTIVE' : undefined), parent: field.referenceScoped ? parent : undefined,
+    ...field.referenceQuery })
   const state = useData<Page<Row>>(root + '/' + field.reference + '?' + query)
   const choices = (state?.data?.items ?? []).filter(row => !field.referenceKind || row.kind === field.referenceKind)
   const key = (row: Row) => String(row[field.referenceId ?? 'id'])
@@ -176,6 +177,8 @@ function EditorPanel({ editor, root, close, saved }: {
     try {
       const target = action.route.replace('{id}', encodeURIComponent(String(row?.id ?? values[action.routeField ?? ''] ?? '')))
         .replace('{waveId}', encodeURIComponent(String(row?.wave_id ?? '')))
+        .replace('{cartonId}', encodeURIComponent(String(row?.carton_id ?? '')))
+        .replace('{taskId}', encodeURIComponent(String(row?.task_id ?? '')))
       const headers: Record<string, string> = {}
       const bodyFields = fields.filter(field => field.name !== action.routeField)
       const data = payload(bodyFields, values)
@@ -261,10 +264,11 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
   const [page, setPage] = useState(0)
   const [refresh, setRefresh] = useState(0)
   const [notice, setNotice] = useState('')
+  const [printable, setPrintable] = useState<{barcode: string; url: string}>()
   const [idleMinutes, setIdleMinutes] = useState('120')
   const [window, setWindow] = useState('120')
   const state = useData<Page<Row>>(root + '/' + (view.parent ?? view.path) + '?' + params({ page, size: 20, q, status, parent, waveId, planId,
-    idleMinutes: inboundDiagnostics ? window : undefined }), refresh)
+    idleMinutes: inboundDiagnostics ? window : undefined, ...view.query }), refresh)
   const currentPolicy = useData<Row>(view.path === 'policy-revisions' && !isInbound ? root + '/policy' : '', refresh)
   const inboundPolicy = useData<Page<Row>>(view.path === 'policy-revisions' && isInbound ? root + '/policy-revisions?size=1' : '', refresh)
   const allowed = (permission: string) => permits(session, permission, warehouse.tenantId, warehouse.id)
@@ -288,7 +292,7 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
     && Object.entries(action.requires ?? {}).every(([key, value]) => row[key] === value)
     && (view.path !== 'putaway-tasks' || !row.assigned_actor_id || row.assigned_actor_id === session.id)
   const results = state?.data?.items ?? []
-  return <section className="catalog">
+  return <section className="catalog" data-navigation-id={view.navigationId}>
     <div className="catalog-heading"><div><h1>{view.title}</h1>
       {state?.data && <p className="record-count">{state.data.totalElements} records</p>}</div>
       <div className="editor-actions">{(create ? [create] : view.creates ?? []).filter(action => allowed(action.permission)).map(action =>
@@ -314,9 +318,33 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
       <button type="submit">Search</button>
     </form>
     {notice && <p role="status" className="notice">{notice}</p>}
+    {printable && <section className="table-panel master-editor" aria-label="Printable internal label">
+      <h2>Internal label {printable.barcode}</h2>
+      <img src={printable.url} alt={'Code 39 barcode ' + printable.barcode} />
+      <div className="editor-actions">
+        <button type="button" onClick={() => {
+          const preview = globalThis.window.open('', '_blank')
+          if (!preview) {
+            setNotice('Allow the print preview window and try again.')
+            return
+          }
+          preview.opener = null
+          preview.document.title = 'Internal label ' + printable.barcode
+          const barcode = preview.document.createElement('img')
+          barcode.alt = printable.barcode
+          barcode.onload = () => preview.print()
+          preview.document.body.appendChild(barcode)
+          barcode.src = printable.url
+        }}>Print label</button>
+        <button type="button" onClick={() => setPrintable(undefined)}>Close preview</button>
+      </div>
+    </section>}
     {editor && <EditorPanel editor={editor} root={root} close={() => setEditor(undefined)} saved={result => {
       setNotice(result.status === 'NO_LOCATION' ? 'No eligible location. Review Putaway Candidates.'
         : isInbound && result.lpn_code ? 'Received LPN ' + result.lpn_code : 'Changes saved.')
+      if (area === 'execution' && typeof result.svg === 'string' && typeof result.barcode === 'string') {
+        setPrintable({barcode: result.barcode, url: 'data:image/svg+xml,' + encodeURIComponent(result.svg)})
+      }
       setEditor(undefined); setRefresh(value => value + 1)
     }} />}
     {record && <RecordDetails root={root} view={{...view, path: view.parent ?? view.path,
@@ -336,7 +364,8 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
               {view.detail && <button type="button" onClick={() => setRecord(String(row.id))}>View record</button>}
               {visibleActions.filter(action => matching(action, row)).map(action =>
                 <button key={action.label} disabled={Boolean(editor)}
-                  onClick={() => begin(action, (action.route.startsWith('location-profiles') || action.route.startsWith('pick-locations'))
+                  onClick={() => begin(action, (action.route.startsWith('location-profiles') || action.route.startsWith('pick-locations')
+                    || area === 'execution' && action.route === 'locations/{id}')
                     ? { ...row, id: row.location_id } : row)}>{action.label}</button>)}
             </td>}
           </tr>)}</tbody></table></div>}

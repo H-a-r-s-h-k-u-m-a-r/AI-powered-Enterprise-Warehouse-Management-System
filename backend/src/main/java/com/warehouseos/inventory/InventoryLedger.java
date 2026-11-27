@@ -118,12 +118,92 @@ public class InventoryLedger {
 
     Map<String, Object> newBalance(Scope scope, long location, long lpn, long item, Long lot, BigDecimal quantity,
             String status) {
+        return newBalance(scope, location, lpn, item, lot, quantity, status, null);
+    }
+
+    private Map<String, Object> newBalance(Scope scope, long location, long lpn, long item, Long lot, BigDecimal quantity,
+            String status, Object receivedAt) {
         unlocked(scope, location, null);
-        var detail = db.insert("inventory.lpn_detail", scope,
-                v("lpn_id", lpn, "item_id", item, "lot_id", lot, "received_quantity", quantity));
+        var fields = v("lpn_id", lpn, "item_id", item, "lot_id", lot, "received_quantity", quantity);
+        if (receivedAt != null) fields.put("created_at", receivedAt);
+        var detail = db.insert("inventory.lpn_detail", scope, fields);
         db.audit("CREATE", "lpn_detail", scope, null, detail);
         return db.insert("inventory.inventory_balance", scope,
                 v("detail_id", detail.get("id"), "location_id", location, "status", status, "quantity", quantity));
+    }
+
+    Map<String, Object> transferExecution(Scope scope, Map<String, Object> source, long destination, long lpn, String status,
+            BigDecimal quantity, List<String> serials, String reference, long referenceId) {
+        unlocked(scope, number(source, "location_id"), null);
+        requireNoMovement(scope, number(source, "id"));
+        if (quantity.signum()<=0 || quantity.compareTo(decimal(source, "quantity"))>0) {
+            throw conflict("The scanned stock cannot cover the transfer.");
+        }
+        Long lot = source.get("lot_id") == null ? null : number(source, "lot_id");
+        var target = newBalance(scope, destination, lpn, number(source, "item_id"), lot, quantity, status, source.get("received_at"));
+        removeSerials(scope, source, quantity, serials, number(target, "detail_id"));
+        change(scope, source, quantity.negate(), "SPLIT_OUT", reference, referenceId, number(target, "id"));
+        record(scope, null, target, "SPLIT_IN", reference, referenceId, number(source, "id"));
+        return target;
+    }
+
+    public Map<String,Object> packOutbound(Scope scope, long source, long station, long cartonLpn, BigDecimal quantity,
+            List<String> serials, long carton) {
+        requireExecution(scope, "execution.pack");
+        return transferExecution(scope, outboundPosition(scope, source), station, cartonLpn, "OUTBOUND",
+                quantity, serials, "packing", carton);
+    }
+
+    public void unpackOutbound(Scope scope, long source, long original, BigDecimal quantity, List<String> serials, long carton) {
+        requireExecution(scope, "execution.reopen");
+        var from = outboundPosition(scope, source);
+        var to = outboundPosition(scope, original);
+        if (number(from, "item_id")!=number(to, "item_id") || !java.util.Objects.equals(from.get("lot_id"), to.get("lot_id"))
+                || quantity.compareTo(decimal(from, "quantity"))!=0) throw conflict("The carton content no longer matches the original pick.");
+        requireNoMovement(scope, source);
+        removeSerials(scope, from, quantity, serials, number(to, "detail_id"));
+        change(scope, from, quantity.negate(), "SPLIT_OUT", "packing_reverse", carton, original);
+        change(scope, to, quantity, "SPLIT_IN", "packing_reverse", carton, source);
+    }
+
+    public Map<String,Object> stageOutbound(Scope scope, long balance, long destination, long assignment) {
+        requireExecution(scope, "execution.stage");
+        var before = outboundPosition(scope, balance);
+        unlocked(scope, destination, null);
+        requireNoMovement(scope, balance);
+        if (number(before, "location_id")==destination || decimal(before, "quantity").signum()<=0) {
+            throw conflict("Stage the committed stock to a different location.");
+        }
+        var after = db.revise("inventory.inventory_balance", scope, before, v("location_id", destination));
+        record(scope, before, after, "MOVE", "staging", assignment, null);
+        return after;
+    }
+
+    void returnPick(Scope scope, Map<String,Object> original, long toteBalance, BigDecimal quantity, List<String> serials, long proof) {
+        var from = outboundPosition(scope, toteBalance);
+        if (number(from, "item_id")!=number(original, "item_id") || !java.util.Objects.equals(from.get("lot_id"), original.get("lot_id"))
+                || quantity.compareTo(decimal(from, "quantity"))!=0 || !Boolean.TRUE.equals(original.get("eligible"))) {
+            throw conflict("Only the original, fully unpacked pick can return to eligible stock.");
+        }
+        requireNoMovement(scope, toteBalance);
+        requireNoMovement(scope, number(original, "id"));
+        removeSerials(scope, from, quantity, serials, number(original, "detail_id"));
+        change(scope, from, quantity.negate(), "SPLIT_OUT", "picking_reverse", proof, number(original, "id"));
+        change(scope, original, quantity, "SPLIT_IN", "picking_reverse", proof, toteBalance);
+    }
+
+    private Map<String,Object> outboundPosition(Scope scope, long id) {
+        var stock = position(scope, id);
+        if (!"OUTBOUND".equals(stock.get("status")) || stock.get("hold_id")!=null || decimal(stock, "reserved_quantity").signum()!=0) {
+            throw conflict("The committed outbound position is held or unavailable.");
+        }
+        unlocked(scope, number(stock, "location_id"), null);
+        return stock;
+    }
+
+    private void requireExecution(Scope scope, String permission) {
+        if (!db.can(scope, permission)) throw new org.springframework.security.access.AccessDeniedException("Outbound stock requires execution permission.");
+        db.lock(scope);
     }
 
     Map<String, Object> position(Scope scope, long balance) {

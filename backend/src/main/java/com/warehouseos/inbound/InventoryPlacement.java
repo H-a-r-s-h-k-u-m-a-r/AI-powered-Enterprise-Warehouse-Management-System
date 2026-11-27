@@ -27,9 +27,14 @@ public class InventoryPlacement {
 
     public Slot require(Scope scope, Map<String, Object> position, Map<String, Object> item, long destination,
             BigDecimal quantity, Long ignoredMovement) {
+        return require(scope, position, item, destination, quantity, ignoredMovement, null);
+    }
+
+    public Slot require(Scope scope, Map<String, Object> position, Map<String, Object> item, long destination,
+            BigDecimal quantity, Long ignoredMovement, Long ignoredReplenishment) {
         policy.requireLocation(scope, destination, "STORAGE");
         var incoming = v("item_id", position.get("item_id"), "lot_id", position.get("lot_id"), "quantity", quantity);
-        var candidate = capacity.evaluate(scope, incoming, item, policy.required(scope), null, null, ignoredMovement).stream()
+        var candidate = capacity.evaluate(scope, incoming, item, policy.required(scope), null, null, ignoredMovement, ignoredReplenishment).stream()
                 .filter(slot -> slot.location() == destination).findFirst().orElseThrow(() -> conflict("Storage location is unavailable."));
         if (candidate.reason() != null) throw conflict("The storage destination rejected the quantity (" + candidate.reason() + ").");
         return new Slot(candidate.weight(), candidate.volume());

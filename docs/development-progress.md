@@ -62,6 +62,13 @@
 - Passed 56 backend tests, seven authenticated Edge tests, both builds and both bounded diagnostic queries. The disposable V2–V30 upgrade preserved seeded records. The development database remains at V2.
 - Progress is 15 of 24 verified groups, or 62.5%. Picking and packing is next. Full replenishment execution, external event delivery and Copilot remain pending.
 
+## Phase 10 — Enterprise Picking and Packing Execution
+
+- V31–V38 add execution tasks, reserved replenishment, RF picking, short-pick recovery, cartonization, physical packing, internal labels, staging, diagnostic evidence and reversible pick confirmations.
+- The shared inventory ledger preserves physical on-hand through replenishment, picking, packing and staging. Scoped database functions tie outbound counters to physical movement and confirmation evidence.
+- Passed 62 backend tests, seven authenticated Edge tests, both builds and both bounded diagnostic queries. The disposable V2–V38 upgrade preserved seeded records. The development database remains at V2.
+- Progress is 16 of 24 verified groups, or 66.7%. Loading and shipping is next. Carrier certification, printer integration, external event delivery, and Copilot remain pending.
+
 ## Planned
 
 - Production identity configuration, monitoring, and warehouse policies.

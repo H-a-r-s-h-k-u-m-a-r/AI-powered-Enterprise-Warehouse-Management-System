@@ -1,4 +1,4 @@
-# Removes only the dedicated inbound, inventory and wave browser tenant fixtures.
+# Removes only the dedicated inbound, inventory, wave and execution browser tenant fixtures.
 param(
     [string]$PostgresBin = (Join-Path $env:ProgramFiles 'PostgreSQL\18\bin')
 )
@@ -27,6 +27,51 @@ CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
 SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$';
 DELETE FROM event.operation_key WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM event.outbox_event WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+DO $execution$
+BEGIN
+    IF to_regclass('packing.staging_confirmation') IS NOT NULL THEN
+        DELETE FROM packing.staging_confirmation WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.staging_assignment WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('packing.carton') IS NOT NULL THEN
+        DELETE FROM packing.label_generation WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.label_request WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.exception WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.carton_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.reversal WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.carton_content WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.carton WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.cartonization_candidate WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.cartonization_line WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.cartonization_plan WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.carton_type WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.item_rule WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM packing.station_session WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('picking.short_pick') IS NOT NULL THEN
+        DELETE FROM picking.short_pick_resolution WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM picking.short_pick WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('picking.confirmation') IS NOT NULL THEN
+        IF to_regclass('picking.reversal') IS NOT NULL THEN
+            DELETE FROM picking.reversal WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        END IF;
+        DELETE FROM picking.confirmation WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM picking.container WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM task.execution_location WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('replenishment.request') IS NOT NULL THEN
+        DELETE FROM replenishment.confirmation WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM replenishment.request WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('task.work_group') IS NOT NULL THEN
+        DELETE FROM task.work_group_member WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM task.work_group WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM task.execution_dependency WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM task.execution_exception WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+END
+$execution$;
 DO $wave$
 BEGIN
     IF to_regclass('wave.wave_header') IS NOT NULL THEN

@@ -25,6 +25,8 @@ Each stock position refers to one LPN detail, warehouse location, and stock stat
 
 Every physical change acquires the warehouse operating lock. In the same transaction it revalidates scope, state, version and commitments, updates balances, writes immutable ledger and audit rows, and inserts any durable outbox event. Negative balances are forbidden. The sum of signed entries for a position equals the current physical balance. Whole moves and status changes have zero delta. A split pairs equal and opposite ledger deltas. Availability is physical on-hand less live reservations and holds on eligible active storage positions. Receiving, quarantined and blocked stock, planned moves and count-locked locations expose zero allocatable quantity. The expiry policy decides whether an already expired lot can allocate. Availability lists order by FEFO, then by received time and ID.
 
+Replenishment may relocate the same active reservation and preserve its remaining quantity. Confirmed picked, packed and staged stock uses OUTBOUND disposition and remains physically on-hand with zero allocatable availability. Execution moves and reversals use the same ledger and serial identities. See the [execution quantity contract](execution.md#task-and-inventory-invariants).
+
 ## Operating rules
 
 - Demand references are unique within their issuer type, warehouse and item. A reservation can cover part of a request when explicitly allowed. It counts toward demand and supply only while live, and its consumption history remains accounted against demand. Release, cancel, and expiry write terminal history. Expired reservations stop affecting availability immediately. An operator can record the expiration transition.

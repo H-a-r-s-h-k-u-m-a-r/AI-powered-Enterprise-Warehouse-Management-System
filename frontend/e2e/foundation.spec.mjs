@@ -334,6 +334,11 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
     await expect(viewer.getByRole('button', { name: 'Create empty wave' })).toHaveCount(0)
     await viewer.goto('/outbound/waves/release?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
+    await viewer.goto('/execution/labels?tenant=' + tenant + '&warehouse=' + permitted)
+    await expect(viewer.getByRole('heading', { name: 'Label Management', exact: true })).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Generate carton label' })).toHaveCount(0)
+    await viewer.goto('/execution/rf-picking?tenant=' + tenant + '&warehouse=' + restricted)
+    await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
   } finally {
     await context.close()
     if (grantPath) expect((await request.delete(grantPath)).status()).toBe(204)
@@ -341,8 +346,8 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
   }
 })
 
-test('receives, counts and allocates real stock through authenticated RF and wave workflows', async ({ page, protectedApi: request }) => {
-  test.setTimeout(240_000)
+test('receives, allocates, picks, packs and stages real stock through authenticated workflows', async ({ page, protectedApi: request }) => {
+  test.setTimeout(300_000)
   const records = []
   const prefix = 'IN_E2E_' + randomUUID().slice(0, 8).toUpperCase()
   const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, 'Inbound verification tenant')
@@ -602,6 +607,93 @@ test('receives, counts and allocates real stock through authenticated RF and wav
   await expect(row(page, 'BROWSER-WAVE-DEMAND')).toContainText('0.5')
   await edit('Remove line demand', 'Save changes')
   await expect(page.getByText('No records in this view.')).toBeVisible()
+
+  const execution = '/api/v1/execution/tenants/' + tenant + '/warehouses/' + warehouse
+  const executionWave = await command('POST', wave + '/waves', {
+    code: 'BROWSER-EXECUTION', strategyId: strategy.id, policyId: releasePolicy.id, selection: { orderIds: [order.id] },
+  }, { 'Idempotency-Key': randomUUID() })
+  const plan = await command('POST', wave + '/waves/' + executionWave.id + '/plan', undefined, { 'If-Match': '"0"' })
+  await command('POST', wave + '/waves/' + executionWave.id + '/release', { planVersion: plan.plan_version, confirmed: true },
+    { 'If-Match': '"' + plan.version + '"', 'Idempotency-Key': randomUUID() })
+  const { items: [picking] } = await command('GET', execution + '/tasks?parent=' + executionWave.id)
+  async function executionLocation(code, kind, extra = {}) {
+    const location = await createFixture(request, records, locations, code, code)
+    await command('PUT', execution + '/locations/' + location, { kind, capacity: '5', hazmatAllowed: false, active: true, ...extra },
+      { 'If-Match': '"0"' })
+    return location
+  }
+  const buffer = await executionLocation('TOTE-BUFFER', 'PICK_BUFFER')
+  const station = await executionLocation('PACK-01', 'PACK_STATION')
+  const stage = await executionLocation('OUT-STAGE', 'STAGING', { destinationCode: 'DEST' })
+  await createMaster('/items/' + item + '/dimensions',
+    { kind: 'EACH', lengthMm: '10', widthMm: '10', heightMm: '10', weightG: '10' })
+  const cartonType = await command('PUT', execution + '/carton-types', {
+    code: 'BROWSER-BOX', lengthMm: '20', widthMm: '20', heightMm: '20', tareG: '10',
+    maxGrossG: '100', maxUtilization: '0.8', hazmatAllowed: false, active: true,
+  }, { 'If-Match': '"0"' })
+  await command('POST', execution + '/pick-containers', { code: 'BROWSER-TOTE', orderId: order.id, locationId: buffer },
+    { 'Idempotency-Key': randomUUID() })
+
+  await page.goto('/execution/rf-picking' + scope)
+  await expect(page.locator('[data-navigation-id="EXECUTION_RF_PICKING"]')).toBeVisible()
+  await edit('Claim pick', 'Save changes')
+  await edit('Start pick', 'Save changes')
+  await edit('RF confirm pick', 'Save scan', async form => {
+    const location = form.getByLabel('Scan source location')
+    await expect(location).toBeFocused()
+    await location.fill('SECOND')
+    await location.press('Enter')
+    await expect(form.getByLabel('Scan source LPN')).toBeFocused()
+    await form.getByLabel('Scan source LPN').fill('RF-LPN-01')
+    await form.getByLabel('Scan SKU or barcode').fill('LIVE-SKU')
+    await form.getByLabel('Scan destination tote').fill('BROWSER-TOTE')
+    await form.getByLabel('Base quantity').fill('1')
+  })
+  await expect(row(page, picking.id)).toContainText('COMPLETED')
+  const { items: [confirmedPick] } = await command('GET', execution + '/pick-confirmations?parent=' + picking.id)
+
+  await page.goto('/execution/packing-sessions' + scope)
+  await edit('Start packing session', 'Save changes', async form => {
+    await form.getByLabel('Packing station', { exact: true }).selectOption(station)
+    await form.getByLabel('Order', { exact: true }).selectOption(order.id)
+  })
+  const { items: [packing] } = await command('GET', execution + '/packing-sessions?status=OPEN')
+  await page.goto('/execution/cartons' + scope)
+  await edit('Create carton', 'Save changes', async form => {
+    await form.getByLabel('Carton identifier').fill('BROWSER-CARTON')
+    await form.getByLabel('Packing session', { exact: true }).selectOption(packing.id)
+    await form.getByLabel('Carton type', { exact: true }).selectOption(cartonType.id)
+  })
+  await edit('RF pack item', 'Save scan', async form => {
+    await form.getByLabel('Scan picked tote').fill('BROWSER-TOTE')
+    await form.getByLabel('Scan SKU or barcode').fill('LIVE-SKU')
+    await form.getByLabel('Pick confirmation', { exact: true }).selectOption(confirmedPick.id)
+    await form.getByLabel('Base quantity').fill('1')
+  })
+  await edit('Close and seal carton', 'Save scan', async form => {
+    await form.getByLabel('Scan seal').fill('BROWSER-SEAL')
+    await form.getByLabel('Measured gross weight (g)').fill('22')
+    for (const dimension of ['length', 'width', 'height']) await form.getByLabel('External ' + dimension + ' (mm)').fill('22')
+  })
+  const { items: [carton] } = await command('GET', execution + '/cartons?status=SEALED')
+  expect((await command('GET', execution + '/diagnostics?status=MISSING_LABEL')).items).toHaveLength(1)
+  await page.goto('/execution/labels' + scope)
+  await edit('Generate carton label', 'Save changes', form => form.getByLabel('Carton', { exact: true }).selectOption(carton.id))
+  await expect(page.getByRole('region', { name: 'Printable internal label' }).getByRole('img')).toBeVisible()
+  await page.goto('/execution/cartons' + scope)
+  await edit('Assign staging', 'Save changes', form => form.getByLabel('Staging location', { exact: true }).selectOption(stage))
+  await page.goto('/execution/staging' + scope)
+  await edit('RF confirm staging', 'Save scan', async form => {
+    await form.getByLabel('Scan carton').fill('C-' + carton.id)
+    await form.getByLabel('Scan staging location').fill('OUT-STAGE')
+  })
+  await expect(row(page, 'BROWSER-CARTON')).toContainText('CONFIRMED')
+  await page.goto('/execution/wave-progress' + scope)
+  await expect(row(page, 'BROWSER-EXECUTION')).toContainText('READY_FOR_SHIPMENT')
+  const progress = await command('GET', execution + '/wave-progress/' + executionWave.id)
+  expect([progress.allocated_quantity, progress.picked_quantity, progress.packed_quantity, progress.staged_quantity]).toEqual(['1', '1', '1', '1'])
+  const stocks = await command('GET', root + '/inventory-balances')
+  expect(stocks.items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(1)
 })
 
 test('creates outbound demand, previews selected orders and reviews a live import batch', async ({ page, protectedApi: request }) => {

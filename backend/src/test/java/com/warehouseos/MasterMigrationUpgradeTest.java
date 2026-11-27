@@ -70,9 +70,13 @@ class MasterMigrationUpgradeTest {
                     try (var outbound = sql.executeQuery("""
                             SELECT count(*) AS tables,
                                 NOT has_table_privilege('warehouse_runtime','outbound.order_status_history','UPDATE') AS immutable,
-                                NOT has_column_privilege('warehouse_runtime','outbound.order_fulfillment','allocated_quantity','UPDATE')
+                                NOT (has_column_privilege('warehouse_runtime','outbound.order_fulfillment','allocated_quantity','UPDATE')
+                                  OR has_column_privilege('warehouse_runtime','outbound.order_fulfillment','picked_quantity','UPDATE')
+                                  OR has_column_privilege('warehouse_runtime','outbound.order_fulfillment','packed_quantity','UPDATE'))
                                     AS execution_protected,
                                 has_function_privilege('warehouse_runtime','wave.apply_outbound_allocation(bigint,bigint,bigint,bigint,boolean)','EXECUTE')
+                                  AND has_function_privilege('warehouse_runtime','picking.apply_confirmation(bigint,bigint,bigint)','EXECUTE')
+                                  AND has_function_privilege('warehouse_runtime','packing.apply_content(bigint,bigint,bigint,boolean)','EXECUTE')
                                     AS controlled_execution
                             FROM information_schema.tables WHERE table_schema='outbound' AND table_type='BASE TABLE'
                             """)) {
@@ -83,7 +87,7 @@ class MasterMigrationUpgradeTest {
                         assertThat(outbound.getBoolean("controlled_execution")).isTrue();
                     }
                 }
-                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("30");
+                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("38");
             } finally {
                 ddl.executeUpdate("DROP DATABASE " + database);
             }

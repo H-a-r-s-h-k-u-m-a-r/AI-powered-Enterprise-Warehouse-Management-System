@@ -666,6 +666,7 @@ class InboundAcceptanceTest {
         String root=wave(fixture);
         long strict=releasePolicy(root,"LOTS",false,true);
         record RuleCheck(String code,String ranking,String packaging,String amount,String lot,String method) {}
+        var executionWaves = new java.util.LinkedHashMap<RuleCheck, Long>();
         for (var check : List.of(new RuleCheck("FIFO","FIFO","EACH","1","FAR","EACH"),
                 new RuleCheck("FEFO","FEFO","EACH","1","NEAR","EACH"),
                 new RuleCheck("CASE","FEFO","CASE","12","NEAR","CASE"),
@@ -678,6 +679,7 @@ class InboundAcceptanceTest {
                     .getJSONArray("items").getJSONObject(0);
             assertThat(selected.getString("lot_code")).isEqualTo(check.lot());
             assertThat(selected.getString("picking_method")).isEqualTo(check.method());
+            if (!"EACH".equals(check.method())) executionWaves.put(check, wave);
         }
         var line=Map.of("lineReference","1","item","PRODUCT","uom","EA","quantity","4","lot","NEAR","minShelfLifeDays",10);
         long order=json(call("POST",buyer.root()+"/orders",Map.of("code","SHELF","header",header("NORMAL"),"lines",List.of(line)),
@@ -686,6 +688,87 @@ class InboundAcceptanceTest {
         long strictLot=manualWave(root,"SHELF-WAVE",strategy(root,"SHELF","FEFO","EACH"),strict,order);
         assertThat(json(call("POST",root+"/waves/"+strictLot+"/plan",null,"\"0\"",null),200).getString("planned_quantity")).isEqualTo("0");
         assertThat(json(call("GET",root+"/candidates?waveId="+strictLot,null,null,null),200).toString()).contains("SHELF_LIFE","LOT_MISMATCH");
+        String execution = execution(fixture);
+        long buffer = executionBuffer(fixture, "LOT-BUFFER", "36");
+        for (var entry : executionWaves.entrySet()) {
+            var check = entry.getKey();
+            long wave = entry.getValue();
+            json(releaseWave(root,wave,"release-"+check.code(),"\"2\""),200);
+            var pending = json(call("GET", execution + "/tasks?parent=" + wave, null, null, null), 200).getJSONArray("items").getJSONObject(0);
+            var group = new java.util.HashMap<String,Object>(Map.of("code", check.code() + "-GROUP", "waveId", wave,
+                    "kind", "CASE".equals(check.method()) ? "ZONE" : "BATCH", "taskIds", List.of(pending.getLong("id"))));
+            if ("CASE".equals(check.method())) group.put("zoneId", fixture.zone());
+            long groupId = json(call("POST", execution + "/groups", group, null, null), 200).getLong("id");
+            var task = startPick(execution, wave, buffer, "TOTE-" + check.code());
+            var scan = new java.util.HashMap<String,Object>(Map.of("sourceLocation", "STORAGE", "sourceLpn", "LPN-" + check.lot(),
+                    "lot", "WRONG", "item", "PRODUCT", "tote", "TOTE-" + check.code(), "quantity", check.amount(), "groupId", groupId));
+            assertThat(call("POST", task + "/pick", scan, "\"2\"", "wrong-lot-"+check.code()).statusCode()).isEqualTo(400);
+            scan.put("lot", check.lot());
+            scan.put("quantity", "1");
+            assertThat(call("POST", task + "/pick", scan, "\"2\"", "invalid-pack-"+check.code()).statusCode()).isEqualTo(400);
+            scan.put("quantity", check.amount());
+            assertThat(json(call("POST", task + "/pick", scan, "\"2\"", "confirm-"+check.code()), 200).getString("task_status"))
+                    .isEqualTo("COMPLETED");
+        }
+        assertThat(jdbc.queryForObject("SELECT sum(quantity) FROM inventory.inventory_balance WHERE tenant_id=?",
+                java.math.BigDecimal.class, fixture.tenant())).isEqualByComparingTo("36");
+    }
+
+    @Test
+    void movesOnlyScannedSerialsDuringCommittedPicking() throws Exception {
+        var fixture = fixture();
+        policy(fixture, false);
+        long receiving = location(fixture, "RECEIVE", "RECEIVING", null);
+        location(fixture, "STORAGE", "STORAGE", "50");
+        var product = product(fixture, false, true);
+        var buyer = buyer(fixture, product);
+        long po = createOrder(fixture, product, "2");
+        String receipt = openReceipt(fixture, po, null, receiving, "SERIAL-PICK");
+        var receive = scan(first(fixture, "purchase-order-lines").getLong("id"), "2", "EA", false);
+        receive.put("lpnCode", "SERIAL-LPN");
+        receive.put("serials", List.of("SERIAL-A", "SERIAL-B"));
+        long balance = json(call("POST", receipt + "/scan", receive, null, "receive-serials"), 200).getLong("balance_id");
+        long putaway = json(call("POST", fixture.path() + "/putaway-requests", Map.of("balanceId", balance), null, null), 200).getLong("task_id");
+        String put = fixture.path() + "/putaway-tasks/" + putaway;
+        json(call("POST", put + "/start", null, "\"0\"", null), 200);
+        json(call("POST", put + "/confirm", Map.of("lpn", "SERIAL-LPN", "destination", "STORAGE"), "\"1\"", null), 200);
+        String waves = wave(fixture), execution = execution(fixture);
+        long order = openDemand(buyer, "SERIAL-PICK", "1");
+        long wave = manualWave(waves, "SERIAL-WAVE", strategy(waves, "SERIAL", "FIFO", "EACH"),
+                releasePolicy(waves, "SERIAL", false, true), order);
+        readyWave(waves, wave);
+        json(releaseWave(waves, wave, "release-serial", "\"2\""), 200);
+        String task = startPick(execution, wave, executionBuffer(fixture, "SERIAL-BUFFER", "5"), "SERIAL-TOTE");
+        var scan = new java.util.HashMap<String,Object>(Map.of("sourceLocation", "STORAGE", "sourceLpn", "SERIAL-LPN", "item", "PRODUCT",
+                "tote", "SERIAL-TOTE", "quantity", "1", "serials", List.of("UNKNOWN")));
+        assertThat(call("POST", task + "/pick", scan, "\"2\"", "unknown-serial").statusCode()).isEqualTo(400);
+        scan.put("serials", List.of("SERIAL-B"));
+        json(call("POST", task + "/pick", scan, "\"2\"", "known-serial"), 200);
+        assertThat(jdbc.queryForList("""
+                SELECT s.code||':'||l.code FROM inventory.inventory_serial s JOIN inventory.lpn_detail d ON d.id=s.detail_id
+                JOIN inventory.inventory_lpn l ON l.id=d.lpn_id WHERE s.tenant_id=? AND s.status='STOCK' ORDER BY s.code
+                """, String.class, fixture.tenant())).containsExactly("SERIAL-A:SERIAL-LPN", "SERIAL-B:SERIAL-TOTE");
+    }
+
+    private static String execution(Fixture fixture) {
+        return "/api/v1/execution/tenants/" + fixture.tenant() + "/warehouses/" + fixture.warehouse();
+    }
+
+    private long executionBuffer(Fixture fixture, String code, String capacity) throws Exception {
+        long buffer = catalog("/api/v1/warehouses/" + fixture.warehouse() + "/zones/" + fixture.zone() + "/locations", code);
+        json(call("PUT", execution(fixture) + "/locations/" + buffer, Map.of("kind", "PICK_BUFFER", "capacity", capacity,
+                "hazmatAllowed", false, "active", true), "\"0\"", null), 200);
+        return buffer;
+    }
+
+    private String startPick(String execution, long wave, long buffer, String tote) throws Exception {
+        var task = json(call("GET", execution + "/tasks?parent=" + wave, null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        json(call("POST", execution + "/pick-containers", Map.of("code", tote, "orderId", task.getLong("order_id"), "locationId", buffer),
+                null, tote), 200);
+        String endpoint = execution + "/tasks/" + task.getLong("id");
+        json(call("POST", endpoint + "/claim", null, "\"0\"", null), 200);
+        json(call("POST", endpoint + "/start", null, "\"1\"", null), 200);
+        return endpoint;
     }
 
     @Test
@@ -744,6 +827,327 @@ class InboundAcceptanceTest {
         }
         assertThat(json(call("GET",root+"/diagnostics?waveId="+wave,null,null,null),200).toString()).contains(
                 "MISSING_RESERVATION","MISSING_PICK_TASK","MISSING_RELEASE_EVENT","INCONSISTENT_FULFILLMENT");
+    }
+
+    @Test
+    void claimsWaveTasksExclusivelyAndRecordsScopedExecutionHistory() throws Exception {
+        var stored = storeStock("8");
+        var buyer = buyer(stored.fixture(), stored.product());
+        String waves = wave(stored.fixture());
+        String execution = "/api/v1/execution/tenants/" + stored.fixture().tenant() + "/warehouses/" + stored.fixture().warehouse();
+        long strategy = strategy(waves, "QUEUE", "FIFO", "EACH");
+        long policy = releasePolicy(waves, "QUEUE", false, true);
+        long order = openDemand(buyer, "QUEUE-DEMAND", "5");
+        long wave = manualWave(waves, "QUEUE", strategy, policy, order);
+        readyWave(waves, wave);
+        json(releaseWave(waves, wave, "release-queue", "\"2\""), 200);
+        var queue = json(call("GET", execution + "/tasks?parent=" + wave + "&status=READY&q=QUEUE", null, null, null), 200);
+        assertThat(queue.getLong("totalElements")).isEqualTo(1);
+        long id = queue.getJSONArray("items").getJSONObject(0).getLong("id");
+        String task = execution + "/tasks/" + id;
+        var group = json(call("POST", execution + "/groups", Map.of("code", "WALK-01", "waveId", wave,
+                "kind", "LIST", "taskIds", List.of(id)), null, null), 200);
+        assertThat(json(call("GET", execution + "/group-members?parent=" + group.getLong("id"), null, null, null), 200)
+                .getLong("totalElements")).isEqualTo(1);
+        assertThat(as(System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN"), "POST", task + "/claim", null, "\"0\"", null)
+                .statusCode()).isEqualTo(403);
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = pool.submit(() -> call("POST", task + "/claim", null, "\"0\"", null));
+            var b = pool.submit(() -> call("POST", task + "/claim", null, "\"0\"", null));
+            assertThat(List.of(a.get().statusCode(), b.get().statusCode())).containsExactlyInAnyOrder(200, 412);
+        }
+        assertThat(json(call("POST", task + "/start", null, "\"1\"", null), 200).getString("status")).isEqualTo("IN_PROGRESS");
+        assertThat(json(call("POST", task + "/hold", null, "\"2\"", null), 200).getString("status")).isEqualTo("HELD");
+        assertThat(json(call("POST", task + "/resume", null, "\"3\"", null), 200).getString("status")).isEqualTo("IN_PROGRESS");
+        json(call("POST", task + "/exception", Map.of("code", "REVIEW", "description", "Check source bin"),
+                "\"4\"", null), 200);
+        assertThat(json(call("GET", task, null, null, null), 200).getString("status")).isEqualTo("EXCEPTION");
+        assertThat(json(call("GET", execution + "/history?parent=" + id, null, null, null), 200).toString())
+                .contains("ASSIGN", "START", "HOLD", "RESUME", "EXCEPTION", "correlation_id");
+        assertThat(jdbc.queryForList("SELECT event_type FROM event.outbox_event WHERE tenant_id=? AND aggregate_type='work_task' AND aggregate_id=?",
+                String.class, stored.fixture().tenant(), id)).containsExactlyInAnyOrder("task.assigned", "task.started");
+    }
+
+    @Test
+    void replenishesAnExistingReservationBeforeEnablingItsDependentPick() throws Exception {
+        var stored = storeStock("8");
+        var fixture = stored.fixture();
+        var buyer = buyer(fixture, stored.product());
+        String waves = wave(fixture);
+        String execution = "/api/v1/execution/tenants/" + fixture.tenant() + "/warehouses/" + fixture.warehouse();
+        long tooSmall = location(fixture, "SMALL-FACE", "STORAGE", "4");
+        long face = location(fixture, "PICK-FACE", "STORAGE", "6");
+        for (long location : new long[] {tooSmall, face}) {
+            json(call("PUT", waves + "/pick-locations/" + location, Map.of("pickFace", true, "strategyPriority", 1), "\"0\"", null), 200);
+        }
+        long strategy = strategy(waves, "REFILL", "FIFO", "EACH");
+        long policy = releasePolicy(waves, "REFILL", false, true);
+        long wave = manualWave(waves, "REFILL", strategy, policy, openDemand(buyer, "REFILL-DEMAND", "5"));
+        readyWave(waves, wave);
+        json(releaseWave(waves, wave, "release-refill", "\"2\""), 200);
+        var pick = json(call("GET", execution + "/tasks?parent=" + wave, null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        long task = pick.getLong("id"), reservation = pick.getLong("reservation_id");
+        String replenish = execution + "/replenishment";
+        assertThat(call("POST", replenish, Map.of("pickTaskId", task, "destinationLocationId", tooSmall), "\"0\"", "small")
+                .statusCode()).isEqualTo(409);
+        var request = json(call("POST", replenish, Map.of("pickTaskId", task, "destinationLocationId", face), "\"0\"", "move-to-face"), 200);
+        assertThat(call("POST", execution + "/tasks/" + task + "/claim", null, "\"1\"", null).statusCode()).isEqualTo(409);
+        String prerequisite = execution + "/tasks/" + request.getLong("task_id");
+        json(call("POST", prerequisite + "/claim", null, "\"0\"", null), 200);
+        json(call("POST", prerequisite + "/start", null, "\"1\"", null), 200);
+        String confirm = replenish + "/" + request.getLong("id") + "/confirm";
+        assertThat(call("POST", confirm, Map.of("sourceLocation", "WRONG", "sourceLpn", "INVENTORY-1",
+                "destination", "PICK-FACE", "destinationLpn", "FACE-1"), "\"0\"", "wrong").statusCode()).isEqualTo(400);
+        var scans = Map.of("sourceLocation", "STORAGE", "sourceLpn", "INVENTORY-1", "destination", "PICK-FACE", "destinationLpn", "FACE-1");
+        var result = json(call("POST", confirm, scans, "\"0\"", "rf-confirm"), 200);
+        assertThat(result.getString("status")).isEqualTo("COMPLETED");
+        assertThat(json(call("POST", confirm, scans, "\"0\"", "rf-confirm"), 200).getLong("id")).isEqualTo(result.getLong("id"));
+        var ready = json(call("GET", execution + "/tasks/" + task, null, null, null), 200);
+        assertThat(ready.getString("status")).isEqualTo("READY");
+        assertThat(ready.getString("source_lpn")).isEqualTo("FACE-1");
+        assertThat(ready.getLong("reservation_id")).isEqualTo(reservation);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.reservation WHERE tenant_id=?", Long.class, fixture.tenant())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT sum(quantity) FROM inventory.inventory_balance WHERE tenant_id=?",
+                java.math.BigDecimal.class, fixture.tenant())).isEqualByComparingTo("8");
+    }
+
+    @Test
+    void picksCommittedStockInPartialIdempotentScansWithoutReducingOnHand() throws Exception {
+        var stored = storeStock("8");
+        var fixture = stored.fixture();
+        var buyer = buyer(fixture, stored.product());
+        String waves = wave(fixture);
+        String execution = "/api/v1/execution/tenants/" + fixture.tenant() + "/warehouses/" + fixture.warehouse();
+        long buffer = catalog("/api/v1/warehouses/" + fixture.warehouse() + "/zones/" + fixture.zone() + "/locations", "BUFFER");
+        json(call("PUT", execution + "/locations/" + buffer, Map.of("kind", "PICK_BUFFER", "capacity", "10",
+                "hazmatAllowed", false, "active", true), "\"0\"", null), 200);
+        master("/api/v1/master/tenants/" + fixture.tenant() + "/items/" + stored.product().item() + "/barcodes",
+                Map.of("kind", "OTHER", "value", "SKU-BARCODE"));
+        long strategy = strategy(waves, "PICK", "FIFO", "EACH"), policy = releasePolicy(waves, "PICK", false, true);
+        long order = openDemand(buyer, "PICK-DEMAND", "5"), wave = manualWave(waves, "PICK", strategy, policy, order);
+        readyWave(waves, wave);
+        json(releaseWave(waves, wave, "release-pick", "\"2\""), 200);
+        json(call("POST", execution + "/pick-containers", Map.of("code", "TOTE-1", "orderId", order, "locationId", buffer),
+                null, "tote"), 200);
+        var ready = json(call("GET", execution + "/tasks?parent=" + wave, null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        String task = execution + "/tasks/" + ready.getLong("id");
+        json(call("POST", task + "/claim", null, "\"0\"", null), 200);
+        json(call("POST", task + "/start", null, "\"1\"", null), 200);
+        var scan = new java.util.LinkedHashMap<String, Object>(Map.of("sourceLocation", "STORAGE", "sourceLpn", "INVENTORY-1",
+                "tote", "TOTE-1", "item", "BAD", "quantity", "2"));
+        assertThat(call("POST", task + "/pick", scan, "\"2\"", "bad-item").statusCode()).isEqualTo(400);
+        scan.put("item", "SKU-BARCODE");
+        scan.put("sourceLocation", "WRONG");
+        assertThat(call("POST", task + "/pick", scan, "\"2\"", "bad-location").statusCode()).isEqualTo(400);
+        scan.put("sourceLocation", "STORAGE");
+        var first = json(call("POST", task + "/pick", scan, "\"2\"", "first"), 200);
+        assertThat(first.getString("picked_quantity")).isEqualTo("2");
+        assertThat(first.getString("task_status")).isEqualTo("IN_PROGRESS");
+        assertThat(json(call("POST", task + "/pick", scan, "\"2\"", "first"), 200).getLong("id")).isEqualTo(first.getLong("id"));
+        scan.put("quantity", "4");
+        assertThat(call("POST", task + "/pick", scan, "\"3\"", "too-many").statusCode()).isEqualTo(409);
+        scan.put("quantity", "3");
+        try (var pool = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var picked = pool.submit(() -> call("POST", task + "/pick", scan, "\"3\"", "second"));
+            var cancelled = pool.submit(() -> call("POST", waves + "/waves/" + wave + "/cancel",
+                    Map.of("notes", "Concurrent cancellation"), "\"4\"", "cancel-picking"));
+            assertThat(cancelled.get().statusCode()).isEqualTo(409);
+            assertThat(json(picked.get(), 200).getString("task_status")).isEqualTo("COMPLETED");
+        }
+        var fulfillment = json(call("GET", buyer.root() + "/lines?parent=" + order, null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        assertThat(fulfillment.getString("allocated_quantity")).isEqualTo("5");
+        assertThat(fulfillment.getString("picked_quantity")).isEqualTo("5");
+        assertThat(jdbc.queryForObject("SELECT sum(quantity) FROM inventory.inventory_balance WHERE tenant_id=?",
+                java.math.BigDecimal.class, fixture.tenant())).isEqualByComparingTo("8");
+        assertThat(jdbc.queryForObject("SELECT sum(allocatable_quantity) FROM inventory.position WHERE tenant_id=?",
+                java.math.BigDecimal.class, fixture.tenant())).isEqualByComparingTo("3");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM picking.confirmation WHERE tenant_id=?", Long.class, fixture.tenant())).isEqualTo(2);
+        long second = json(call("GET", execution + "/pick-confirmations?parent=" + ready.getLong("id"), null, null, null), 200)
+                .getJSONArray("items").getJSONObject(0).getLong("id");
+        String reverse = execution + "/pick-confirmations/" + second + "/reverse";
+        var reversal = json(call("POST", reverse, Map.of("reason", "Return the unpacked confirmation to source"),
+                "\"4\"", "return-pick"), 200);
+        assertThat(reversal.getString("quantity")).isEqualTo("3");
+        assertThat(json(call("GET", execution + "/wave-progress/" + wave, null, null, null), 200).getString("picked_quantity")).isEqualTo("2");
+        json(call("POST", task + "/claim", null, "\"5\"", null), 200);
+        json(call("POST", task + "/start", null, "\"6\"", null), 200);
+        assertThat(json(call("POST", task + "/pick", scan, "\"7\"", "repick"), 200).getString("picked_quantity")).isEqualTo("5");
+        verifyPack(fixture, stored.product(), execution, order, first.getLong("id"));
+    }
+
+    void verifyPack(Fixture fixture, Product product, String execution, long order, long confirmedPick) throws Exception {
+        long station = catalog("/api/v1/warehouses/" + fixture.warehouse() + "/zones/" + fixture.zone() + "/locations", "STATION");
+        json(call("PUT", execution + "/locations/" + station, Map.of("kind", "PACK_STATION", "capacity", "10",
+                "hazmatAllowed", false, "active", true), "\"0\"", null), 200);
+        master("/api/v1/master/tenants/" + fixture.tenant() + "/items/" + product.item() + "/dimensions",
+                Map.of("kind", "EACH", "lengthMm", "10", "widthMm", "10", "heightMm", "10", "weightG", "10"));
+        var shape = new java.util.HashMap<String, Object>(Map.of("code", "NARROW", "lengthMm", "5", "widthMm", "100",
+                "heightMm", "100", "tareG", "10", "maxGrossG", "1000", "maxUtilization", "1", "hazmatAllowed", false, "active", true));
+        json(call("PUT", execution + "/carton-types", shape, "\"0\"", null), 200);
+        shape.putAll(Map.of("code", "GOOD", "lengthMm", "50", "widthMm", "20", "heightMm", "20"));
+        long type = json(call("PUT", execution + "/carton-types", shape, "\"0\"", null), 200).getLong("id");
+        long session = json(call("POST", execution + "/packing-sessions", Map.of("stationLocationId", station, "orderId", order),
+                null, "start-packing"), 200).getLong("id");
+        var plan = json(call("POST", execution + "/cartonization", Map.of("sessionId", session, "lines",
+                List.of(Map.of("pickConfirmationId", confirmedPick, "quantity", "2", "packaging", "EACH"))), null, null), 200);
+        assertThat(plan.getLong("recommended_type_id")).isEqualTo(type);
+        assertThat(plan.getJSONArray("candidates").toString()).contains("DIMENSION_FIT");
+        long carton = json(call("POST", execution + "/cartons", Map.of("code", "BOX-01", "sessionId", session, "cartonTypeId", type),
+                null, "box"), 200).getLong("id");
+        String box = execution + "/cartons/" + carton;
+        var scan = new java.util.HashMap<String,Object>(Map.of("pickConfirmationId", confirmedPick, "tote", "TOTE-1",
+                "item", "SKU-BARCODE", "quantity", "3", "packaging", "EACH"));
+        assertThat(call("POST", box + "/pack", scan, "\"0\"", "bad-pack").statusCode()).isEqualTo(409);
+        scan.put("quantity", "2");
+        var packed = json(call("POST", box + "/pack", scan, "\"0\"", "pack"), 200);
+        assertThat(json(call("POST", box + "/pack", scan, "\"0\"", "pack"), 200).getLong("id")).isEqualTo(packed.getLong("id"));
+        var seal = Map.of("seal", "SEAL-01", "weightG", "32", "lengthMm", "52", "widthMm", "22", "heightMm", "22");
+        assertThat(json(call("POST", box + "/seal", seal, "\"1\"", "seal"), 200).getString("status")).isEqualTo("SEALED");
+        json(call("POST", box + "/reopen", Map.of("reason", "Verify pack reversal"), "\"2\"", "reopen"), 200);
+        json(call("POST", box + "/contents/" + packed.getLong("id") + "/reverse", Map.of("reason", "Repack"),
+                "\"3\"", "reverse-pack"), 200);
+        json(call("POST", box + "/pack", scan, "\"4\"", "repack"), 200);
+        json(call("POST", box + "/seal", seal, "\"5\"", "reseal"), 200);
+        var label = json(call("POST", execution + "/labels", Map.of("cartonId", carton), null, "label"), 200);
+        assertThat(label.getString("barcode")).isEqualTo("C-" + carton);
+        assertThat(label.getString("svg")).contains("<svg", "<rect", "C-" + carton);
+        String reprint = execution + "/labels/" + label.getLong("id") + "/reprint";
+        assertThat(as(System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN"), "POST", reprint, Map.of("reason", "Denied"), null, "denied")
+                .statusCode()).isEqualTo(403);
+        assertThat(json(call("POST", reprint, Map.of("reason", "Replace internal label"), null, "replacement"), 200).getLong("generation_id"))
+                .isNotEqualTo(label.getLong("generation_id"));
+        assertThat(jdbc.queryForObject("SELECT sum(packed_quantity) FROM outbound.order_fulfillment WHERE tenant_id=?",
+                java.math.BigDecimal.class, fixture.tenant())).isEqualByComparingTo("2");
+        long staging = catalog("/api/v1/warehouses/" + fixture.warehouse() + "/zones/" + fixture.zone() + "/locations", "STAGE");
+        json(call("PUT", execution + "/locations/" + staging, Map.of("kind", "STAGING", "capacity", "2",
+                "hazmatAllowed", false, "active", true, "destinationCode", "SHIP"), "\"0\"", null), 200);
+        var assignment = json(call("POST", execution + "/staging", Map.of("cartonId", carton, "destinationLocationId", staging),
+                "\"6\"", "staging-assignment"), 200);
+        assertThat(call("POST", box + "/reopen", Map.of("reason", "Reserved for staging"), "\"6\"", "reserved").statusCode()).isEqualTo(409);
+        var stage = Map.of("carton", "C-" + carton, "destination", "STAGE");
+        String confirm = execution + "/staging/" + assignment.getLong("id") + "/confirm";
+        assertThat(json(call("POST", confirm, stage, "\"0\"", "stage"), 200).getString("status")).isEqualTo("CONFIRMED");
+        assertThat(json(call("POST", confirm, stage, "\"0\"", "stage"), 200).getLong("id")).isEqualTo(assignment.getLong("id"));
+        var monitor = json(call("GET", execution + "/wave-progress?q=PICK", null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        assertThat(monitor.getString("staged_quantity")).isEqualTo("2");
+        assertThat(monitor.getString("picked_quantity")).isEqualTo("5");
+        assertThat(monitor.getString("packed_quantity")).isEqualTo("2");
+        assertThat(jdbc.queryForObject("SELECT sum(shipped_quantity) FROM outbound.order_fulfillment WHERE tenant_id=?",
+                java.math.BigDecimal.class, fixture.tenant())).isEqualByComparingTo("0");
+        assertThat(jdbc.queryForObject("SELECT sum(quantity) FROM inventory.inventory_balance WHERE tenant_id=?",
+                java.math.BigDecimal.class, fixture.tenant())).isEqualByComparingTo("8");
+        assertThat(json(call("GET", execution + "/diagnostics?status=MISSING_EXECUTION_EVENT", null, null, null), 200)
+                .getLong("totalElements")).isZero();
+        try (var owner = DriverManager.getConnection(System.getenv("WAREHOUSE_DB_URL"), System.getenv("WAREHOUSE_MIGRATION_USER"),
+                System.getenv("WAREHOUSE_MIGRATION_PASSWORD"))) {
+            assertThat(owner.getCatalog()).isEqualTo("warehouse_os_test");
+            fault(owner, "DELETE FROM event.outbox_event WHERE tenant_id=? AND aggregate_id=? AND event_type='carton.staged'",
+                    fixture.tenant(), carton);
+        }
+        assertThat(json(call("GET", execution + "/diagnostics?status=MISSING_EXECUTION_EVENT", null, null, null), 200)
+                .getJSONArray("items").getJSONObject(0).getString("detail")).contains("carton.staged");
+    }
+
+    @Test
+    void resolvesShortPicksThroughScopedBackordersAndProtectsSuspectStock() throws Exception {
+        var stored = storeStock("8");
+        var fixture = stored.fixture();
+        var buyer = buyer(fixture, stored.product());
+        String waves = wave(fixture);
+        String execution = "/api/v1/execution/tenants/" + fixture.tenant() + "/warehouses/" + fixture.warehouse();
+        long strategy = strategy(waves, "SHORT", "FIFO", "EACH"), policy = releasePolicy(waves, "SHORT", false, true);
+        long order = openDemand(buyer, "SHORT-DEMAND", "5"), wave = manualWave(waves, "SHORT", strategy, policy, order);
+        readyWave(waves, wave);
+        json(releaseWave(waves, wave, "release-short", "\"2\""), 200);
+        var task = json(call("GET", execution + "/tasks?parent=" + wave, null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        String endpoint = execution + "/tasks/" + task.getLong("id");
+        json(call("POST", endpoint + "/claim", null, "\"0\"", null), 200);
+        json(call("POST", endpoint + "/start", null, "\"1\"", null), 200);
+        var report = json(call("POST", endpoint + "/short", Map.of("reason", "MISSING_STOCK", "description", "Supervisor recount requested"),
+                "\"2\"", "report"), 200);
+        assertThat(report.getString("quantity")).isEqualTo("5");
+        long backorder = reason(fixture, "OTHER", "SHORT-BACKORDER"), hold = reason(fixture, "HOLD", "SHORT-HOLD");
+        String resolve = execution + "/short-picks/" + report.getLong("id") + "/resolve";
+        assertThat(call("POST", resolve, Map.of("action", "BACKORDER", "backorderReasonId", backorder, "notes", "Review discrepancy"),
+                "\"0\"", "unsafe").statusCode()).isEqualTo(400);
+        assertThat(jdbc.queryForObject("SELECT status FROM inventory.reservation WHERE id=?", String.class, task.getLong("reservation_id")))
+                .isEqualTo("ACTIVE");
+        json(call("POST", resolve, Map.of("action", "BACKORDER", "backorderReasonId", backorder, "holdReasonId", hold,
+                "notes", "Protect stock pending review"), "\"0\"", "backorder"), 200);
+        var stock = json(call("GET", inventory(fixture) + "/details/" + stored.balance(), null, null, null), 200);
+        assertThat(stock.getString("quantity")).isEqualTo("8");
+        assertThat(stock.getString("held_quantity")).isEqualTo("5");
+        assertThat(stock.getString("reserved_quantity")).isEqualTo("0");
+        var fulfillment = json(call("GET", buyer.root() + "/lines?parent=" + order, null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        assertThat(fulfillment.getString("allocated_quantity")).isEqualTo("0");
+        assertThat(fulfillment.getString("picked_quantity")).isEqualTo("0");
+        assertThat(json(call("GET", buyer.root() + "/backorders?parent=" + order, null, null, null), 200).toString()).contains("OPEN");
+    }
+
+    @Test
+    void linksARealRecountAndRecoversShortPicksThroughReallocationAndReplenishment() throws Exception {
+        var stock = storeStock("16");
+        var fixture = stock.fixture();
+        var buyer = buyer(fixture, stock.product());
+        String inventory = inventory(fixture), waves = wave(fixture), execution = execution(fixture);
+        long alternate = location(fixture, "ALTERNATE", "STORAGE", "20");
+        long face = location(fixture, "RECOVERY-FACE", "STORAGE", "6");
+        json(call("PUT", waves + "/pick-locations/" + face, Map.of("pickFace", true, "strategyPriority", 1), "\"0\"", null), 200);
+        var move = json(call("POST", inventory + "/movements", Map.of("balanceId", stock.balance(), "quantity", "8",
+                "splitLpnCode", "ALT-LPN", "destinationLocationId", alternate), null, "alternate-stock"), 200);
+        String movement = inventory + "/movements/" + move.getLong("id");
+        json(call("POST", movement + "/start", null, "\"0\"", null), 200);
+        json(call("POST", movement + "/confirm", Map.of("lpn", "INVENTORY-1", "destination", "ALTERNATE"), "\"1\"", null), 200);
+        long replacement = jdbc.queryForObject("SELECT id FROM inventory.position WHERE tenant_id=? AND lpn_code='ALT-LPN'", Long.class, fixture.tenant());
+        long order = openDemand(buyer, "RECOVERY-DEMAND", "5");
+        long wave = manualWave(waves, "RECOVERY", strategy(waves, "RECOVERY", "FIFO", "EACH"),
+                releasePolicy(waves, "RECOVERY", false, true), order);
+        readyWave(waves, wave);
+        json(releaseWave(waves, wave, "release-recovery", "\"2\""), 200);
+        var task = json(call("GET", execution + "/tasks?parent=" + wave, null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        String work = execution + "/tasks/" + task.getLong("id");
+        var issue = Map.of("reason", "WRONG_LOCATION", "description", "Verify source before retry");
+        json(call("POST", work + "/claim", null, "\"0\"", null), 200);
+        json(call("POST", work + "/start", null, "\"1\"", null), 200);
+        long first = json(call("POST", work + "/short", issue, "\"2\"", "report-count"), 200).getLong("id");
+        long count = json(call("POST", inventory + "/count-plans", Map.of("code", "RECOVERY-COUNT", "kind", "CYCLE",
+                "itemId", stock.product().item(), "locationIds", List.of(stock.storage())), null, null), 200).getLong("id");
+        String countPlan = inventory + "/count-plans/" + count;
+        json(call("POST", countPlan + "/open", null, "\"0\"", null), 200);
+        String resolution = execution + "/short-picks/" + first + "/resolve";
+        json(call("POST", resolution, Map.of("action", "RECOUNT", "referenceId", count, "notes", "Count exact source"),
+                "\"0\"", "count-link"), 200);
+        assertThat(call("POST", resolution, Map.of("action", "RETRY", "notes", "Pending count"), "\"1\"", "locked").statusCode()).isEqualTo(409);
+        var counting = json(call("GET", inventory + "/count-tasks", null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        String countTask = inventory + "/count-tasks/" + counting.getLong("id");
+        json(call("POST", countTask + "/start", null, "\"0\"", null), 200);
+        json(call("POST", countTask + "/submit", Map.of("location", "STORAGE", "lpn", "INVENTORY-1", "quantity", "8"),
+                "\"1\"", "count-confirm"), 200);
+        json(call("POST", countPlan + "/complete", null, "\"1\"", null), 200);
+        json(call("POST", resolution, Map.of("action", "RETRY", "notes", "Count found the stock"), "\"1\"", "retry"), 200);
+        json(call("POST", work + "/claim", null, "\"4\"", null), 200);
+        json(call("POST", work + "/start", null, "\"5\"", null), 200);
+        long second = json(call("POST", work + "/short", Map.of("reason", "DAMAGED", "description", "Inspect the original pallet"),
+                "\"6\"", "report-damage"), 200).getLong("id");
+        long hold = reason(fixture, "HOLD", "RECOVERY-PROTECT");
+        json(call("POST", execution + "/short-picks/" + second + "/resolve", Map.of("action", "REALLOCATE", "referenceId", replacement,
+                "holdReasonId", hold, "notes", "Use alternate stock and protect the original"), "\"0\"", "replacement"), 200);
+        assertThat(json(call("GET", work, null, null, null), 200).getString("source_lpn")).isEqualTo("ALT-LPN");
+        json(call("POST", work + "/claim", null, "\"8\"", null), 200);
+        json(call("POST", work + "/start", null, "\"9\"", null), 200);
+        long third = json(call("POST", work + "/short", issue, "\"10\"", "report-face"), 200).getLong("id");
+        json(call("POST", execution + "/short-picks/" + third + "/resolve", Map.of("action", "REPLENISH", "referenceId", face,
+                "notes", "Transfer the alternate reserve to the active pick face"), "\"0\"", "recovery-replenish"), 200);
+        var request = json(call("GET", execution + "/replenishment?status=PLANNED", null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        String refill = execution + "/tasks/" + request.getLong("task_id");
+        json(call("POST", refill + "/claim", null, "\"0\"", null), 200);
+        json(call("POST", refill + "/start", null, "\"1\"", null), 200);
+        json(call("POST", execution + "/replenishment/" + request.getLong("id") + "/confirm", Map.of("sourceLocation", "ALTERNATE",
+                "sourceLpn", "ALT-LPN", "destination", "RECOVERY-FACE", "destinationLpn", "RECOVERY-LPN"), "\"0\"", "confirmed"), 200);
+        assertThat(json(call("GET", work, null, null, null), 200).getString("source_lpn")).isEqualTo("RECOVERY-LPN");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.reservation WHERE tenant_id=?", Long.class, fixture.tenant())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT sum(quantity) FROM inventory.inventory_balance WHERE tenant_id=?",
+                java.math.BigDecimal.class, fixture.tenant())).isEqualByComparingTo("16");
     }
 
     DemandFixture outbound() throws Exception {
@@ -1641,7 +2045,15 @@ class InboundAcceptanceTest {
             clear.setLong(1,tenant);
             clear.executeUpdate();
         }
-        for (String table : new String[] {"event.operation_key", "event.outbox_event", "wave.release_attempt", "wave.release_backorder", "wave.pick_detail",
+        for (String table : new String[] {"event.operation_key", "event.outbox_event", "packing.staging_confirmation", "packing.staging_assignment",
+                "packing.label_generation", "packing.label_request",
+                "packing.exception", "packing.carton_history", "packing.reversal", "packing.carton_content", "packing.carton",
+                "packing.cartonization_candidate", "packing.cartonization_line", "packing.cartonization_plan", "packing.carton_type",
+                "packing.item_rule", "packing.station_session", "picking.short_pick_resolution", "picking.short_pick",
+                "picking.reversal", "picking.confirmation", "picking.container",
+                "task.execution_location", "replenishment.confirmation", "replenishment.request",
+                "task.work_group_member", "task.work_group",
+                "task.execution_dependency", "task.execution_exception", "wave.release_attempt", "wave.release_backorder", "wave.pick_detail",
                 "wave.allocation_result", "wave.order_commitment", "wave.wave_release", "wave.replenishment_requirement", "wave.shortage",
                 "wave.allocation_candidate", "wave.allocation_request", "wave.plan_detail", "wave.wave_plan", "wave.wave_demand",
                 "wave.wave_order", "wave.wave_exception", "wave.wave_history", "wave.wave_header", "wave.wave_selection_rule",

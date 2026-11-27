@@ -29,6 +29,11 @@ class PutawayCapacity {
 
     List<Candidate> evaluate(Scope scope, Map<String, Object> balance, Map<String, Object> item,
             Map<String, Object> policy, Long strategy, Long ignoredReservation, Long ignoredMovement) {
+        return evaluate(scope, balance, item, policy, strategy, ignoredReservation, ignoredMovement, null);
+    }
+
+    List<Candidate> evaluate(Scope scope, Map<String, Object> balance, Map<String, Object> item,
+            Map<String, Object> policy, Long strategy, Long ignoredReservation, Long ignoredMovement, Long ignoredReplenishment) {
         long itemId = number(balance, "item_id");
         var dims = db.optional("""
                 SELECT length_mm, width_mm, height_mm, weight_g FROM master.item_dimension
@@ -66,6 +71,13 @@ class PutawayCapacity {
                     JOIN inventory.lpn_detail d ON d.id = b.detail_id
                    WHERE m.tenant_id = :tenant_id AND m.warehouse_id = :warehouse_id AND m.active
                       AND m.id IS DISTINCT FROM CAST(:ignored_movement AS bigint)
+                  UNION ALL
+                  SELECT r.destination_location_id, d.item_id, d.lot_id, r.quantity,
+                         r.reserved_weight_g, r.reserved_volume_mm3
+                    FROM replenishment.request r JOIN inventory.inventory_balance b ON b.id = r.source_balance_id
+                    JOIN inventory.lpn_detail d ON d.id = b.detail_id
+                   WHERE r.tenant_id = :tenant_id AND r.warehouse_id = :warehouse_id AND r.status='PLANNED'
+                      AND r.id IS DISTINCT FROM CAST(:ignored_replenishment AS bigint)
                 ), totals AS (
                   SELECT location_id, sum(quantity) AS units, sum(weight) AS weight, sum(volume) AS volume,
                          bool_or(item_id = :item) AS same_item, bool_or(item_id <> :item) AS mixed_item,
@@ -83,7 +95,7 @@ class PutawayCapacity {
                  WHERE p.tenant_id = :tenant_id AND p.warehouse_id = :warehouse_id AND p.kind = 'STORAGE'
                  ORDER BY rank, loc.code, loc.id
                 """, scope, v("item", itemId, "lot", balance.get("lot_id"), "strategy", strategy, "ignore", ignoredReservation,
-                        "ignored_movement", ignoredMovement));
+                        "ignored_movement", ignoredMovement, "ignored_replenishment", ignoredReplenishment));
         boolean zonesRequired = strategy != null && db.count("""
                 SELECT count(*) FROM putaway.putaway_rule WHERE tenant_id = :tenant_id AND warehouse_id = :warehouse_id
                   AND strategy_id = :strategy AND status = 'ACTIVE'

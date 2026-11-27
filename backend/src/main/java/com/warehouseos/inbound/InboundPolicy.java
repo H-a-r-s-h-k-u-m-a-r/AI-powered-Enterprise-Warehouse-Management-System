@@ -93,6 +93,10 @@ class InboundPolicy {
         db.lock(scope);
         db.one("SELECT id FROM facility.location_master WHERE warehouse_id = :warehouse_id AND id = :location",
                 scope, v("location", location), "Location in this warehouse");
+        if ("ACTIVE".equals(input.status()) && db.count("""
+                SELECT count(*) FROM task.execution_location WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                  AND location_id=:location AND active
+                """, scope, v("location", location))>0) throw conflict("The location is dedicated to outbound execution.");
         if ("STORAGE".equals(input.kind()) && input.capacity() == null) throw invalid("A storage location needs a unit capacity.");
         var before = location(scope, location);
         var changed = v("kind", input.kind(), "status", input.status(), "capacity", input.capacity(),
@@ -111,6 +115,9 @@ class InboundPolicy {
                     """, scope, v("location", location)) > 0 || db.count("""
                     SELECT count(*) FROM inventory.movement_line WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
                       AND destination_location_id=:location AND active
+                    """, scope, v("location", location)) > 0 || db.count("""
+                    SELECT count(*) FROM replenishment.request WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                      AND status='PLANNED' AND (source_location_id=:location OR destination_location_id=:location)
                     """, scope, v("location", location)) > 0) {
                 throw conflict("Release active stock placement reservations before changing this location.");
             }
