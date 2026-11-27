@@ -175,6 +175,7 @@ function EditorPanel({ editor, root, close, saved }: {
     setErrors({})
     try {
       const target = action.route.replace('{id}', encodeURIComponent(String(row?.id ?? values[action.routeField ?? ''] ?? '')))
+        .replace('{waveId}', encodeURIComponent(String(row?.wave_id ?? '')))
       const headers: Record<string, string> = {}
       const bodyFields = fields.filter(field => field.name !== action.routeField)
       const data = payload(bodyFields, values)
@@ -222,8 +223,10 @@ function EditorPanel({ editor, root, close, saved }: {
   </section>
 }
 
+type OperationsLink = (path: string, parent?: string, plan?: string) => string
+
 function RecordDetails({ root, view, id, close, link, audit }: {
-  root: string; view: View; id: string; close: () => void; link: (path: string, parent?: string) => string; audit?: string
+  root: string; view: View; id: string; close: () => void; link: OperationsLink; audit?: string
 }) {
   const state = useData<Row>(root + '/' + view.path + '/' + id)
   return <section className="table-panel master-editor" aria-label="Record details">
@@ -234,14 +237,18 @@ function RecordDetails({ root, view, id, close, link, audit }: {
     <div className="editor-actions">
       <button type="button" onClick={close}>Close details</button>
       {audit && <Link to={audit + (state?.data?.correlation_id ? '&correlationId=' + state.data.correlation_id : '')}>Audit history</Link>}
-      {view.related?.length ? view.related.map(path => <Link key={path} to={link(path, id)}>{human(path.replaceAll('-', '_'))}</Link>) : null}
+      {view.related?.length ? view.related.map(path =>
+        <Link key={path} to={link(path, root.startsWith('/api/v1/waves/') && state?.data?.wave_id ? String(state.data.wave_id) : id,
+          view.path === 'plans' && ['plan-details', 'candidates', 'shortages', 'replenishment'].includes(path) ? id : undefined)}>
+          {human(path.replaceAll('-', '_'))}
+        </Link>) : null}
     </div>
   </section>
 }
 
-function OpsList({ view, session, warehouse, link, area, availableViews, parent, initialRecord }: {
-  view: View; session: Session; warehouse: Warehouse; link: (path: string, parent?: string) => string
-  area: string; availableViews: View[]; parent?: string; initialRecord?: string
+function OpsList({ view, session, warehouse, link, area, availableViews, parent, initialRecord, waveId, planId }: {
+  view: View; session: Session; warehouse: Warehouse; link: OperationsLink
+  area: string; availableViews: View[]; parent?: string; initialRecord?: string; waveId?: string; planId?: string
 }) {
   const root = warehouseUrl(area, warehouse.tenantId, warehouse.id)
   const isInbound = area === 'inbound'
@@ -256,7 +263,7 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
   const [notice, setNotice] = useState('')
   const [idleMinutes, setIdleMinutes] = useState('120')
   const [window, setWindow] = useState('120')
-  const state = useData<Page<Row>>(root + '/' + (view.parent ?? view.path) + '?' + params({ page, size: 20, q, status, parent,
+  const state = useData<Page<Row>>(root + '/' + (view.parent ?? view.path) + '?' + params({ page, size: 20, q, status, parent, waveId, planId,
     idleMinutes: inboundDiagnostics ? window : undefined }), refresh)
   const currentPolicy = useData<Row>(view.path === 'policy-revisions' && !isInbound ? root + '/policy' : '', refresh)
   const inboundPolicy = useData<Page<Row>>(view.path === 'policy-revisions' && isInbound ? root + '/policy-revisions?size=1' : '', refresh)
@@ -293,7 +300,7 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
       {view.related.map(path => availableViews.find(entry => entry.path === path)).filter(entry => entry && allowed(entry.permission))
         .map(entry => entry && <NavLink key={entry.path} to={link(entry.path)}>{entry.title}</NavLink>)}
     </nav>}
-    {parent && <p><Link to={link(view.path)}>Show all records</Link></p>}
+    {(parent || waveId || planId) && <p><Link to={link(view.path)}>Show all records</Link></p>}
     {view.path === 'diagnostics' && <p className="ops-rule-note">Findings come from fixed checks on current warehouse records.</p>}
     <form className="master-filters" onSubmit={event => { event.preventDefault(); setPage(0); setQuery(search); setWindow(idleMinutes) }}>
       <label>Search records<input type="search" value={search} maxLength={100} onChange={event => setSearch(event.target.value)} /></label>
@@ -329,7 +336,7 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
               {view.detail && <button type="button" onClick={() => setRecord(String(row.id))}>View record</button>}
               {visibleActions.filter(action => matching(action, row)).map(action =>
                 <button key={action.label} disabled={Boolean(editor)}
-                  onClick={() => begin(action, action.route.startsWith('location-profiles')
+                  onClick={() => begin(action, (action.route.startsWith('location-profiles') || action.route.startsWith('pick-locations'))
                     ? { ...row, id: row.location_id } : row)}>{action.label}</button>)}
             </td>}
           </tr>)}</tbody></table></div>}
@@ -342,10 +349,10 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
   </section>
 }
 
-type WorkspaceView = { view: View; warehouse: Warehouse; session: Session; link: (path: string, parent?: string) => string }
+type WorkspaceView = { view: View; warehouse: Warehouse; session: Session; link: OperationsLink }
 
-export function OperationsWorkspace({ session, area, availableViews, render }: {
-  session: Session; area: string; availableViews: View[]; render?: (view: WorkspaceView) => ReactNode
+export function OperationsWorkspace({ session, area, availableViews, render, routePrefix }: {
+  session: Session; area: string; availableViews: View[]; render?: (view: WorkspaceView) => ReactNode; routePrefix?: string
 }) {
   const { view: path } = useParams()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -362,10 +369,17 @@ export function OperationsWorkspace({ session, area, availableViews, render }: {
     : hasPermission(session, view.permission)
   const visible = availableViews.filter(canSee)
   const active = path ? visible.find(view => view.path === path) : visible.find(view => view.primary) ?? visible[0]
-  const link = (resource: string, parent?: string) => '/' + area + '/' + resource + (warehouse
-    ? '?' + params({ tenant: warehouse.tenantId, warehouse: warehouse.id,
-        ...(area === 'outbound' && resource === 'order-details' ? { record: parent } : { parent }) }) : '')
+  const link: OperationsLink = (resource, parent, plan) => {
+    const queryValue = area === 'outbound' && resource === 'order-details' || area === 'waves' && resource === 'waves'
+      ? { record: parent }
+      : area === 'waves' && !['selection-rules', 'allocation-rules', 'pick-locations', 'order-lines'].includes(resource)
+        ? { waveId: parent } : { parent }
+    return (routePrefix ?? '/' + area) + '/' + resource + (warehouse
+      ? '?' + params({ tenant: warehouse.tenantId, warehouse: warehouse.id, ...queryValue, planId: plan }) : '')
+  }
   const parent = searchParams.get('parent') ?? undefined
+  const waveId = area === 'waves' ? searchParams.get('waveId') ?? undefined : undefined
+  const planId = area === 'waves' ? searchParams.get('planId') ?? undefined : undefined
   const selectedRecord = searchParams.get('record') ?? undefined
   const record = selectedRecord && /^[1-9]\d{0,18}$/.test(selectedRecord) ? selectedRecord : undefined
   const title = human(area)
@@ -391,9 +405,9 @@ export function OperationsWorkspace({ session, area, availableViews, render }: {
       {!warehouse && !choices ? <p role="status">Loading {area} warehouses…</p>
         : !warehouse ? <p className="state-panel">No {area} warehouse access.</p>
         : !active ? <p role="alert">This view is unavailable in the selected warehouse.</p>
-        : render?.({view: active, warehouse, session, link}) ?? <OpsList key={warehouse.id + '/' + active.path + '/' + parent + '/' + record}
+        : render?.({view: active, warehouse, session, link}) ?? <OpsList key={[warehouse.id, active.path, parent, record, waveId, planId].join('/')}
           view={active} session={session} warehouse={warehouse} link={link} area={area} availableViews={availableViews}
-          parent={parent} initialRecord={record} />}
+          parent={parent} initialRecord={record} waveId={waveId} planId={planId} />}
     </main>
   </div>
 }

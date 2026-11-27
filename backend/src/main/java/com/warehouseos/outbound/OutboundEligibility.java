@@ -24,7 +24,7 @@ import static com.warehouseos.outbound.OutboundLifecycle.date;
 
 @Service
 @Profile("local")
-class OutboundEligibility {
+public class OutboundEligibility {
     private record Check(String code,String severity,String detail, String lineId) {}
     private record Coverage(BigDecimal requested,BigDecimal coverable,BigDecimal deferred) {}
     private final OpsDatabase db;
@@ -34,6 +34,8 @@ class OutboundEligibility {
     private final OutboundValidation validation;
     private final InventoryAvailability availability;
     private final ObjectMapper json;
+
+    public record PlanningContext(long revision,LocalDate today,Map<String,Object> policy) {}
 
     OutboundEligibility(OpsDatabase db,OutboundData data,OutboundOrders orders,OutboundPolicy policy,
             OutboundValidation validation,InventoryAvailability availability,ObjectMapper json) {
@@ -49,6 +51,34 @@ class OutboundEligibility {
         var currentDay = OutboundPolicy.localDate(configuration);
         var candidates = ids.stream().map(id -> db.find(ORDER,scope,id)).toList();
         return candidates.stream().map(order -> evaluate(scope,order,configuration,currentDay)).toList();
+    }
+
+    public PlanningContext planningContext(Scope scope) {
+        var configuration = policy.current(scope);
+        return new PlanningContext(number(configuration,"revision"),OutboundPolicy.localDate(configuration),configuration);
+    }
+
+    public List<String> planningBlocks(Scope scope,Map<String,Object> order,PlanningContext context) {
+        var findings = new ArrayList<Check>();
+        header(scope,order,context.policy(),context.today(),findings);
+        return findings.stream().filter(check -> "BLOCK".equals(check.severity())).map(Check::code).distinct().toList();
+    }
+
+    public String lineConfigurationBlock(Scope scope,Map<String,Object> line) {
+        Map<String,Object> item;
+        try {
+            item = validation.item(scope,(String)line.get("item_code"));
+        } catch (ResponseStatusException invalidItem) {
+            return "INVALID_ITEM_CONFIGURATION";
+        }
+        try {
+            String base = (String)line.get("base_uom");
+            if (!item.get("base_uom").equals(base)) return "INVALID_UOM_CONVERSION";
+            validation.conversion(scope,number(line,"item_id"),(String)line.get("requested_uom"),base);
+            return null;
+        } catch (ResponseStatusException invalidUom) {
+            return "INVALID_UOM_CONVERSION";
+        }
     }
 
     private Map<String,Object> evaluate(Scope scope, Map<String,Object> order, Map<String,Object> config,LocalDate today) {

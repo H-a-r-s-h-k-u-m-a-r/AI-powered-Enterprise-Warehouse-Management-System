@@ -4,7 +4,20 @@
 
 **Checkout:** `main`. Local commits `c048e00` and `cda486d` record the Phase 3 and Phase 4 baselines. No remote is configured.
 
-**Current milestone:** Phase 8 Enterprise Outbound Order Management accepted for local development. Phase 7 is recorded at `8c7fb21`.
+**Current milestone:** Phase 9 Enterprise Wave Planning and Allocation is complete for local development. Phase 8 is recorded at `b8cff50`.
+
+### Phase 9 checkpoints
+
+| Step | State | Verification |
+| --- | --- | --- |
+| 9A Schema, templates and policies | Verified | The isolated V2–V30 upgrade retained the seeded catalog and verified restricted outbound counter grants. Signed-token tests exercised template and policy creation and template capacity. |
+| 9B Membership and order selection | Verified | Signed-token tests verified manual and automatic membership, advisory competing drafts, scoped order filters and capacity. Edge verified fractional line selection and removal. |
+| 9C Allocation preview | Verified | Live assertions verified shared supply, FIFO and FEFO, shelf life and lot, case and pallet factors, existing reservations, holds and quarantine. |
+| 9D Shortages and replenishment | Verified | Strict and partial behavior, managed backorders, and pick-face shortage with reserve coverage passed. Qualified stock produced a new plan and planning created no reservations or pick tasks. |
+| 9E Release, reservations and tasks | Verified | Live PostgreSQL committed a firm reservation, scoped outbound counter, ready pick work, audit and outbox. Replay returned the original release. Failure rolled back successful mutation evidence and retained a separate failed attempt. |
+| 9F Concurrency and cancellation | Verified | Signed-token tests passed competing waves and demand, concurrency with hold, cancellation, inventory movement and adjustment, and cancellation of pristine tasks only. |
+| 9G Frontend and diagnostics | Verified | TypeScript and Vite built successfully. Edge verified filtered selection, demand summary, preview, release confirmation, ready picks, cancellation and scoped read-only access. Both bounded SQL statements ran as the runtime role. |
+| 9H Full regression and acceptance | Verified | 56 backend and seven authenticated Edge tests passed with zero failures or skips in the final runs. Both builds and the seeded V2–V30 Flyway upgrade passed. |
 
 ### Phase 8 checkpoints
 
@@ -57,7 +70,7 @@
 
 ## Completion
 
-**58% verified**, rounded from 14 of 24 equal-weight capability groups. Two groups are partial and eight are pending. Partial groups contribute zero to the completion percentage.
+**62.5% verified** from 15 of 24 equal-weight capability groups. Two groups are partial and seven are pending. Partial groups contribute zero to completion.
 
 | ID | Capability group | Status | Evidence or remaining scope |
 | --- | --- | --- | --- |
@@ -68,20 +81,20 @@
 | 05 | Warehouse, zone, and location catalog | Completed | Authenticated CRUD, warehouse-scoped filtering, selection, and cross-scope denial passed. |
 | 06 | Catalog API contract | Completed | Signed bearer authentication, paging, validation, restricted deletes, and stale-update rejection passed. |
 | 07 | React catalog administration | Completed | Real Keycloak login and protected routes, warehouse picker, management controls, and catalog regression passed in Edge. |
-| 08 | Local automated verification | Completed | 47 backend tests and seven authenticated Edge tests passed with zero skips. Both builds passed. |
+| 08 | Local automated verification | Completed | 56 backend tests and seven authenticated Edge tests passed with zero skips. Both builds passed. |
 | 09 | Item and trading partner master data | Completed | All 15 master tables and APIs, scoped controls, browser maintenance, history, and deterministic quality checks verified. |
-| 10 | Warehouse configuration and policies | Partial | Versioned inbound, inventory and outbound policies and operating location profiles passed integration tests. Policy management for downstream execution remains pending. |
+| 10 | Warehouse configuration and policies | Partial | Versioned inbound, inventory, outbound and wave policies and operating location profiles passed integration tests. Policy management for downstream execution remains pending. |
 | 11 | Operational and security audit trail | Completed | Catalog and IAM mutations, actor-attributed denials, before/after values, correlations, history UI, and restricted runtime grants are verified. |
 | 12 | Identity and access management | Completed | Live Keycloak discovery, signed tokens, PKCE login, refresh and logout, scoped permissions, revocation, and IAM screens passed. |
 | 13 | Inbound and putaway | Completed | PO/ASN planning, dock and shipment transitions, idempotent receiving, quarantine, capacity reservations, RF task execution, audit and outbox verified. |
 | 14 | Inventory | Completed | Live tests verified the ledger, reservations, adjustments, holds, movements, counts, reconciliation, aging, expiry and diagnostics. Edge verified permission controls and end-to-end inventory workflows. |
 | 15 | Outbound order management | Completed | Validated demand, manual and external intake, batch retry, lifecycle commands, policy-based eligibility and scoped diagnostics passed local acceptance. |
-| 16 | Waves and allocation | Pending | Planning, allocation, execution state, and exceptions. |
+| 16 | Waves and allocation | Completed | Templates, scoped line selection, shared allocation plans, shortages, controlled reservation-backed release, safe cancellation, audit, events and diagnostic evidence passed local acceptance. |
 | 17 | Picking and packing | Pending | Task execution, confirmation, and packing workflows. |
 | 18 | Loading and shipping | Pending | Load closure, dispatch, and shipment confirmation. |
 | 19 | Integrations and scheduled jobs | Pending | External messages, processing history, retries, and job operations. |
 | 20 | AI Copilot | Pending | Chat, approved tool calls, navigation suggestions, and contextual AI columns. |
-| 21 | Database-aware incident investigation | Partial | Inventory, inbound and outbound data dictionaries, scoped findings and evidence are available. Cross-domain evidence gathering and incident explanations remain pending. |
+| 21 | Database-aware incident investigation | Partial | Inventory, inbound, outbound and wave data dictionaries, scoped findings and evidence are available. Cross-domain incident orchestration and explanations remain pending. |
 | 22 | Approved incident recovery | Pending | Authorization, approval, execution, and auditing for recovery actions. |
 | 23 | Production operations | Pending | Monitoring, logs, backup and restore, and operational runbooks. |
 | 24 | CI/CD and deployment | Pending | Shared build pipeline, deployment configuration, and managed runtime environments. |
@@ -106,15 +119,16 @@ WarehouseOS/
 │       │   ├── master/       item, partner, warehouse settings, and data quality
 │       │   ├── inbound/      policies, planning, receiving, quality and putaway
 │       │   ├── inventory/    stock ledger, availability, operations, counting and reconciliation
-│       │   └── outbound/     scoped demand, intake, lifecycle, policy, eligibility and diagnostics
-│       ├── main/resources/  profile configuration and db/migration (V1–V27)
+│       │   ├── outbound/     scoped demand, intake, lifecycle, policy, eligibility and diagnostics
+│       │   └── wave/         templates, membership, allocation preview, release and monitoring
+│       ├── main/resources/  profile configuration and db/migration (V1–V30)
 │       └── test/java/com/warehouseos/
 │           ├── CatalogPolicyPostgresTest.java, EnterpriseFoundationTest.java
 │           ├── HealthEndpointTest.java, LocalPostgresTest.java, PostgresTestDatabase.java
 │           ├── MasterMigrationUpgradeTest.java, InboundAcceptanceTest.java
 │           └── iam/JwtClaimsTest.java
 ├── frontend/
-│   ├── src/                 shell, catalog, IAM, warehouse, audit, master data, inbound, inventory and outbound
+│   ├── src/                 shell, catalog, IAM, audit, master data, inbound, inventory, outbound and waves
 │   ├── e2e/foundation.spec.mjs
 │   └── package manifests, Vite, TypeScript, and Playwright configuration
 ├── database/                local PostgreSQL, identity bootstrap, test fixture cleanup
@@ -140,6 +154,7 @@ Generated and local directories are excluded from source control. Ignore checks 
 | `inbound` | PO and ASN headers, lines, schedules and containers, appointments, shipments, receipts, receipt exceptions and confirmations, and the diagnostic fact view. |
 | `inventory` | Shared balances, transactions, LPNs, lots, serials, inventory policies and status definitions. Reservations and demand references, hold and reservation history, adjustments, movements and transfer drafts, count plans and physical sessions, snapshots and reconciliation. Position, aging, expiry and diagnostic views. |
 | `outbound` | 19 tables for orders, lines, type, priority, service level, address and route snapshots, history, holds, exceptions, fulfillment and execution commitments, splits, cancellations, backorders, eligibility and import evidence. V27 defines the diagnostic view. |
+| `wave` | Templates, rules, release policies, pick faces, headers, membership, plan revisions, allocation requests and candidates, committed results, shortages, replenishment requirements, releases and attempts, pick detail, status history, exceptions and diagnostic view. |
 | `quality` | Inspection requests and immutable results. |
 | `putaway`, `task` | Strategy, zone rules, request, candidate, assignment, confirmation, exception and work-task state history. |
 | `event` | Durable outbox and scoped idempotency keys. |
@@ -153,6 +168,7 @@ Generated and local directories are excluded from source control. Ignore checks 
 - V11–V17 add receiving policies and foundational inventory, PO/ASN planning, docks and shipments, receipt transactions, quality inspections, directed putaway, and diagnostic facts. The disposable database upgrade from V2 through V17 retained the seeded catalog and validated migration checksums.
 - V18–V24 add the shared ledger, reservation engine, approvals and holds, movement requests, count locks, snapshot reconciliation, aging and diagnostics. The disposable V2–V24 upgrade preserved seeded catalog rows and validated migration checksums. See the [Inventory data dictionary](docs/inventory.md).
 - V25 adds scoped demand and import tables. V26 adds immutable outbound policies. V27 adds deterministic diagnostics and confirmation indexes. See the [Outbound data dictionary](docs/outbound.md).
+- V28 adds wave and allocation relations and IAM vocabulary. V29 adds wave ownership to central reservations, scoped outbound counter operations and release backorder references. V30 adds deterministic diagnostic findings. See the [Wave data dictionary](docs/waves.md#data-dictionary).
 
 ## REST APIs and Frontend
 
@@ -168,6 +184,8 @@ The [Inventory API and event contract](docs/inventory.md) document the warehouse
 
 The [Outbound API and event contract](docs/outbound.md) cover intake, import attempts and errors, conditional demand operations, policy, eligibility preview and diagnostic facts. Planner filters and order detail links have stable URL parameters.
 
+The [Wave API and event contract](docs/waves.md#rest-and-navigation) cover scoped planning configuration, selected demand, allocation evidence, release, cancellation, monitoring and diagnostics. Release uses its own permission and requires explicit confirmation, current revision, plan version and an idempotency key.
+
 | Frontend area | Current integration |
 | --- | --- |
 | Tenants, companies, warehouses, zones, locations | Verified authenticated navigation, create/edit/delete, validation feedback, pagination, and conditional saves. |
@@ -179,6 +197,7 @@ The [Outbound API and event contract](docs/outbound.md) cover intake, import att
 | Inbound and foundational inventory | Protected pages use live APIs. Edge completed PO creation, RF receiving, completion, inspection, directed putaway and stock history. The viewer was restricted to its assigned warehouse and read-only actions. |
 | Enterprise Inventory | All 16 sections use live, warehouse-scoped APIs and server-side pagination. Edge verified a scoped read-only viewer, RF movement and blind counting, transaction detail and audit navigation, local snapshot capture and CSV discrepancy investigation. |
 | Enterprise Outbound | Twelve primary pages use live scoped APIs. Edge verified manual intake, validation, hold/release, filtered planner selection and evaluation, stable order details, import error review, and restricted warehouse and write access. |
+| Enterprise Waves | Twelve primary pages use live scoped APIs. Edge reached the planner using its stable navigation ID, filtered real demand, planned a wave, checked the selected location, released and inspected ready work, safely cancelled it, and removed separately selected line demand. A scoped viewer could browse and could not create waves or open an unassigned warehouse. |
 
 ## Automated Verification
 
@@ -204,6 +223,10 @@ The [Outbound API and event contract](docs/outbound.md) cover intake, import att
 | Phase 8 `npm.cmd run build` | **Passed**. TypeScript and Vite bundled the Outbound client. |
 | Phase 8 `npm.cmd run test:e2e -- --timeout=180000` | **7 passed, 0 skipped, 0 failed, 0 flaky** in the final authenticated Edge run. |
 | Phase 8 diagnostic SQL templates | **Passed**. All three bounded templates ran on isolated PostgreSQL as the runtime role. The signed-token suite verified all 11 diagnostic codes against scoped fixtures. |
+| Phase 9 `.\mvnw.cmd verify` | **56 passed, 0 skipped, 0 failed** with live Keycloak and PostgreSQL 18.4. Includes the isolated V2–V30 upgrade with preserved seed data. |
+| Phase 9 `npm.cmd run build` | **Passed**. TypeScript and Vite built the Waves client. |
+| Phase 9 `npm.cmd run test:e2e -- --timeout=180000` | **7 passed, 0 skipped, 0 failed, 0 flaky** in the final authenticated Edge run with one worker. |
+| Phase 9 diagnostic SQL | **Passed**. Both bounded statements ran as the runtime role. Planning evidence included a real shortage and candidates rejected for lot mismatch and shelf life. |
 | Master API specification | OpenAPI YAML parsed successfully. All 34 path definitions and internal references resolved. |
 
 The direct service tests use real PostgreSQL with rolled-back fixtures. Signed-token HTTP fixtures came from Keycloak authorization-code exchanges with PKCE. The API rejected anonymous, malformed, tampered, expired, wrong-audience, and wrong-issuer tokens. A final read-only check found zero acceptance catalog tenants in the test database and confirmed migration versions V1–V5 there and V1–V2 in the unchanged development database.
@@ -215,6 +238,10 @@ Phase 6 cleanup confirmed zero acceptance tenants in the isolated catalog and V1
 Phase 7 acceptance used Java 21, PostgreSQL 18.4, Keycloak 26.8.2, and one Edge worker. Cleanup confirmed zero browser fixture tenants and V24 on the test database. The read-only check confirmed that the development database still had only V1 and V2. Phase 6 migrations V1–V17 retain their original files and checksums. Keycloak, PostgreSQL, Vite and the packaged verification backend were stopped.
 
 Phase 8 acceptance used the same local stack and one Edge worker. The first Edge run passed the outbound workflow and found a pre-existing IAM test assumption about role pagination. The catalog test timed out during a logged host pause. The rerun followed the role pager and allowed a longer local browser timeout. Cleanup found zero browser fixture tenants or inbound acceptance tenant leftovers and V27 on the test database. A read-only check found V1–V2 on the development database. V1–V24 have no source changes. The verification services were stopped.
+
+Phase 9 used Java 21, PostgreSQL 18.4 and live Keycloak 26.8.2. Intermediate runs found a packaging fixture teardown dependency, an eight-hour host clock jump that expired browser fixture tokens, and an ambiguous Wave Details heading locator. The final runs used corrected fixture cleanup, fresh tokens and the exact heading. Cleanup confirmed zero acceptance tenants and V30 on the test database. A read-only check confirmed V1–V2 on the development database. The verification services were stopped.
+
+A read-only check of the browser release linked the wave, allocation, task and inventory reservation events to the same release correlation as four audit entity types. The pick and its reservation were cancelled and the physical stock position retained its original quantity.
 
 ## Security and Technical Debt
 
@@ -228,17 +255,19 @@ Phase 8 acceptance used the same local stack and one Edge worker. The first Edge
 - Inbound permissions separately cover planning, receiving, quality, inventory, putaway, and policy changes. Receipt scans and external imports have transactional replay protection. Inventory transactions, confirmations, task histories, and the event outbox are append-only for the runtime role.
 - Putaway moves full intake details. Writes serialize per warehouse for local consistency. Production volume benchmarking, integrated scanner hardware validation, and outbox delivery are pending.
 - The Inventory workflow supports whole-LPN moves and audited partial splits after receiving. Cross-warehouse transfer posting and in-transit accounting are deferred. Unregistered stock discovered during a physical count requires supervised investigation and receiving. Expired reservations stop consuming availability immediately. Their terminal history is written through an explicit expiry action.
-- Outbound eligibility is a point-in-time preview. Bulk previews evaluate each order independently, so competing orders can see the same eligible stock. Future wave release must revalidate supply before committing inventory. Accepted order headers support conditional amendment. Demand changes follow the cancellation or split workflow.
-- Outbound uses distinct warehouse grants. The runtime can append status history and initialize fulfillment with zero execution quantities. Allocation, pick, pack and ship counters are protected at the database grant level.
+- Outbound eligibility is a point-in-time preview. Bulk previews evaluate each order independently. Wave planning shares one supply budget across its lines and release revalidates the snapshot. Accepted order headers support conditional amendment. Demand changes follow the cancellation or split workflow.
+- Wave viewing, creation, planning, release, hold, cancellation, template management and diagnostics use separate permissions. Wave history remains append-only. The runtime can initialize outbound fulfillment with zero execution quantities and can apply controlled allocation counters only through the scoped release function. Pick, pack and ship counters remain protected.
+- Wave drafts can overlap. An active release owns the entire order until supported reversal or future completion. Warehouse-level serialization favors correctness. Representative concurrency benchmarking and finer-grained locking remain open.
+- Allocation creates initial pick work and recognizes expired reservation evidence. Task execution, expired work recovery and full replenishment execution remain later work.
 - Windows JAR locking remains a developer environment constraint if the running backend holds the executable. CI, a coverage gate, and production deployment remain pending. Maven still prints a Mockito dynamic-agent warning on Java 21.
 
 ## Architecture and Next Milestone
 
 Phase 4 keeps the Spring Boot modular monolith, schema ownership, and React TypeScript architecture. IAM grants live in PostgreSQL. Keycloak owns authentication and signing keys. The local setup uses the ZIP distribution and a workspace PostgreSQL cluster. It introduces no Docker dependency or application credential store. Catalog navigation now has URL-backed scope state. Early flat endpoint paths remain superseded by the verified parent-relative catalog design.
 
-**Current blocker:** None for Phase 8 local acceptance. Transfer execution, in-transit accounting and live external delivery remain deferred.
+**Current blocker:** None for Phase 9 local acceptance. Fine-grained locking and production throughput remain unbenchmarked.
 
-**Next milestone:** Wave planning and allocation. Use validated demand, re-evaluate eligibility at release, and commit inventory through the reservation engine.
+**Next milestone:** Picking and packing. Build physical task execution and confirmation against existing wave, reservation and outbound fulfillment records.
 
 ## Milestone Maintenance
 

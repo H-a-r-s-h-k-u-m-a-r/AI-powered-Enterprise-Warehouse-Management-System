@@ -11,6 +11,8 @@ import { Inbound, OperationsWorkspace } from './Inbound'
 import { inventoryViews } from './inventoryViews'
 import { Outbound } from './Outbound'
 import { outboundViews } from './outboundViews'
+import { WaveWorkspace } from './Waves'
+import { waveViews } from './waveViews'
 
 type LoginState =
   | { status: 'loading' }
@@ -72,8 +74,10 @@ export function Shell() {
     .some(permission => hasPermission(session, permission))
   const inventory = session && inventoryViews.some(view => hasPermission(session, view.permission))
   const outbound = session && outboundViews.some(view => hasPermission(session, view.permission))
+  const waves = session && waveViews.some(view => hasPermission(session, view.permission))
   const start = catalog ? '/catalog' : master ? '/master' : inventory ? '/inventory'
-    : inbound ? '/inbound' : outbound ? '/outbound' : iam ? '/access/users' : audit ? '/audit' : '/access-unavailable'
+    : inbound ? '/inbound' : outbound ? '/outbound' : waves ? '/outbound/waves/planner'
+      : iam ? '/access/users' : audit ? '/audit' : '/access-unavailable'
 
   return <>
     <header className="topbar">
@@ -84,6 +88,7 @@ export function Shell() {
         {inbound && <NavLink to="/inbound">Inbound</NavLink>}
         {inventory && <NavLink to="/inventory">Inventory</NavLink>}
         {outbound && <NavLink to="/outbound">Outbound</NavLink>}
+        {waves && <NavLink to="/outbound/waves/planner">Waves</NavLink>}
         {iam && <NavLink to="/access/users">Identity and access</NavLink>}
         {audit && <NavLink to="/audit">Audit history</NavLink>}
       </nav>}
@@ -125,6 +130,10 @@ export function Shell() {
       {outbound && <>
         <Route path="/outbound" element={<Outbound session={session} />} />
         <Route path="/outbound/:view" element={<Outbound session={session} />} />
+      </>}
+      {waves && <>
+        <Route path="/outbound/waves" element={<WaveWorkspace session={session} />} />
+        <Route path="/outbound/waves/:view" element={<WaveWorkspace session={session} />} />
       </>}
       {iam && <>
         <Route path="/access/users" element={<IdentityScreen key="users" view="users" />} />

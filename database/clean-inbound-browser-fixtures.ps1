@@ -1,4 +1,4 @@
-# Removes only dedicated inbound browser fixtures after acceptance testing.
+# Removes only the dedicated inbound, inventory and wave browser tenant fixtures.
 param(
     [string]$PostgresBin = (Join-Path $env:ProgramFiles 'PostgreSQL\18\bin')
 )
@@ -27,6 +27,64 @@ CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
 SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$';
 DELETE FROM event.operation_key WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM event.outbox_event WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+DO $wave$
+BEGIN
+    IF to_regclass('wave.wave_header') IS NOT NULL THEN
+        UPDATE wave.wave_header SET active_plan_id=NULL WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        IF to_regclass('wave.release_backorder') IS NOT NULL THEN
+            DELETE FROM wave.release_backorder WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        END IF;
+        DELETE FROM wave.release_attempt WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.pick_detail WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.allocation_result WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.order_commitment WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.wave_release WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.replenishment_requirement WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.shortage WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.allocation_candidate WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.allocation_request WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.plan_detail WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.wave_plan WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.wave_demand WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.wave_order WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.wave_exception WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.wave_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.wave_header WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.wave_selection_rule WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.wave_template WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.allocation_rule WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.allocation_strategy WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.release_policy WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM wave.pick_location WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('outbound.outbound_order') IS NOT NULL THEN
+        DELETE FROM outbound.order_import_error WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_import_record WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_import_batch WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_eligibility_result WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_release_request WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_cancellation WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_backorder WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_split WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_exception WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_hold WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_status_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_route WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_address WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.order_fulfillment WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.outbound_order_line WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM outbound.outbound_order WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM config.outbound_policy WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM master.customer_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM master.address_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('inventory.demand_reference') IS NOT NULL THEN
+        DELETE FROM inventory.reservation_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.reservation WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inventory.demand_reference WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+END
+$wave$;
 DO $inventory$
 BEGIN
     IF to_regclass('inventory.hold_history') IS NOT NULL THEN
@@ -95,9 +153,9 @@ DELETE FROM config.operating_warehouse WHERE tenant_id IN (SELECT id FROM inboun
 DELETE FROM master.item_storage_rule WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM master.item_warehouse WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM master.item_barcode WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+DELETE FROM master.item_packaging WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM master.item_uom WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM master.item_dimension WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
-DELETE FROM master.item_packaging WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM master.item_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM master.supplier_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 CREATE TEMP TABLE inbound_browser_warehouse ON COMMIT DROP AS

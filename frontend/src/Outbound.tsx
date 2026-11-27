@@ -116,7 +116,8 @@ function OutboundPlanner({ warehouse, session, link }: {
   return <section className="catalog outbound-planner">
     <div className="catalog-heading"><div><h1>Outbound Planner</h1>
       {result?.data && <p className="record-count">{result.data.totalElements} orders</p>}</div></div>
-    <p className="ops-rule-note">Wave creation and release become available in Phase 9.</p>
+    {permits(session,'wave.read',warehouse.tenantId,warehouse.id) && <p><Link to={'/outbound/waves/planner?'+
+      params({tenant:warehouse.tenantId,warehouse:warehouse.id})}>Open Wave Planner</Link></p>}
     <form className="master-filters outbound-filters" onSubmit={submit} key={filters.map(filter => values[filter.name]).join('|')}>
       {filters.map(filter => <PlannerFilter key={filter.name} filter={filter} root={root} value={values[filter.name]} />)}
       <div className="editor-actions"><button type="submit">Apply filters</button>

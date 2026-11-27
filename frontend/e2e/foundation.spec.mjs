@@ -328,6 +328,12 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
     await expect(viewer.getByRole('button', { name: 'Evaluate selected orders', exact: true })).toHaveCount(0)
     await viewer.goto('/outbound/planner?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
+    await viewer.goto('/outbound/waves/waves?tenant=' + tenant + '&warehouse=' + permitted)
+    await expect(viewer.getByRole('heading', { name: 'Wave Details' })).toBeVisible()
+    await expect(viewer.getByText('No records in this view.')).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Create empty wave' })).toHaveCount(0)
+    await viewer.goto('/outbound/waves/release?tenant=' + tenant + '&warehouse=' + restricted)
+    await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
   } finally {
     await context.close()
     if (grantPath) expect((await request.delete(grantPath)).status()).toBe(204)
@@ -335,8 +341,8 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
   }
 })
 
-test('receives, puts away, moves and counts inventory through authenticated RF workflows', async ({ page, protectedApi: request }) => {
-  test.setTimeout(180_000)
+test('receives, counts and allocates real stock through authenticated RF and wave workflows', async ({ page, protectedApi: request }) => {
+  test.setTimeout(240_000)
   const records = []
   const prefix = 'IN_E2E_' + randomUUID().slice(0, 8).toUpperCase()
   const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, 'Inbound verification tenant')
@@ -520,6 +526,82 @@ test('receives, puts away, moves and counts inventory through authenticated RF w
   await page.getByRole('region', { name: 'Record details' }).getByRole('link', { name: 'Reconciliation details' }).click()
   await expect(page.getByRole('heading', { name: 'Reconciliation Findings' })).toBeVisible()
   await expect(row(page, 'QUANTITY_DIFFERENCE')).toBeVisible()
+
+  const address = await createMaster('/addresses', {
+    code: 'DEST', name: 'Wave destination', line1: '9 Market Road', city: 'Pune', countryCode: 'IN',
+  })
+  await createMaster('/customers', { code: 'BUYER', name: 'Wave customer', addressId: address })
+  const outbound = '/api/v1/outbound/tenants/' + tenant + '/warehouses/' + warehouse
+  const wave = '/api/v1/waves/tenants/' + tenant + '/warehouses/' + warehouse
+  async function command(method, path, data, headers) {
+    const response = await request.fetch(path, { method, data, headers })
+    expect(response.ok(), path + ' returned ' + response.status() + ': ' + await response.text()).toBeTruthy()
+    return await response.json()
+  }
+  const day = new Date().toISOString().slice(0, 10)
+  const order = await command('POST', outbound + '/orders', {
+    code: 'BROWSER-WAVE-DEMAND', header: { type: 'CUSTOMER', priority: 'HIGH', serviceLevel: 'STANDARD',
+      customer: 'BUYER', destination: 'DEST', eventCode: 'BROWSER', requestedShipDate: day, lateShipDate: day },
+    lines: [{ lineReference: '1', item: 'LIVE-SKU', uom: 'EA', quantity: '1' }],
+  }, { 'Idempotency-Key': randomUUID() })
+  // A body is optional for this state transition.
+  await command('POST', outbound + '/orders/' + order.id + '/validate', undefined, { 'If-Match': '"0"' })
+  const strategy = await command('PUT', wave + '/strategies', {
+    code: 'BROWSER-FEFO', ordering: 'FEFO', packaging: 'EACH', preferPickFace: false, consolidate: false,
+  }, { 'If-Match': '"0"' })
+  const releasePolicy = await command('PUT', wave + '/policies', {
+    code: 'BROWSER-STRICT', allowPartial: false, shortageAction: 'BLOCK', requirePickFace: false,
+    reservationMinutes: 30, allowReleasedCancel: true,
+  }, { 'If-Match': '"0"' })
+
+  await page.goto('/outbound/waves/planner' + scope)
+  await expect(page.locator('[data-navigation-id="OUTBOUND_WAVE_PLANNER"]')).toBeVisible()
+  await page.getByLabel('Order priority').fill('HIGH')
+  await page.getByLabel('Event code').fill('BROWSER')
+  await page.getByRole('button', { name: 'Apply filters' }).click()
+  await expect(page).toHaveURL(/priority=HIGH/)
+  await page.getByRole('checkbox', { name: 'Select order BROWSER-WAVE-DEMAND' }).check()
+  await expect(page.getByRole('region', { name: 'Selected wave demand' })).toContainText('1 EA')
+  await page.getByRole('button', { name: 'Create wave from selection' }).click()
+  const create = page.getByRole('region', { name: 'Create wave', exact: true })
+  await create.getByLabel('Wave code').fill('BROWSER-WAVE')
+  await create.getByLabel('Allocation strategy').selectOption(strategy.id)
+  await create.getByLabel('Release policy').selectOption(releasePolicy.id)
+  await create.getByRole('button', { name: 'Save wave' }).click()
+  await expect(page.getByRole('heading', { name: 'Wave Details', exact: true })).toBeVisible()
+  const waveId = new URL(page.url()).searchParams.get('record')
+  expect(waveId).toBeTruthy()
+  await edit('Plan or replan wave', 'Save changes')
+  await expect(row(page, 'BROWSER-WAVE')).toContainText('PLANNED')
+  await page.goto('/outbound/waves/candidates' + scope + '&waveId=' + waveId)
+  const candidate = row(page, 'RF-LPN-01')
+  await expect(candidate).toContainText('SECOND')
+  await expect(candidate).toContainText('SELECTED')
+  await page.goto('/outbound/waves/release' + scope + '&waveId=' + waveId)
+  await edit('Confirm wave release', 'Save changes', async editor => {
+    await expect(editor.getByLabel('Selected plan version')).toHaveValue('1')
+    await editor.getByLabel('I authorize reservations and pick task creation').check()
+  })
+  await expect(row(page, 'BROWSER-WAVE')).toContainText('RELEASED')
+  await page.goto('/outbound/waves/tasks' + scope + '&waveId=' + waveId)
+  await expect(row(page, 'RF-LPN-01')).toContainText('READY')
+  const allocation = await command('GET', wave + '/allocations?waveId=' + waveId)
+  expect(allocation.items).toHaveLength(1)
+  expect(allocation.items[0].reservation_id).toBeTruthy()
+  expect((await current('inventory-balances')).quantity).toBe('1')
+  await page.goto('/outbound/waves/release' + scope + '&waveId=' + waveId)
+  await edit('Cancel wave', 'Save changes', editor => editor.getByLabel('Notes').fill('Unstarted browser verification pick'))
+  await expect(row(page, 'BROWSER-WAVE')).toContainText('CANCELLED')
+
+  const { items: [openLine] } = await command('GET', wave + '/order-lines?parent=' + order.id)
+  const lineWave = await command('POST', wave + '/waves', {
+    code: 'BROWSER-LINE-WAVE', strategyId: strategy.id, policyId: releasePolicy.id,
+    selection: { lines: [{ lineId: openLine.id, quantity: '0.5' }] },
+  }, { 'Idempotency-Key': randomUUID() })
+  await page.goto('/outbound/waves/demand' + scope + '&waveId=' + lineWave.id)
+  await expect(row(page, 'BROWSER-WAVE-DEMAND')).toContainText('0.5')
+  await edit('Remove line demand', 'Save changes')
+  await expect(page.getByText('No records in this view.')).toBeVisible()
 })
 
 test('creates outbound demand, previews selected orders and reviews a live import batch', async ({ page, protectedApi: request }) => {

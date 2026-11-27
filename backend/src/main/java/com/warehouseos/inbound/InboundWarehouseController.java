@@ -25,6 +25,7 @@ class InboundWarehouseController {
                   JOIN iam.permission_master p ON p.id = link.permission_id
                   WHERE grant_role.user_id = ? AND (CASE CAST(? AS text) WHEN 'inventory' THEN p.code LIKE 'inventory.%'
                     WHEN 'outbound' THEN p.code LIKE 'outbound.%'
+                    WHEN 'waves' THEN p.code LIKE 'wave.%'
                     ELSE p.code IN ('inbound.read','receiving.execute','quality.read','inventory.read','putaway.read','inbound.policy.write') END)
                     AND (grant_role.scope = 'GLOBAL' OR (grant_role.tenant_id = c.tenant_id
                         AND (grant_role.warehouse_id IS NULL OR grant_role.warehouse_id = w.id))))
@@ -37,17 +38,18 @@ class InboundWarehouseController {
         this.access = access;
     }
 
-    @GetMapping({"/api/v1/inbound/warehouses", "/api/v1/inventory/warehouses", "/api/v1/outbound/warehouses"})
+    @GetMapping({"/api/v1/inbound/warehouses", "/api/v1/inventory/warehouses", "/api/v1/outbound/warehouses", "/api/v1/waves/warehouses"})
     @Transactional(readOnly = true)
     public ResultPage<Choice> warehouses(@Valid @ModelAttribute CatalogPagination pagination,
             @RequestParam(defaultValue = "") @Size(max = 100) String q, jakarta.servlet.http.HttpServletRequest request) {
         String uri = request.getRequestURI();
         int separator = uri.lastIndexOf('/');
         String area = uri.substring(uri.lastIndexOf('/',separator-1)+1,separator);
+        String permissionPrefix = "waves".equals(area) ? "wave." : area + ".";
         var inboundPermissions = java.util.Set.of("inbound.read", "receiving.execute", "quality.read",
                 "inventory.read", "putaway.read", "inbound.policy.write");
         if (access.grants().stream().noneMatch(grant -> "inbound".equals(area) ? inboundPermissions.contains(grant.permission())
-                : grant.permission().startsWith(area+"."))) {
+                : grant.permission().startsWith(permissionPrefix))) {
             throw new AccessDeniedException("This identity has no operating warehouse scope.");
         }
         var page = pagination.toPageRequest();

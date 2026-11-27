@@ -370,6 +370,382 @@ class InboundAcceptanceTest {
 
     record DemandFixture(Fixture fixture,Product product, String root) {}
 
+    String wave(Fixture fixture) {
+        return "/api/v1/waves/tenants/"+fixture.tenant()+"/warehouses/"+fixture.warehouse();
+    }
+
+    long openDemand(DemandFixture fixture,String code,String amount) throws Exception {
+        String root=fixture.root()+"/orders";
+        long id=json(call("POST",root,demand("code",code,"PRODUCT","EA",amount),null,code),200).getLong("id");
+        json(call("POST",root+"/"+id+"/validate",null,"\"0\"",null),200);
+        return id;
+    }
+
+    long strategy(String root,String code,String order,String pack) throws Exception {
+        return json(call("PUT",root+"/strategies",Map.of("code",code,"ordering",order,"packaging",pack,"preferPickFace",false,
+                "consolidate",false),"\"0\"",null),200).getLong("id");
+    }
+
+    long releasePolicy(String root,String code,boolean face,boolean cancel) throws Exception {
+        return json(call("PUT",root+"/policies",Map.of("code",code,"allowPartial",false,"shortageAction","BLOCK",
+                "requirePickFace",face,"reservationMinutes",120,"allowReleasedCancel",cancel),"\"0\"",null),200).getLong("id");
+    }
+
+    long manualWave(String root,String code,long strategy,long policy,Long... orders) throws Exception {
+        return json(call("POST",root+"/waves",Map.of("code",code,"strategyId",strategy,"policyId",policy,
+                "selection",Map.of("orderIds",List.of(orders))),null,code),200).getLong("id");
+    }
+
+    @Test
+    void plansSharedSupplyAndBuildsTemplateWavesWithoutReservations() throws Exception {
+        var stored=storeStock("8");
+        var buyer=buyer(stored.fixture(),stored.product());
+        String root=wave(stored.fixture());
+        long strategy=strategy(root,"FEFO","FEFO","EACH");
+        long policy=releasePolicy(root,"STRICT",false,true);
+        long first=openDemand(buyer,"FIRST","6"),second=openDemand(buyer,"SECOND","6");
+        long wave=manualWave(root,"MANUAL",strategy,policy,first,second);
+        var plan=json(call("POST",root+"/waves/"+wave+"/plan",null,"\"0\"",null),200);
+        assertThat(plan.getString("status")).isEqualTo("PLAN_FAILED");
+        assertThat(plan.getString("planned_quantity")).isEqualTo("8");
+        assertThat(plan.getString("shortage_quantity")).isEqualTo("4");
+        var candidates=json(call("GET",root+"/candidates?waveId="+wave,null,null,null),200);
+        assertThat(candidates.getLong("totalElements")).isEqualTo(2);
+        assertThat(candidates.toString()).contains("SELECTED");
+        assertThat(json(call("GET",root+"/demand-summary?waveId="+wave,null,null,null),200).getJSONArray("items")
+                .getJSONObject(0).getString("quantity")).isEqualTo("12");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.reservation WHERE tenant_id=?",
+                Long.class,buyer.fixture().tenant())).isZero();
+        assertThat(jdbc.queryForObject("SELECT quantity FROM inventory.inventory_balance WHERE id=?",
+                java.math.BigDecimal.class,stored.balance())).isEqualByComparingTo("8");
+        long template=json(call("PUT",root+"/templates",Map.of("code","SINGLE","strategyId",strategy,"policyId",policy,
+                "maxOrders",1,"maxLines",1,"maxUnits","6","orderType","CUSTOMER","priority","NORMAL","startDays",0,"endDays",7),
+                "\"0\"",null),200).getLong("id");
+        long auto=json(call("POST",root+"/waves",Map.of("code","AUTO","templateId",template,"autoSelect",true),null,"automatic"),
+                200).getLong("id");
+        var selected=json(call("GET",root+"/demand?waveId="+auto,null,null,null),200).getJSONArray("items");
+        assertThat(selected.length()).isEqualTo(1);
+        assertThat(selected.getJSONObject(0).getLong("order_id")).isEqualTo(first);
+        assertThat(call("POST",root+"/waves/"+auto+"/demand",Map.of("orderIds",List.of(second)),"\"0\"",null).statusCode()).isEqualTo(409);
+        assertThat(json(call("GET",root+"/eligible-orders?orderType=CUSTOMER&priority=NORMAL",null,null,null),200)
+                .getLong("totalElements")).isEqualTo(2);
+    }
+
+    @Test
+    void identifiesPickFaceShortagesAndRequiresRealStockBeforePlanningPicks() throws Exception {
+        var stored=storeStock("8");
+        var buyer=buyer(stored.fixture(),stored.product());
+        String root=wave(stored.fixture());
+        long strategy=strategy(root,"FIFO","FIFO","EACH"), policy=releasePolicy(root,"FACES",true,true);
+        long order=openDemand(buyer,"FACE-ORDER","5"), wave=manualWave(root,"FACE-WAVE",strategy,policy,order);
+        var shortPlan=json(call("POST",root+"/waves/"+wave+"/plan",null,"\"0\"",null),200);
+        assertThat(shortPlan.getString("planned_quantity")).isEqualTo("0");
+        assertThat(json(call("GET",root+"/shortages?waveId="+wave,null,null,null),200).toString()).contains("PICK_FACE_SHORTAGE");
+        var replenishment=json(call("GET",root+"/replenishment?waveId="+wave,null,null,null),200)
+                .getJSONArray("items").getJSONObject(0);
+        assertThat(replenishment.getString("reserve_quantity")).isEqualTo("5");
+        assertThat(json(call("GET",root+"/diagnostics?waveId="+wave,null,null,null),200).toString()).contains("REPLENISHMENT_REQUIRED");
+        assertThat(json(call("GET",root+"/tasks?waveId="+wave,null,null,null),200).getLong("totalElements")).isZero();
+        json(call("PUT",root+"/pick-locations/"+stored.storage(),Map.of("pickFace",true,"strategyPriority",2),"\"0\"",null),200);
+        var ready=json(call("POST",root+"/waves/"+wave+"/plan",null,"\"2\"",null),200);
+        assertThat(ready.getString("status")).isEqualTo("PLANNED");
+        assertThat(ready.getString("planned_quantity")).isEqualTo("5");
+        assertThat(ready.getString("plan_version")).isEqualTo("2");
+    }
+
+    HttpResponse<String> releaseWave(String root,long wave,String key,String version) throws Exception {
+        return call("POST",root+"/waves/"+wave+"/release",Map.of("planVersion",1,"confirmed",true),version,key);
+    }
+
+    void readyWave(String root,long wave) throws Exception {
+        assertThat(json(call("POST",root+"/waves/"+wave+"/plan",null,"\"0\"",null),200).getString("status")).isEqualTo("PLANNED");
+    }
+
+    @Test
+    void serializesCompetingWaveReleasesAndCancelsOnlyUnstartedPicks() throws Exception {
+        var stored=storeStock("8");
+        var buyer=buyer(stored.fixture(),stored.product());
+        String root=wave(stored.fixture());
+        long strategy=strategy(root,"FIFO","FIFO","EACH"), policy=releasePolicy(root,"REVERSE",false,true);
+        long orderOne=openDemand(buyer,"LEFT","5"),orderTwo=openDemand(buyer,"RIGHT","5");
+        long left=manualWave(root,"LEFT-WAVE",strategy,policy,orderOne), right=manualWave(root,"RIGHT-WAVE",strategy,policy,orderTwo);
+        readyWave(root,left);
+        readyWave(root,right);
+        assertThat(as(System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN"),"POST",root+"/waves/"+left+"/release",
+                Map.of("planVersion",1,"confirmed",true),"\"2\"","forbidden").statusCode()).isEqualTo(403);
+        HttpResponse<String> first;
+        HttpResponse<String> second;
+        try (var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var a=pool.submit(() -> releaseWave(root,left,"release-left","\"2\""));
+            var b=pool.submit(() -> releaseWave(root,right,"release-right","\"2\""));
+            first=a.get(); second=b.get();
+        }
+        assertThat(List.of(first.statusCode(),second.statusCode())).containsExactlyInAnyOrder(200,409);
+        boolean firstReleased=first.statusCode()==200;
+        long winner=firstReleased?left:right, loser=firstReleased?right:left, order=firstReleased?orderOne:orderTwo;
+        String key=firstReleased?"release-left":"release-right";
+        var result=json(firstReleased?first:second,200);
+        assertThat(json(releaseWave(root,winner,key,"\"2\""),200).getString("release_id")).isEqualTo(result.getString("release_id"));
+        assertThat(json(call("GET",root+"/waves/"+loser,null,null,null),200).getString("status")).isEqualTo("RELEASE_FAILED");
+        assertThat(json(call("GET",root+"/diagnostics?waveId="+loser,null,null,null),200).toString()).contains("STALE_WAVE_PLAN");
+        var tasks=json(call("GET",root+"/tasks?waveId="+winner,null,null,null),200).getJSONArray("items");
+        assertThat(tasks.length()).isEqualTo(1);
+        var task=tasks.getJSONObject(0);
+        assertThat(task.getString("status")).isEqualTo("READY");
+        assertThat(task.getString("picking_method")).isEqualTo("EACH");
+        assertThat(task.getString("quantity")).isEqualTo("5");
+        assertThat(call("POST",inventory(stored.fixture())+"/reservations/"+task.getString("reservation_id")+"/cancel",
+                null,"\"0\"",null).statusCode()).isEqualTo(409);
+        assertThat(json(call("GET",buyer.root()+"/lines?parent="+order,null,null,null),200).getJSONArray("items")
+                .getJSONObject(0).getString("allocated_quantity")).isEqualTo("5");
+        assertThat(jdbc.queryForObject("SELECT sum(remaining_quantity) FROM inventory.reservation WHERE tenant_id=? AND status='ACTIVE'",
+                java.math.BigDecimal.class,stored.fixture().tenant())).isEqualByComparingTo("5");
+        assertThat(jdbc.queryForObject("SELECT quantity FROM inventory.inventory_balance WHERE id=?",
+                java.math.BigDecimal.class,stored.balance())).isEqualByComparingTo("8");
+        try (var owner=DriverManager.getConnection(System.getenv("WAREHOUSE_DB_URL"),System.getenv("WAREHOUSE_MIGRATION_USER"),
+                System.getenv("WAREHOUSE_MIGRATION_PASSWORD"))) {
+            assertThat(owner.getCatalog()).isEqualTo("warehouse_os_test");
+            fault(owner,"UPDATE task.work_task SET status='IN_PROGRESS',version=1 WHERE tenant_id=? AND id=?",
+                    stored.fixture().tenant(),task.getLong("task_id"));
+            assertThat(call("POST",root+"/waves/"+winner+"/cancel",Map.of("notes","Cancel wave"),"\"4\"","advanced").statusCode()).isEqualTo(409);
+            fault(owner,"UPDATE task.work_task SET status='READY',version=0 WHERE tenant_id=? AND id=?",
+                    stored.fixture().tenant(),task.getLong("task_id"));
+        }
+        assertThat(json(call("POST",root+"/waves/"+winner+"/cancel",Map.of("notes","Cancel unstarted wave"),
+                "\"4\"","reverse"),200).getString("status")).isEqualTo("CANCELLED");
+        assertThat(json(call("GET",root+"/tasks?waveId="+winner,null,null,null),200).getJSONArray("items")
+                .getJSONObject(0).getString("status")).isEqualTo("CANCELLED");
+        assertThat(json(call("GET",buyer.root()+"/lines?parent="+order,null,null,null),200).getJSONArray("items")
+                .getJSONObject(0).getString("allocated_quantity")).isEqualTo("0");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.reservation WHERE tenant_id=? AND status='ACTIVE'",
+                Long.class,stored.fixture().tenant())).isZero();
+    }
+
+    @Test
+    void rollsBackReservationsCommitmentsAndTasksWhenReleasedEvidenceDisagrees() throws Exception {
+        var stored=storeStock("8");
+        var buyer=buyer(stored.fixture(),stored.product());
+        String root=wave(stored.fixture());
+        long strategy=strategy(root,"FEFO","FEFO","EACH"), policy=releasePolicy(root,"ROLLBACK",false,true);
+        long order=openDemand(buyer,"ROLLBACK-DEMAND","5"), wave=manualWave(root,"ROLLBACK-WAVE",strategy,policy,order);
+        readyWave(root,wave);
+        try (var owner=DriverManager.getConnection(System.getenv("WAREHOUSE_DB_URL"),System.getenv("WAREHOUSE_MIGRATION_USER"),
+                System.getenv("WAREHOUSE_MIGRATION_PASSWORD"))) {
+            assertThat(owner.getCatalog()).isEqualTo("warehouse_os_test");
+            fault(owner,"UPDATE wave.allocation_candidate SET selected_quantity=selected_quantity-1 WHERE tenant_id=? AND wave_id=?",
+                    stored.fixture().tenant(),wave);
+        }
+        assertThat(releaseWave(root,wave,"rollback","\"2\"").statusCode()).isEqualTo(409);
+        for (String path : List.of("releases","allocations","tasks")) {
+            assertThat(json(call("GET",root+"/"+path+"?waveId="+wave,null,null,null),200).getLong("totalElements")).isZero();
+        }
+        assertThat(json(call("GET",root+"/release-attempts?waveId="+wave,null,null,null),200).getJSONArray("items")
+                .getJSONObject(0).getBoolean("success")).isFalse();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.reservation WHERE tenant_id=?",
+                Long.class,stored.fixture().tenant())).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbound.order_release_request WHERE tenant_id=?",
+                Long.class,stored.fixture().tenant())).isZero();
+        assertThat(jdbc.queryForList("SELECT event_type FROM event.outbox_event WHERE tenant_id=?",
+                String.class,stored.fixture().tenant())).contains("wave.release.failed")
+                .doesNotContain("wave.released","allocation.committed","pick.task.created");
+    }
+
+    @Test
+    void serializesWaveReleaseAgainstSameDemandHoldCancellationMovementAndAdjustments() throws Exception {
+        for (String competing : List.of("DEMAND","HOLD","CANCEL","MOVE","ADJUST")) {
+            var stored=storeStock("8");
+            var buyer=buyer(stored.fixture(),stored.product());
+            String root=wave(stored.fixture()), inventory=inventory(stored.fixture());
+            long config=strategy(root,"FIFO","FIFO","EACH"), policy=releasePolicy(root,"RACE",false,true);
+            long order=openDemand(buyer,"RACE-ORDER","5"), wave=manualWave(root,"FIRST",config,policy,order);
+            readyWave(root,wave);
+            java.util.concurrent.Callable<HttpResponse<String>> action;
+            switch (competing) {
+                case "DEMAND" -> {
+                    long other=manualWave(root,"SECOND",config,policy,order);
+                    readyWave(root,other);
+                    action=() -> releaseWave(root,other,"second","\"2\"");
+                }
+                case "HOLD" -> action=() -> call("POST",root+"/waves/"+wave+"/hold",Map.of("notes","Customer review"),"\"2\"",null);
+                case "CANCEL" -> action=() -> call("POST",root+"/waves/"+wave+"/cancel",Map.of("notes","Cancel wave"),"\"2\"","race-cancel");
+                case "MOVE" -> {
+                    long destination=location(stored.fixture(),"TARGET","STORAGE","500");
+                    action=() -> call("POST",inventory+"/movements",Map.of("balanceId",stored.balance(),"destinationLocationId",destination),
+                            null,"race-move");
+                }
+                case "ADJUST" -> {
+                    long reason=reason(stored.fixture(),"ADJUSTMENT","WAVE-GUARD");
+                    inventoryPolicy(inventory,"10");
+                    long adjustment=json(call("POST",inventory+"/adjustments",adjustment(reason,stored.balance(),"-4"),
+                            null,"race-adjust"),200).getLong("id");
+                    action=() -> call("POST",inventory+"/adjustments/"+adjustment+"/execute",null,"\"0\"","race-execute");
+                }
+                default -> throw new IllegalStateException();
+            }
+            try (var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+                var first=pool.submit(() -> releaseWave(root,wave,"race-release","\"2\""));
+                var second=pool.submit(action);
+                var codes=List.of(first.get().statusCode(),second.get().statusCode());
+                assertThat(codes.stream().filter(code -> code==200).count()).as(competing+" winner").isEqualTo(1);
+                assertThat(codes).as(competing+" results").allMatch(code -> code==200 || code==409 || code==412);
+            }
+            assertThat(jdbc.queryForObject("SELECT COALESCE(sum(remaining_quantity),0) FROM inventory.reservation WHERE tenant_id=? AND status='ACTIVE'",
+                    java.math.BigDecimal.class,stored.fixture().tenant())).isLessThanOrEqualTo(new java.math.BigDecimal("5"));
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM wave.pick_detail WHERE tenant_id=?",
+                    Long.class,stored.fixture().tenant())).isLessThanOrEqualTo(1);
+        }
+    }
+
+    @Test
+    void releasesPartialDemandWithManagedBackorderAndReversesItSafely() throws Exception {
+        var stored=storeStock("4");
+        var buyer=buyer(stored.fixture(),stored.product());
+        String root=wave(stored.fixture());
+        json(call("PUT",buyer.root()+"/policy",Map.ofEntries(Map.entry("timeZone","UTC"),Map.entry("planningDays",7),
+                Map.entry("requireRoute",false),Map.entry("maxPriorityRank",4),Map.entry("lateShipAction","WARN"),
+                Map.entry("allowPartial",true),Map.entry("shortageAction","BACKORDER"),Map.entry("allowSplit",true),
+                Map.entry("allowBackorder",true),Map.entry("ageWarningDays",7)),"\"0\"",null),200);
+        long reason=reason(stored.fixture(),"OTHER","DEFER-SHORTAGE");
+        long policy=json(call("PUT",root+"/policies",Map.of("code","PARTIAL","allowPartial",true,"shortageAction","BACKORDER",
+                "requirePickFace",false,"reservationMinutes",120,"allowReleasedCancel",true,"backorderReasonId",reason),
+                "\"0\"",null),200).getLong("id");
+        long config=strategy(root,"FIFO","FIFO","EACH"), order=openDemand(buyer,"PARTIAL-DEMAND","7");
+        long id=manualWave(root,"PARTIAL-WAVE",config,policy,order);
+        var plan=json(call("POST",root+"/waves/"+id+"/plan",null,"\"0\"",null),200);
+        assertThat(plan.getString("planned_quantity")).isEqualTo("4");
+        assertThat(plan.getString("shortage_quantity")).isEqualTo("3");
+        json(call("POST",root+"/waves/"+id+"/hold",Map.of("notes","Review shortage"),"\"2\"",null),200);
+        assertThat(releaseWave(root,id,"held","\"3\"").statusCode()).isEqualTo(409);
+        json(call("POST",root+"/waves/"+id+"/resume",Map.of("notes","Allow partial release"),"\"3\"",null),200);
+        assertThat(json(releaseWave(root,id,"partial-release","\"4\""),200).getString("status")).isEqualTo("RELEASED");
+        var backorder=json(call("GET",buyer.root()+"/backorders?parent="+order,null,null,null),200).getJSONArray("items").getJSONObject(0);
+        assertThat(backorder.getString("status")).isEqualTo("OPEN");
+        assertThat(backorder.getString("quantity")).isEqualTo("3");
+        json(call("POST",root+"/waves/"+id+"/cancel",Map.of("notes","Reverse unstarted release"),"\"6\"","cancel-partial"),200);
+        assertThat(json(call("GET",buyer.root()+"/backorders/"+backorder.getString("id"),null,null,null),200)
+                .getString("status")).isEqualTo("CANCELLED");
+    }
+
+    @Test
+    void usesFifoFefoLotShelfLifeAndPackagingRulesForRealStock() throws Exception {
+        var fixture=fixture();
+        var policy=new java.util.LinkedHashMap<String,Object>(policyInput(false));
+        policy.put("allowLotMix",true);
+        json(call("PUT",fixture.path()+"/policy",policy,"\"0\"",null),200);
+        long receiving=location(fixture,"RECEIVE","RECEIVING",null);
+        location(fixture,"STORAGE","STORAGE","500");
+        var product=product(fixture,true,false);
+        var buyer=buyer(fixture,product);
+        String master="/api/v1/master/tenants/"+fixture.tenant()+"/items/"+product.item();
+        long palletUom=master(master+"/uoms",Map.of("code","PL","name","Pallet","baseFactor","24"));
+        long caseUom=json(call("GET",master+"/uoms?q=CS",null,null,null),200).getJSONArray("items").getJSONObject(0).getLong("id");
+        master(master+"/packaging",Map.of("kind","CASE","uomId",caseUom));
+        master(master+"/packaging",Map.of("kind","PALLET","uomId",palletUom));
+        try (var owner=DriverManager.getConnection(System.getenv("WAREHOUSE_DB_URL"),System.getenv("WAREHOUSE_MIGRATION_USER"),
+                System.getenv("WAREHOUSE_MIGRATION_PASSWORD"))) {
+            assertThat(owner.getCatalog()).isEqualTo("warehouse_os_test");
+            fault(owner,"UPDATE master.item_warehouse SET pick_mode='MIXED' WHERE tenant_id=? AND item_id=?",fixture.tenant(),product.item());
+        }
+        long po=createOrder(fixture,product,"36");
+        String receipt=openReceipt(fixture,po,null,receiving,"WAVE-LOT");
+        long lineId=first(fixture,"purchase-order-lines").getLong("id");
+        var today=java.time.LocalDate.now(java.time.ZoneOffset.UTC);
+        for (String lot : List.of("FAR","NEAR")) {
+            boolean far="FAR".equals(lot);
+            var scan=scan(lineId,far?"24":"12","EA",false);
+            scan.put("lot",lot);
+            scan.put("lpnCode","LPN-"+lot);
+            scan.put("lpnKind",far?"PALLET":"CARTON");
+            scan.put("expiry",today.plusDays(far?30:5).toString());
+            long balance=json(call("POST",receipt+"/scan",scan,null,lot),200).getLong("balance_id");
+            long task=json(call("POST",fixture.path()+"/putaway-requests",Map.of("balanceId",balance),null,null),200).getLong("task_id");
+            String putaway=fixture.path()+"/putaway-tasks/"+task;
+            json(call("POST",putaway+"/start",null,"\"0\"",null),200);
+            json(call("POST",putaway+"/confirm",Map.of("lpn","LPN-"+lot,"destination","STORAGE"),"\"1\"",null),200);
+        }
+        String root=wave(fixture);
+        long strict=releasePolicy(root,"LOTS",false,true);
+        record RuleCheck(String code,String ranking,String packaging,String amount,String lot,String method) {}
+        for (var check : List.of(new RuleCheck("FIFO","FIFO","EACH","1","FAR","EACH"),
+                new RuleCheck("FEFO","FEFO","EACH","1","NEAR","EACH"),
+                new RuleCheck("CASE","FEFO","CASE","12","NEAR","CASE"),
+                new RuleCheck("PALLET","FEFO","PALLET","24","FAR","PALLET"))) {
+            long config=strategy(root,check.code(),check.ranking(),check.packaging());
+            long order=openDemand(buyer,check.code(),check.amount());
+            long wave=manualWave(root,check.code()+"-WAVE",config,strict,order);
+            readyWave(root,wave);
+            var selected=json(call("GET",root+"/candidates?waveId="+wave+"&status=SELECTED",null,null,null),200)
+                    .getJSONArray("items").getJSONObject(0);
+            assertThat(selected.getString("lot_code")).isEqualTo(check.lot());
+            assertThat(selected.getString("picking_method")).isEqualTo(check.method());
+        }
+        var line=Map.of("lineReference","1","item","PRODUCT","uom","EA","quantity","4","lot","NEAR","minShelfLifeDays",10);
+        long order=json(call("POST",buyer.root()+"/orders",Map.of("code","SHELF","header",header("NORMAL"),"lines",List.of(line)),
+                null,"shelf"),200).getLong("id");
+        json(call("POST",buyer.root()+"/orders/"+order+"/validate",null,"\"0\"",null),200);
+        long strictLot=manualWave(root,"SHELF-WAVE",strategy(root,"SHELF","FEFO","EACH"),strict,order);
+        assertThat(json(call("POST",root+"/waves/"+strictLot+"/plan",null,"\"0\"",null),200).getString("planned_quantity")).isEqualTo("0");
+        assertThat(json(call("GET",root+"/candidates?waveId="+strictLot,null,null,null),200).toString()).contains("SHELF_LIFE","LOT_MISMATCH");
+    }
+
+    @Test
+    void excludesHeldReservedAndQuarantinedSupplyAndReturnsScopedDiagnostics() throws Exception {
+        var stored=storeStock("8");
+        var buyer=buyer(stored.fixture(),stored.product());
+        String root=wave(stored.fixture()), inventory=inventory(stored.fixture());
+        long demand=json(call("POST",inventory+"/demands",Map.of("itemId",stored.product().item(),"source","EXTERNAL","reference","ERP-1",
+                "quantity","3"),null,null),200).getLong("id");
+        json(call("POST",inventory+"/reservations",Map.of("demandId",demand,"balanceId",stored.balance(),"quantity","3","allowPartial",false,
+                "expiresAt",java.time.OffsetDateTime.now().plusHours(4).toString()),null,"existing"),200);
+        long hold=reason(stored.fixture(),"HOLD","GOOD-REVIEW");
+        json(call("POST",inventory+"/holds",Map.of("balanceId",stored.balance(),"reasonCodeId",hold,"justification","Check five units",
+                "quantity","5"),null,"quality-hold"),200);
+        json(call("PUT",stored.fixture().path()+"/policy",policyInput(true),"\"1\"",null),200);
+        long receiving=location(stored.fixture(),"QUALITY-IN","RECEIVING",null);
+        long po=json(call("POST",stored.fixture().path()+"/purchase-orders",order(stored.product(),"QUALITY","QA-EXT","EA","2"),
+                null,null),201).getLong("id");
+        long line=jdbc.queryForObject("SELECT id FROM inbound.purchase_order_line WHERE purchase_order_id=?",Long.class,po);
+        String receipt=openReceipt(stored.fixture(),po,null,receiving,"QUARANTINE");
+        var input=scan(line,"2","EA",false);
+        input.put("lpnCode","QA-LPN");
+        json(call("POST",receipt+"/scan",input,null,"quarantine"),200);
+        long config=strategy(root,"DIAG","FEFO","EACH"), release=releasePolicy(root,"DIAG",false,true);
+        long order=openDemand(buyer,"DIAG-ORDER","1"), wave=manualWave(root,"DIAG-WAVE",config,release,order);
+        assertThat(json(call("POST",root+"/waves/"+wave+"/plan",null,"\"0\"",null),200).getString("status")).isEqualTo("PLAN_FAILED");
+        assertThat(json(call("GET",root+"/candidates?waveId="+wave,null,null,null),200).toString()).contains("INVENTORY_HELD","QUARANTINED");
+        assertThat(json(call("GET",root+"/diagnostics?waveId="+wave,null,null,null),200).toString()).contains("WAVE_PLANNING_FAILURE",
+                "ALLOCATION_SHORTAGE","INVENTORY_UNAVAILABLE","INVALID_INVENTORY_CANDIDATE");
+        var another=fixture();
+        assertThat(call("GET",wave(another)+"/waves/"+wave,null,null,null).statusCode()).isEqualTo(404);
+        assertThat(as(System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN"),"GET",root+"/diagnostics",null,null,null).statusCode()).isEqualTo(403);
+    }
+
+    @Test
+    void diagnosesMissingWaveReleaseEvidenceAndExpiredPickReservations() throws Exception {
+        var stored=storeStock("8");
+        var buyer=buyer(stored.fixture(),stored.product());
+        String root=wave(stored.fixture());
+        long strategy=strategy(root,"DIAG","FIFO","EACH"), policy=releasePolicy(root,"DIAG",false,true);
+        long order=openDemand(buyer,"EVIDENCE","5"), wave=manualWave(root,"EVIDENCE",strategy,policy,order);
+        readyWave(root,wave);
+        json(releaseWave(root,wave,"evidence","\"2\""),200);
+        long tenant=stored.fixture().tenant();
+        var task=json(call("GET",root+"/tasks?waveId="+wave,null,null,null),200).getJSONArray("items").getJSONObject(0);
+        try (var owner=DriverManager.getConnection(System.getenv("WAREHOUSE_DB_URL"),System.getenv("WAREHOUSE_MIGRATION_USER"),
+                System.getenv("WAREHOUSE_MIGRATION_PASSWORD"))) {
+            assertThat(owner.getCatalog()).isEqualTo("warehouse_os_test");
+            fault(owner,"UPDATE inventory.reservation SET expires_at=created_at + interval '1 microsecond' WHERE tenant_id=? AND id=?",
+                    tenant,task.getLong("reservation_id"));
+            assertThat(json(call("GET",root+"/tasks?waveId="+wave,null,null,null),200).getJSONArray("items")
+                    .getJSONObject(0).getString("effective_status")).isEqualTo("RESERVATION_UNAVAILABLE");
+            fault(owner,"DELETE FROM wave.pick_detail WHERE tenant_id=? AND id=?",tenant,task.getLong("id"));
+            fault(owner,"DELETE FROM event.outbox_event WHERE tenant_id=? AND aggregate_id=? AND event_type='wave.released'",tenant,wave);
+            fault(owner,"UPDATE outbound.order_fulfillment SET allocated_quantity=0 WHERE tenant_id=? AND order_id=?",tenant,order);
+        }
+        assertThat(json(call("GET",root+"/diagnostics?waveId="+wave,null,null,null),200).toString()).contains(
+                "MISSING_RESERVATION","MISSING_PICK_TASK","MISSING_RELEASE_EVENT","INCONSISTENT_FULFILLMENT");
+    }
+
     DemandFixture outbound() throws Exception {
         var fixture = fixture();
         var product = product(fixture,false,false);
@@ -1261,7 +1637,16 @@ class InboundAcceptanceTest {
     }
 
     private void purge(Connection owner, long tenant) throws Exception {
-        for (String table : new String[] {"event.operation_key", "event.outbox_event", "outbound.order_import_error",
+        try (var clear = owner.prepareStatement("UPDATE wave.wave_header SET active_plan_id=NULL WHERE tenant_id=?")) {
+            clear.setLong(1,tenant);
+            clear.executeUpdate();
+        }
+        for (String table : new String[] {"event.operation_key", "event.outbox_event", "wave.release_attempt", "wave.release_backorder", "wave.pick_detail",
+                "wave.allocation_result", "wave.order_commitment", "wave.wave_release", "wave.replenishment_requirement", "wave.shortage",
+                "wave.allocation_candidate", "wave.allocation_request", "wave.plan_detail", "wave.wave_plan", "wave.wave_demand",
+                "wave.wave_order", "wave.wave_exception", "wave.wave_history", "wave.wave_header", "wave.wave_selection_rule",
+                "wave.wave_template", "wave.allocation_rule", "wave.allocation_strategy", "wave.release_policy", "wave.pick_location",
+                "outbound.order_import_error",
                 "outbound.order_import_record", "outbound.order_import_batch", "outbound.order_eligibility_result",
                 "outbound.order_release_request", "outbound.order_cancellation", "outbound.order_backorder", "outbound.order_split",
                 "outbound.order_exception", "outbound.order_hold", "outbound.order_status_history", "outbound.order_route",
@@ -1284,7 +1669,8 @@ class InboundAcceptanceTest {
                 "inbound.purchase_order", "inventory.inventory_transaction",
                 "inventory.inventory_hold", "inventory.inventory_serial", "inventory.inventory_balance", "inventory.lpn_detail",
                 "inventory.inventory_lot", "inventory.inventory_lpn", "config.receiving_policy", "config.location_profile",
-                "config.outbound_policy", "config.operating_warehouse", "master.item_warehouse", "master.item_barcode", "master.item_uom", "master.item_dimension",
+                "config.outbound_policy", "config.operating_warehouse", "master.item_warehouse", "master.item_barcode", "master.item_packaging",
+                "master.item_uom", "master.item_dimension",
                 "master.item_master", "master.supplier_master", "master.route_master", "master.store_master",
                 "master.customer_master", "master.address_master", "master.reason_code"}) {
             try (var delete = owner.prepareStatement("DELETE FROM " + table + " WHERE tenant_id = ?")) {

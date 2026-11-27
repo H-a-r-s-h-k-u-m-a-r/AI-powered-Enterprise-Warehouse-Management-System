@@ -6,7 +6,7 @@ export type Field = {
   hidden?: boolean; flatten?: string; placeholder?: string; rowKey?: string; referenceScoped?: boolean
 }
 export type Action = {
-  label: string; permission: string; route: string; method?: 'PUT'; match?: string | false
+  label: string; permission: string; route: string; method?: 'PUT' | 'DELETE'; match?: string | false
   idempotent?: boolean; fields?: Field[]; states?: string[]; routeField?: string; csvField?: string
   ownerField?: string; excludeActorField?: string; requires?: Record<string, string>
   group?: { name: string; fields: string[] }

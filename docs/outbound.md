@@ -19,8 +19,8 @@ Order types are store replenishment, e-commerce, customer, wholesale, transfer d
 | `outbound.order_status_history` | Header and line transitions with previous/current status, reason, notes, actor, timestamp and correlation. Holds and amendments also record history. |
 | `outbound.order_hold`, `order_exception` | Administrative holds and blocking or warning exceptions. The release and resolution actor, note and time are retained. |
 | `outbound.order_split`, `order_backorder`, `order_cancellation` | Demand disposition with source/child line linkage and base units. Backorders hold a quantity until review, reopening, or full-line cancellation. |
-| `outbound.order_fulfillment` | One row per accepted line. Initial counters are zero. `planned_quantity`, `allocated_quantity`, `picked_quantity`, `packed_quantity` and `shipped_quantity` are reserved for future execution. Phase 8 writes only the cancellation and split counters through domain commands. |
-| `outbound.order_release_request` | Reserved relational contract for a future planning commitment. Phase 8 checks for committed evidence and grants runtime read access. |
+| `outbound.order_fulfillment` | One row per accepted line. Initial counters are zero. Outbound domain commands own cancellation and split counters. Phase 9 applies the `allocated_quantity` delta through a scoped database operation. Picking, packing and shipping counters belong to later execution. |
+| `outbound.order_release_request` | Order commitment contract. Phase 9 records each committed wave order and retires the request during approved cancellation. |
 | `outbound.order_eligibility_result` | Immutable preview including order version, policy revision, warehouse-local day, output reasons, per-line coverage, actor, correlation, and evaluation time. |
 | `outbound.order_import_batch`, `order_import_record`, `order_import_error` | Source, unique control reference, format, staged order sequence, verbatim JSON, status, linked accepted order and immutable error evidence per attempt. |
 | `config.outbound_policy`, `config.outbound_policy_effective` | Immutable per-warehouse policy revisions and a projection of the current revision. |
@@ -100,4 +100,4 @@ The outbox envelope includes tenant, warehouse, aggregate type `outbound_order`,
 | `outbound.order.backordered` | Backorder/line IDs, quantity and reason ID |
 | `outbound.order.eligibility.changed` | Eligibility decision, policy revision, evaluation ID, warehouse date, and diagnostic codes |
 
-Wave creation, inventory commitments for orders, transfer execution and in-transit accounting, Kafka, and live RMS/OMS transport are later milestones.
+The [Waves module](waves.md) creates inventory commitments for validated orders and prevents commercial changes that conflict with active commitments. Transfer execution, in-transit accounting, Kafka and live RMS/OMS transport are later milestones.

@@ -39,6 +39,7 @@
 - V11–V17 add PO/ASN planning, docks, versioned warehouse policies, operating locations, receiving, foundational inventory, quality, task execution, and a durable event outbox.
 - Authenticated React screens cover the inbound workspace, RF receiving and putaway, stock views, and the Inbound Planner's deterministic findings.
 - Passed 32 backend tests, the TypeScript/Vite production build, and all six authenticated Edge tests without skips. The disposable V2–V17 upgrade preserved seeded catalog records. The development database remained at V2.
+- The verified ledger was 12 of 24 groups, or 50%. Inventory and warehouse policy management remained partial. Full inventory management was the next milestone.
 
 ## Phase 7 — Enterprise Inventory Management
 
@@ -53,7 +54,13 @@
 - Outbound orders support seven demand types, manual and external intake, JSON/CSV import, persisted retry evidence, validation, holds, cancellations, splits and backorders. Accepted data retains conversion and destination snapshots. Eligibility uses warehouse-local dates and live inventory availability.
 - Passed 47 backend tests, seven authenticated Edge tests, both builds and all three bounded diagnostic SQL templates. The isolated V2–V27 upgrade preserved seeded records. The development database remains at V2.
 - Progress is 14 of 24 verified capability groups. Wave planning and allocation are next. Eligibility previews apply no inventory commitments. Transfer execution and live external delivery are deferred.
-- The verified ledger is 12 of 24 groups, or 50%. Inventory and warehouse policy management remain partial. Full inventory management is the next planned milestone.
+
+## Phase 9 — Enterprise Wave Planning and Allocation
+
+- V28–V30 add advisory wave membership, versioned templates and policies, shared-supply allocation plans, shortages and replenishment requirements, controlled release and cancellation, and scoped diagnostics. The existing inventory reservation service and work-task infrastructure own the execution records.
+- Release and safe cancellation preserve physical on-hand. Release records, protected outbound counters, pick tasks, audit and outbox events share a transaction. Warehouse-level locking serializes competing operations.
+- Passed 56 backend tests, seven authenticated Edge tests, both builds and both bounded diagnostic queries. The disposable V2–V30 upgrade preserved seeded records. The development database remains at V2.
+- Progress is 15 of 24 verified groups, or 62.5%. Picking and packing is next. Full replenishment execution, external event delivery and Copilot remain pending.
 
 ## Planned
 

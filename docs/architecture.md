@@ -28,7 +28,9 @@ Inbound, quality, foundational inventory, and putaway run in one modular Spring 
 
 Phase 7 centralizes physical stock writes in InventoryLedger. Inventory position projections derive availability from active assignments, location, holds, reservations, expiry and operating locks. Inventory movement and putaway share capacity checks. Count variances post corrections through the adjustment workflow with independent approval. The inventory transaction boundary includes audit and durable outbox records. See the [Inventory data dictionary and API](inventory.md).
 
-Phase 8 adds scoped outbound demand with immutable conversion, destination and route snapshots. Conditional domain commands maintain order state, quantity disposition, audit and durable events together. Revisioned warehouse policies drive eligibility previews against the shared Inventory availability projection. Wave release will revalidate eligible stock in the same transaction as future commitments. See the [Outbound architecture and API](outbound.md).
+Phase 8 adds scoped outbound demand with immutable conversion, destination and route snapshots. Conditional domain commands maintain order state, quantity disposition, audit and durable events together. Revisioned warehouse policies drive eligibility previews against the shared Inventory availability projection. See the [Outbound architecture and API](outbound.md).
+
+Phase 9 shares a per-position supply budget across every line in a wave plan. Release takes the warehouse anchor and revalidates the selected plan before creating Inventory-owned reservations, outbound commitments and initial pick tasks in one transaction. An exact scoped database operation controls outbound counter changes. Lifecycle evidence, audit and outbox records carry the same correlation. See the [Wave planning and allocation contract](waves.md).
 
 ## Warehouse Copilot
 
@@ -47,6 +49,8 @@ Phase 6 adds a scoped diagnostic read model for overdue ASNs, receipt exceptions
 Phase 7 adds scoped inventory integrity findings and read-only evidence for balances, commitments, counts, expiry, reconciliation and missing confirmations. Imported snapshots preserve raw rows, normalized base quantities and the ledger interval used in comparison. The support SQL and API return deterministic findings for later incident tooling. Corrections use the authorized adjustment workflow.
 
 Phase 8 exposes warehouse-scoped demand, missing planner previews, inactive master configuration, import errors, and missing correlated confirmations. The planner and order details have stable URL parameters so future Copilot tools can direct an operator to evidence. See the [Outbound diagnostics contract](outbound.md#navigation-and-diagnostics).
+
+Phase 9 adds scoped planning and release findings, including stale revisions, stock and candidate evidence, missing reservations or tasks, and counter or outbox inconsistencies. The wave planner and operational pages expose stable scope and wave filters for later incident navigation. See the [Wave diagnostics contract](waves.md#events-and-diagnostics).
 
 - **Stuck wave allocation** Correlate wave state, allocation progress and exceptions, inventory availability, job execution, and approved lock telemetry. Return the supporting observations, likely cause, and an authorized retry or escalation path.
 - **Load failing to close or dispatch** Compare assigned and loaded cartons, scan confirmations, shipment state, and integration events. Identify the missing transition and link to the relevant work item or approved recovery action.
