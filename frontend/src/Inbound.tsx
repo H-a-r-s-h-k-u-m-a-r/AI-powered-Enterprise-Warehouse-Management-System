@@ -47,6 +47,7 @@ function defaults(fields: Field[], row?: Row): Values {
     if (field.type === 'flag') return [field.name, value == null ? field.initial === true : value === true]
     if (field.type === 'time' && typeof value === 'string') {
       const date = new Date(value)
+      if (Number.isNaN(date.valueOf())) return [field.name, '']
       date.setMinutes(date.getMinutes() - date.getTimezoneOffset())
       return [field.name, date.toISOString().slice(0, 16)]
     }
@@ -234,11 +235,16 @@ function RecordDetails({ root, view, id, close, link, audit }: {
 }) {
   const state = useData<Row>(root + '/' + view.path + '/' + id)
   const documentText = root.startsWith('/api/v1/shipping/') && view.path === 'documents' ? state?.data?.content : undefined
+  const maskedPayload = root.startsWith('/api/v1/integration/') ? state?.data?.masked_payload : undefined
   return <section className="table-panel master-editor" aria-label="Record details">
     <h2>{view.title} · Record {id}</h2>
     {state?.error ? <p role="alert">{state.error}</p> : !state?.data ? <p role="status">Loading record…</p>
-      : <dl className="ops-detail">{Object.entries(state.data).filter(([field]) => field !== 'content' || !documentText).map(([field, value]) =>
+      : <dl className="ops-detail">{Object.entries(state.data).filter(([field]) =>
+        (field !== 'content' || !documentText) && (field !== 'masked_payload' || !maskedPayload)).map(([field, value]) =>
         <div key={field}><dt>{human(field)}</dt><dd>{plain(value)}</dd></div>)}</dl>}
+    {typeof maskedPayload === 'string' && <section aria-label="Masked message payload">
+      <pre className="ops-document">{maskedPayload}</pre>
+    </section>}
     {typeof documentText === 'string' && <section aria-label="Internal document">
       <pre className="ops-document">{documentText}</pre>
       <a download={'warehouseos-document-' + id + '.txt'}
@@ -256,9 +262,10 @@ function RecordDetails({ root, view, id, close, link, audit }: {
   </section>
 }
 
-function OpsList({ view, session, warehouse, link, area, availableViews, parent, initialRecord, initialQuery, initialStatus, waveId, planId }: {
+function OpsList({ view, session, warehouse, link, area, availableViews, parent, initialRecord, initialQuery, initialStatus, requestFilters, waveId, planId }: {
   view: View; session: Session; warehouse: Warehouse; link: OperationsLink
   area: string; availableViews: View[]; parent?: string; initialRecord?: string; initialQuery?: string; initialStatus?: string
+  requestFilters?: Record<string, string>
   waveId?: string; planId?: string
 }) {
   const root = warehouseUrl(area, warehouse.tenantId, warehouse.id)
@@ -269,6 +276,9 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
   const [search, setSearch] = useState(initialQuery ?? '')
   const [q, setQuery] = useState(initialQuery ?? '')
   const [status, setStatus] = useState(initialStatus ?? '')
+  const [filterInput, setFilterInput] = useState<Values>(() => defaults(view.requestFilters ?? [],
+    Object.fromEntries(Object.entries(requestFilters ?? {}).map(([name, value]) => [snake(name), value]))))
+  const [appliedFilters, setAppliedFilters] = useState<Record<string, string>>(() => ({ ...requestFilters }))
   const [page, setPage] = useState(0)
   const [refresh, setRefresh] = useState(0)
   const [notice, setNotice] = useState('')
@@ -276,7 +286,7 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
   const [idleMinutes, setIdleMinutes] = useState('120')
   const [window, setWindow] = useState('120')
   const state = useData<Page<Row>>(root + '/' + (view.parent ?? view.path) + '?' + params({ page, size: 20, q, status, parent, waveId, planId,
-    idleMinutes: inboundDiagnostics ? window : undefined, ...view.query }), refresh)
+    idleMinutes: inboundDiagnostics ? window : undefined, ...appliedFilters, ...view.query }), refresh)
   const currentPolicy = useData<Row>(view.path === 'policy-revisions' && !isInbound ? root + '/policy' : '', refresh)
   const inboundPolicy = useData<Page<Row>>(view.path === 'policy-revisions' && isInbound ? root + '/policy-revisions?size=1' : '', refresh)
   const allowed = (permission: string) => permits(session, permission, warehouse.tenantId, warehouse.id)
@@ -293,7 +303,8 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
     actions.push({ label: 'Edit location', route: 'location-profiles/{id}', permission: 'inbound.policy.write',
       method: 'PUT', fields: profileFields })
   }
-  const visibleActions = actions.filter(action => allowed(action.permission))
+  const visibleActions = actions.filter(action => allowed(action.permission)
+    && (!action.additionalPermission || allowed(action.additionalPermission)))
   const matching = (action: Action, row: Row) => (!action.states || action.states.includes(String(row.status)))
     && (!action.ownerField || row[action.ownerField] === session.id)
     && (!action.excludeActorField || row[action.excludeActorField] !== session.id)
@@ -314,7 +325,12 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
     </nav>}
     {(parent || waveId || planId) && <p><Link to={link(view.path)}>Show all records</Link></p>}
     {view.path === 'diagnostics' && <p className="ops-rule-note">Findings come from fixed checks on current warehouse records.</p>}
-    <form className="master-filters" onSubmit={event => { event.preventDefault(); setPage(0); setQuery(search); setWindow(idleMinutes) }}>
+    <form className="master-filters" onSubmit={event => {
+      event.preventDefault()
+      setPage(0); setQuery(search); setWindow(idleMinutes)
+      setAppliedFilters(Object.fromEntries(Object.entries(payload(view.requestFilters ?? [], filterInput))
+        .map(([field, value]) => [field, String(value)])))
+    }}>
       <label>Search records<input type="search" value={search} maxLength={100} onChange={event => setSearch(event.target.value)} /></label>
       {view.filters && <label>{view.path === 'diagnostics' ? 'Finding' : 'Status'}
         <select aria-label={view.path === 'diagnostics' ? 'Finding' : 'Status'} value={status}
@@ -323,6 +339,9 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
         </select></label>}
       {inboundDiagnostics && <label>Idle minutes<input type="number" min={1} max={43200}
         value={idleMinutes} onChange={event => setIdleMinutes(event.target.value)} /></label>}
+      {view.requestFilters?.map(field => <Control key={field.name} root={root} field={{ ...field, optional: true }}
+        value={filterInput[field.name]} errors={{}}
+        change={value => setFilterInput(previous => ({ ...previous, [field.name]: value }))} />)}
       <button type="submit">Search</button>
     </form>
     {notice && <p role="status" className="notice">{notice}</p>}
@@ -409,6 +428,7 @@ export function OperationsWorkspace({ session, area, availableViews, render, rou
   const link: OperationsLink = (resource, parent, plan) => {
     const queryValue = area === 'outbound' && resource === 'order-details' || area === 'waves' && resource === 'waves'
       || area === 'shipping' && ['shipment-details', 'load-details'].includes(resource)
+      || area === 'integration' && ['transaction-details', 'payloads'].includes(resource)
       ? { record: parent }
       : area === 'waves' && !['selection-rules', 'allocation-rules', 'pick-locations', 'order-lines'].includes(resource)
         ? { waveId: parent } : { parent }
@@ -420,9 +440,14 @@ export function OperationsWorkspace({ session, area, availableViews, render, rou
   const planId = area === 'waves' ? searchParams.get('planId') ?? undefined : undefined
   const selectedRecord = searchParams.get('record') ?? undefined
   const record = selectedRecord && /^[1-9]\d{0,18}$/.test(selectedRecord) ? selectedRecord : undefined
-  const initialQuery = area === 'shipping' ? searchParams.get('q')?.slice(0, 100) : undefined
-  const initialStatus = area === 'shipping' ? searchParams.get('status')?.slice(0, 40) : undefined
-  const title = human(area)
+  const supportsFilters = ['shipping', 'console', 'integration'].includes(area)
+  const initialQuery = supportsFilters ? searchParams.get('q')?.slice(0, 100) : undefined
+  const initialStatus = supportsFilters ? searchParams.get('status')?.slice(0, 40) : undefined
+  const requestFilters = active?.requestFilters && Object.fromEntries(active.requestFilters.flatMap(field => {
+    const value = searchParams.get(field.name)
+    return value ? [[field.name, value]] : []
+  }))
+  const title = area === 'integration' ? 'Integrator' : human(area)
   return <div className="workspace">
     <aside className="sidebar"><nav aria-label={title}><h2>{title}</h2><ol>
       {visible.filter(view => view.primary).map(view => <li key={view.path}><NavLink to={link(view.path)}>
@@ -445,9 +470,11 @@ export function OperationsWorkspace({ session, area, availableViews, render, rou
       {!warehouse && !choices ? <p role="status">Loading {area} warehouses…</p>
         : !warehouse ? <p className="state-panel">No {area} warehouse access.</p>
         : !active ? <p role="alert">This view is unavailable in the selected warehouse.</p>
-        : render?.({view: active, warehouse, session, link}) ?? <OpsList key={[warehouse.id, active.path, parent, record, initialQuery, initialStatus, waveId, planId].join('/')}
+        : render?.({view: active, warehouse, session, link}) ?? <OpsList
+          key={[warehouse.id, active.path, parent, record, initialQuery, initialStatus, JSON.stringify(requestFilters), waveId, planId].join('/')}
           view={active} session={session} warehouse={warehouse} link={link} area={area} availableViews={availableViews}
-          parent={parent} initialRecord={record} initialQuery={initialQuery} initialStatus={initialStatus} waveId={waveId} planId={planId} />}
+          parent={parent} initialRecord={record} initialQuery={initialQuery} initialStatus={initialStatus}
+          requestFilters={requestFilters} waveId={waveId} planId={planId} />}
     </main>
   </div>
 }

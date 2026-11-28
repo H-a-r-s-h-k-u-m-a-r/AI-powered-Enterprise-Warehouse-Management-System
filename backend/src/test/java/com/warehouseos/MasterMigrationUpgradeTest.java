@@ -86,8 +86,20 @@ class MasterMigrationUpgradeTest {
                         assertThat(outbound.getBoolean("execution_protected")).isTrue();
                         assertThat(outbound.getBoolean("controlled_execution")).isTrue();
                     }
+                    try (var operations = sql.executeQuery("""
+                            SELECT to_regclass('scheduler.job_execution') IS NOT NULL AS execution_queue,
+                                   to_regclass('event.outbox_delivery') IS NOT NULL AS delivery_queue,
+                                   NOT has_table_privilege('warehouse_runtime','integration.message_payload','UPDATE') AS payload_locked,
+                                   NOT has_table_privilege('warehouse_runtime','monitoring.alert_history','DELETE') AS alert_history_locked,
+                                   NOT has_table_privilege('warehouse_runtime','event.outbox_event','UPDATE') AS outbox_locked
+                            """)) {
+                        assertThat(operations.next()).isTrue();
+                        for (String field : new String[] {"execution_queue", "delivery_queue", "payload_locked", "alert_history_locked", "outbox_locked"}) {
+                            assertThat(operations.getBoolean(field)).as(field).isTrue();
+                        }
+                    }
                 }
-                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("45");
+                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("51");
             } finally {
                 ddl.executeUpdate("DROP DATABASE " + database);
             }

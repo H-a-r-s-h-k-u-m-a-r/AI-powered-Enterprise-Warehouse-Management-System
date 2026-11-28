@@ -46,7 +46,7 @@ The SPA uses authorization code with PKCE S256, stores tokens in adapter memory,
 
 Assign a role globally, to one tenant, or to one warehouse. The warehouse assignment enforces the warehouse's actual company and tenant. A warehouse-level read permission allows navigation to its ancestors and exposes only assigned warehouses. Writes to ancestor records require the relevant ancestor permission. Root catalog creation and deletion use a global write grant. Identity administration requires a global `iam.manage` grant. Permission codes are defined in Flyway and can be assigned to custom roles. Built-in role definitions are fixed.
 
-V3 creates `iam.user_profile`, `role_master`, `permission_master`, `user_role`, `role_permission`, `user_tenant`, `user_warehouse`, and `service_account`. Service identities can be mapped by a database operator using a SERVICE profile and a matching Keycloak client ID. This phase includes the storage and identity binding; service-account provisioning and live client-credentials verification remain separate work.
+V3 creates `iam.user_profile`, `role_master`, `permission_master`, `user_role`, `role_permission`, `user_tenant`, `user_warehouse`, and `service_account`. Phase 12 adds service-account binding through the Integrator. A global IAM administrator binds a configured Keycloak service subject and client ID to the warehouse's intake role. The API rechecks the authorized party, profile and scoped grants for each request. See the [service identity configuration](operations.md#integration-and-authorization).
 
 ## API
 

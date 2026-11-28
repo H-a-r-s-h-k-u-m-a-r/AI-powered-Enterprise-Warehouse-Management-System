@@ -9,7 +9,8 @@ export type Field = {
 export type Action = {
   label: string; permission: string; route: string; method?: 'PUT' | 'DELETE'; match?: string | false
   idempotent?: boolean; fields?: Field[]; states?: string[]; routeField?: string; csvField?: string
-  ownerField?: string; excludeActorField?: string; requires?: Record<string, string>
+  ownerField?: string; excludeActorField?: string; requires?: Record<string, string | boolean>
+  additionalPermission?: string
   group?: { name: string; fields: string[] }
 }
 export type View = {
@@ -18,6 +19,7 @@ export type View = {
   parent?: string; detail?: boolean
   creates?: Action[]
   query?: Record<string, string>
+  requestFilters?: Field[]
   navigationId?: string
 }
 

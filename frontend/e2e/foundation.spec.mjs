@@ -345,6 +345,14 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
     await expect(viewer.getByRole('link', { name: 'Shipping Diagnostics' })).toHaveCount(0)
     await viewer.goto('/shipping/dispatch?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
+    await viewer.goto('/console/jobs?tenant=' + tenant + '&warehouse=' + permitted)
+    await expect(viewer.getByRole('heading', { name: 'Job Definitions' })).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Create job', exact: true })).toHaveCount(0)
+    await viewer.goto('/integrator/inbound?tenant=' + tenant + '&warehouse=' + permitted)
+    await expect(viewer.getByRole('heading', { name: 'Inbound Transactions' })).toBeVisible()
+    await expect(viewer.getByRole('link', { name: 'Payload Viewer', exact: true })).toHaveCount(0)
+    await viewer.goto('/console/jobs?tenant=' + tenant + '&warehouse=' + restricted)
+    await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
   } finally {
     await context.close()
     if (grantPath) expect((await request.delete(grantPath)).status()).toBe(204)
@@ -791,6 +799,82 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
   expect((await command('GET', root + '/inventory-balances')).items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(0)
   await page.goto('/shipping/diagnostics' + scope + '&status=CONFIRMED_WITHOUT_DISPATCH')
   await expect(page.getByText('No records in this view.')).toBeVisible()
+
+  if (process.env.WAREHOUSE_E2E_OPERATIONS === 'true') {
+    const integration = '/api/v1/integration/tenants/' + tenant + '/warehouses/' + warehouse
+    const scheduler = '/api/v1/console/tenants/' + tenant + '/warehouses/' + warehouse
+    const external = await command('POST', integration + '/systems', { code: 'SIMULATED-TMS', name: 'Controlled receiver' })
+    const receiver = await command('POST', integration + '/endpoints',
+      { systemId: external.id, code: 'TEST-HTTP', destinationRef: 'EDGE_RECEIVER' })
+    const definition = await command('PUT', integration + '/interfaces', {
+      systemId: external.id, code: 'SHIPMENT-EVENTS', transactionType: 'BUSINESS_EVENT', direction: 'OUTBOUND',
+      transport: 'HTTP', endpointId: receiver.id, schemaVersion: 1, acknowledgement: 'EVENT_ID',
+      timeoutSeconds: 5, maxAttempts: 3, initialRetrySeconds: 1,
+    }, initialMatch)
+    await command('POST', integration + '/subscriptions', { interfaceId: definition.id, eventType: 'shipment.confirmed', afterEventId: 0 })
+    const host = await command('POST', scheduler + '/hosts', {
+      code: 'LOCAL', environment: 'E2E', application: 'WAREHOUSEOS', capabilities: ['OUTBOX_DELIVERY'],
+    })
+    const job = await command('POST', scheduler + '/jobs', {
+      code: 'E2E-DELIVERY', handler: 'OUTBOX_DELIVERY', hostId: host.id, parameters: {},
+      priority: 10, timeoutSeconds: 25, graceSeconds: 30, maxAttempts: 2,
+    })
+    await command('POST', scheduler + '/jobs/' + job.id + '/run', { confirmed: true, reason: 'Verify shipment delivery' },
+      { ...initialMatch, 'Idempotency-Key': randomUUID() })
+    await page.goto('/integrator/deliveries' + scope)
+    await expect.poll(async () => (await command('GET', integration + '/deliveries?type=shipment.confirmed')).items[0]?.status,
+      { timeout: 35_000 }).toBe('ACKNOWLEDGED')
+    await page.reload()
+    await expect(row(page, 'SIMULATED-TMS')).toContainText('ACKNOWLEDGED')
+    expect((await command('GET', root + '/inventory-balances')).items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(0)
+  }
+})
+
+test('administers a durable health job through the authenticated Console', async ({ page, protectedApi: request }) => {
+  test.skip(process.env.WAREHOUSE_E2E_OPERATIONS !== 'true', 'Provide the single-node Console verification worker.')
+  test.setTimeout(180_000)
+  const records = []
+  const prefix = 'IN_E2E_' + randomUUID().slice(0, 8).toUpperCase()
+  const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, 'Console verification tenant')
+  const company = await createFixture(request, records, '/api/v1/tenants/' + tenant + '/companies', 'CO', 'Company')
+  const warehouse = await createFixture(request, records, '/api/v1/companies/' + company + '/warehouses', 'CONSOLE-WH', 'Console warehouse')
+  const scope = '?tenant=' + tenant + '&warehouse=' + warehouse
+  const backend = '/api/v1/console/tenants/' + tenant + '/warehouses/' + warehouse
+  const host = await request.post(backend + '/hosts', { data: {
+    code: 'LOCAL', environment: 'E2E', application: 'WAREHOUSEOS', capabilities: ['HEALTH_CHECK'],
+  } })
+  expect(host.status()).toBe(200)
+  await page.goto('/console/jobs' + scope)
+  await expect(page.locator('[data-navigation-id="CONSOLE_JOBS"]')).toBeVisible()
+  await page.getByRole('button', { name: 'Create job', exact: true }).click()
+  const create = page.getByRole('region', { name: 'Create job', exact: true })
+  await create.getByLabel('Job code').fill('BROWSER-HEALTH')
+  await create.getByLabel('Installed handler', { exact: true }).selectOption('HEALTH_CHECK')
+  await create.getByLabel('Assigned host', { exact: true }).selectOption((await host.json()).id)
+  await create.getByRole('button', { name: 'Save changes' }).click()
+  await expect(create).toBeHidden()
+  await row(page, 'BROWSER-HEALTH').getByRole('button', { name: 'Run job now' }).click()
+  const run = page.getByRole('region', { name: 'Run job now', exact: true })
+  await run.getByLabel('Operational reason').fill('Measure local warehouse readiness')
+  await run.getByLabel('Confirm this operation').check()
+  await run.getByRole('button', { name: 'Save changes' }).click()
+  await expect(run).toBeHidden()
+  await expect.poll(async () => (await (await request.get(backend + '/executions?q=BROWSER-HEALTH')).json()).items[0]?.status,
+    { timeout: 35_000 }).toBe('SUCCEEDED')
+  await page.goto('/console/executions' + scope)
+  await expect(row(page, 'BROWSER-HEALTH')).toContainText('SUCCEEDED')
+  await page.goto('/console/health-results' + scope)
+  await expect(row(page, 'DATABASE')).toContainText('PASS')
+  await page.goto('/console/logs' + scope + '&service=scheduler')
+  await expect(row(page, 'HANDLER_COMPLETED')).toBeVisible()
+  await page.goto('/integrator/systems' + scope)
+  await expect(page.getByRole('heading', { name: 'External Systems' })).toBeVisible()
+  await page.getByRole('button', { name: 'Register external system', exact: true }).click()
+  const system = page.getByRole('region', { name: 'Register external system', exact: true })
+  await system.getByLabel('System code').fill('SIMULATED-ERP')
+  await system.getByLabel('System name').fill('Local integration configuration')
+  await system.getByRole('button', { name: 'Save changes' }).click()
+  await expect(row(page, 'SIMULATED-ERP')).toBeVisible()
 })
 
 test('creates outbound demand, previews selected orders and reviews a live import batch', async ({ page, protectedApi: request }) => {

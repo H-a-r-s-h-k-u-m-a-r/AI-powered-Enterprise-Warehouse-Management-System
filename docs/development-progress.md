@@ -76,6 +76,14 @@
 - Passed 62 backend tests, seven authenticated Edge tests, both builds and both bounded SQL queries on 2026-11-28 IST. The seeded V2–V45 upgrade passed. The development database remained at V2, acceptance fixtures were removed and test services stopped.
 - Progress is 17 of 24 verified groups, or 70.8%. The next milestone is integrations and scheduled jobs. Carrier delivery, physical printing, route optimization and AI remain pending.
 
+## Phase 12 — Enterprise Console and Integrator
+
+- V46–V51 add warehouse schedules, execution leases and attempts, host heartbeats, scoped health checks and alerts, and structured logs. PostgreSQL persists work and the local Spring scheduler wakes a single worker.
+- Inbound registration binds a Keycloak service subject and authorized party. The processor calls existing domain APIs with a separate client-credentials identity. Original messages, masked projections, validation and replay history retain operational evidence.
+- Outbound delivery extends the existing outbox. Acknowledgements and stable event identifiers support at-least-once HTTP delivery without rerunning warehouse business operations.
+- On 2026-11-28 IST, 67 backend tests, eight authenticated Edge tests, both builds, three bounded diagnostic SQL statements and the seeded V2–V51 upgrade passed. An acknowledged shipment reached a controlled HTTP receiver while physical inventory stayed unchanged. Test fixtures and verification processes were cleaned up. The development database stayed at V2.
+- Progress is 18 of 24 verified groups, or 75.0%. AI Copilot is the next milestone. Distributed scheduling and live trading partner connectivity remain unverified.
+
 ## Planned
 
 - Production identity configuration, monitoring, and warehouse policies.

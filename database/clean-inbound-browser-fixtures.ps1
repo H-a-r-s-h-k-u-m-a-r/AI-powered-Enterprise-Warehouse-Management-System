@@ -1,4 +1,4 @@
-# Removes only the dedicated inbound, inventory, wave, execution and shipping browser tenants.
+# Removes only the dedicated inbound-through-dispatch and Console browser tenants.
 param(
     [string]$PostgresBin = (Join-Path $env:ProgramFiles 'PostgreSQL\18\bin')
 )
@@ -25,6 +25,40 @@ END
 $guard$;
 CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
 SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$';
+DO $operations$
+BEGIN
+    IF to_regclass('integration.message') IS NOT NULL THEN
+        DELETE FROM monitoring.alert_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM monitoring.alert WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM monitoring.health_result WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM monitoring.health_check WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM monitoring.operational_log WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        IF to_regclass('monitoring.operational_log_archive') IS NOT NULL THEN DELETE FROM monitoring.operational_log_archive WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant); END IF;
+        DELETE FROM scheduler.job_attempt WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM scheduler.job_execution WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM scheduler.job_schedule WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM scheduler.job_dependency WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM scheduler.maintenance_window WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM scheduler.job_definition WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM scheduler.execution_host WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM scheduler.job_group WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM integration.replay_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM event.delivery_checkpoint WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM event.delivery_acknowledgement WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM event.delivery_attempt WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM event.outbox_delivery WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM event.delivery_subscription WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM integration.message_detail WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM integration.message_attempt WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM integration.message_payload WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM integration.message WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM integration.interface_definition WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM integration.transformation WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM integration.endpoint WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM integration.external_system WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+END
+$operations$;
 DELETE FROM event.operation_key WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM event.outbox_event WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DO $shipping$

@@ -107,7 +107,7 @@ Example scan body for POST /receipts/{id}/scan. The optional asnLineId and conta
 
 ## Durable event contract
 
-Consumers can identify an event by outbox ID and use tenant, warehouse, aggregate type, aggregate ID, correlation and UTC creation time as the envelope. Payload keys use snake_case. Bigint values and exact decimals are strings. Events are committed with their business changes. A future delivery worker can read the persisted stream and deduplicate by event ID.
+Consumers can identify an event by outbox ID and use tenant, warehouse, aggregate type, aggregate ID, correlation and UTC creation time as the envelope. Payload keys use snake_case. Bigint values and exact decimals are strings. Events are committed with their business changes. The Integrator delivers subscribed `receipt.completed` events with stable event IDs for receiver deduplication. See the [outbox contract](operations.md#outbox).
 
 | Event type | Aggregate and payload |
 | --- | --- |
