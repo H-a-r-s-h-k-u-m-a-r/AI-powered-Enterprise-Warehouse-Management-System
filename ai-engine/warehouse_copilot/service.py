@@ -10,12 +10,20 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from langchain_core.prompts import ChatPromptTemplate
 from langgraph.graph import END, START, StateGraph
+from langsmith import tracing_context
 from pydantic import ValidationError
 
 from .contracts import Plan, PlanInput, PlanResult, ProviderDecision
 from .routing import classify
 
 PROMPT_VERSION = "warehouse-intent-v1"
+FLASH_LITE = "gemini-3.1-flash-lite"
+PROVIDER_REJECTIONS = {
+    400: "PROVIDER_REQUEST_REJECTED",
+    401: "PROVIDER_AUTH_REJECTED",
+    403: "PROVIDER_AUTH_REJECTED",
+    404: "PROVIDER_MODEL_UNAVAILABLE",
+}
 PROMPT = ChatPromptTemplate.from_messages([
     ("system", "Classify the static WarehouseOS intent vocabulary. Return only the given intent and tool as structured JSON. "
                "These enum signals are the complete context. Never infer warehouse facts. This operation executes no tools."),
@@ -31,8 +39,8 @@ class ProviderError(Exception):
 
 class Gemini:
     def __init__(self, key: str, model: str, transport: httpx.AsyncBaseTransport | None = None):
-        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", model):
-            raise ValueError("Invalid model identifier")
+        if not re.fullmatch(r"gemini-[a-z0-9][a-z0-9.-]{0,72}", model):
+            raise ValueError("Use a Gemini Developer API model code such as gemini-3.1-flash-lite")
         self.key = key
         self.model = model
         self.transport = transport
@@ -40,14 +48,17 @@ class Gemini:
     async def __call__(self, decision: ProviderDecision) -> tuple[ProviderDecision, str, int | None, int | None]:
         messages = PROMPT.format_messages(signals=decision.model_dump_json())
         target = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+        generation = {
+            "maxOutputTokens": 256,
+            "responseMimeType": "application/json",
+            "responseJsonSchema": ProviderDecision.model_json_schema(),
+        }
+        if self.model == FLASH_LITE:
+            generation["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
         payload = {
             "systemInstruction": {"parts": [{"text": messages[0].content}]},
             "contents": [{"role": "user", "parts": [{"text": messages[1].content}]}],
-            "generationConfig": {
-                "candidateCount": 1, "temperature": 0, "maxOutputTokens": 256,
-                "responseMimeType": "application/json",
-                "responseJsonSchema": ProviderDecision.model_json_schema(),
-            },
+            "generationConfig": generation,
         }
         try:
             async with httpx.AsyncClient(timeout=6.0, follow_redirects=False, trust_env=False,
@@ -56,28 +67,36 @@ class Gemini:
                     if response.status_code == 429:
                         raise ProviderError("PROVIDER_RATE_LIMIT", 429)
                     if response.status_code != 200:
-                        raise ProviderError("PROVIDER_UNAVAILABLE", 502)
+                        raise ProviderError(PROVIDER_REJECTIONS.get(response.status_code, "PROVIDER_UNAVAILABLE"), 502)
                     body = bytearray()
                     async for part in response.aiter_bytes():
                         body.extend(part)
                         if len(body) > 16384:
                             raise ProviderError("PROVIDER_OUTPUT_LIMIT", 502)
-        except httpx.TimeoutException as failure:
-            raise ProviderError("PROVIDER_TIMEOUT", 504) from failure
-        except httpx.HTTPError as failure:
-            raise ProviderError("PROVIDER_UNAVAILABLE", 502) from failure
+        except httpx.TimeoutException:
+            raise ProviderError("PROVIDER_TIMEOUT", 504) from None
+        except httpx.HTTPError:
+            raise ProviderError("PROVIDER_UNAVAILABLE", 502) from None
         try:
             document = json.loads(body)
-            candidate = document["candidates"][0]
+            candidates = document["candidates"]
+            if not isinstance(candidates, list) or len(candidates) != 1:
+                raise ValueError("expected one candidate")
+            candidate = candidates[0]
             if candidate.get("finishReason") not in (None, "STOP"):
                 raise ValueError("incomplete generation")
             parts = candidate["content"]["parts"]
+            if not isinstance(parts, list) or not all(isinstance(part, dict) for part in parts):
+                raise ValueError("invalid candidate parts")
             text = "".join(part["text"] for part in parts if not part.get("thought") and "text" in part)
             actual = ProviderDecision.model_validate_json(text)
             usage = document.get("usageMetadata", {})
-            return actual, self.model, usage.get("promptTokenCount"), usage.get("candidatesTokenCount")
-        except (ValueError, KeyError, IndexError, TypeError) as failure:
-            raise ProviderError("PROVIDER_INVALID_OUTPUT", 502) from failure
+            counts = (usage.get("promptTokenCount"), usage.get("candidatesTokenCount"))
+            if any(count is not None and (type(count) is not int or not 0 <= count <= 1_000_000) for count in counts):
+                raise ValueError("invalid usage counts")
+            return actual, self.model, *counts
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise ProviderError("PROVIDER_INVALID_OUTPUT", 502) from None
 
 
 Provider = Callable[[ProviderDecision], Awaitable[tuple[ProviderDecision, str, int | None, int | None]]]
@@ -145,8 +164,9 @@ def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
         except ValidationError:
             return JSONResponse({"code": "INVALID_PLAN_INPUT"}, status_code=422)
         try:
-            async with asyncio.timeout(8.0):
-                result = await pipeline.ainvoke({"request": parsed}, {"recursion_limit": 5})
+            with tracing_context(enabled=False):
+                async with asyncio.timeout(8.0):
+                    result = await pipeline.ainvoke({"request": parsed}, {"recursion_limit": 5})
             return result["result"].model_dump(mode="json")
         except TimeoutError:
             return JSONResponse({"code": "PROVIDER_TIMEOUT"}, status_code=504)

@@ -31,7 +31,8 @@ import tools.jackson.databind.ObjectMapper;
 class CopilotTransport {
     private static final int LIMIT=96*1024;
     private static final Set<String> ENGINE_ERRORS=Set.of("PROVIDER_TIMEOUT","PROVIDER_RATE_LIMIT","PROVIDER_UNAVAILABLE",
-            "PROVIDER_UNCONFIGURED","PROVIDER_INVALID_OUTPUT","PROVIDER_UNAPPROVED_SELECTION","PROVIDER_OUTPUT_LIMIT");
+            "PROVIDER_UNCONFIGURED","PROVIDER_INVALID_OUTPUT","PROVIDER_UNAPPROVED_SELECTION","PROVIDER_OUTPUT_LIMIT",
+            "PROVIDER_REQUEST_REJECTED","PROVIDER_AUTH_REJECTED","PROVIDER_MODEL_UNAVAILABLE");
     private final HttpClient http=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2))
             .followRedirects(HttpClient.Redirect.NEVER).proxy(ProxySelector.of(null)).build();
     private final ObjectMapper json;

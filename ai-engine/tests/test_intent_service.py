@@ -3,8 +3,10 @@ import json
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from langsmith.utils import tracing_is_enabled
 
-from warehouse_copilot.service import Gemini, create_app
+from warehouse_copilot.provider_acceptance import SCENARIOS, verify
+from warehouse_copilot.service import FLASH_LITE, Gemini, create_app
 
 
 SECRET = "warehouse-copilot-test-synthetic-bearer-00"
@@ -72,8 +74,11 @@ def test_authentication_and_bounded_internal_contract():
         assert response.json()["plan"]["tool"]["code"] == "HEALTH"
 
 
-def test_fake_provider_returns_structured_usage_without_receiving_operator_text():
+def test_fake_provider_returns_structured_usage_without_receiving_operator_text(monkeypatch):
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+
     async def fake(decision):
+        assert tracing_is_enabled() is False
         assert decision.model_dump() == {"intent": "LOOKUP", "tool": "SHIPMENTS"}
         return decision, "fixture-classifier", 18, 9
 
@@ -89,18 +94,21 @@ def test_fake_provider_returns_structured_usage_without_receiving_operator_text(
 
 def test_gemini_adapter_parses_a_structured_http_fixture():
     def remote(request):
-        labels = json.loads(request.content)["contents"][0]["parts"][0]["text"]
+        payload = json.loads(request.content)
+        labels = payload["contents"][0]["parts"][0]["text"]
         assert json.loads(labels) == {"intent": "NAVIGATE", "tool": None}
+        assert payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "MINIMAL"}
+        assert "tools" not in payload
         return httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
             "content": {"parts": [{"thought": True, "text": "ignored"}, {"text": labels}]}}],
             "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 12}})
 
-    with TestClient(create_app(SECRET, Gemini("synthetic-test-key", "fixture-classifier", httpx.MockTransport(remote)))) as client:
+    with TestClient(create_app(SECRET, Gemini("synthetic-test-key", FLASH_LITE, httpx.MockTransport(remote)))) as client:
         response = client.post("/internal/plan", headers=HEADERS, json={"message": "Open wave planning", "provider": "GEMINI"})
     assert response.status_code == 200
     result = response.json()
     assert result["provider"] == "GEMINI"
-    assert result["model"] == "fixture-classifier"
+    assert result["model"] == FLASH_LITE
     assert result["output_tokens"] == 12
     assert result["plan"]["navigation"]["route"] == "OUTBOUND_WAVE_PLANNER"
 
@@ -110,9 +118,22 @@ def test_gemini_adapter_parses_a_structured_http_fixture():
     ("rate", "PROVIDER_RATE_LIMIT", 429),
     ("timeout", "PROVIDER_TIMEOUT", 504),
     ("invalid", "PROVIDER_INVALID_OUTPUT", 502),
+    ("unknown_label", "PROVIDER_INVALID_OUTPUT", 502),
+    ("malformed_json", "PROVIDER_INVALID_OUTPUT", 502),
+    ("malformed_candidate", "PROVIDER_INVALID_OUTPUT", 502),
+    ("malformed_usage", "PROVIDER_INVALID_OUTPUT", 502),
+    ("numeric_string_usage", "PROVIDER_INVALID_OUTPUT", 502),
+    ("invalid_finish", "PROVIDER_INVALID_OUTPUT", 502),
+    ("multiple_candidates", "PROVIDER_INVALID_OUTPUT", 502),
+    ("scope_override", "PROVIDER_INVALID_OUTPUT", 502),
     ("tamper", "PROVIDER_UNAPPROVED_SELECTION", 502),
+    ("tamper_intent", "PROVIDER_UNAPPROVED_SELECTION", 502),
     ("oversized", "PROVIDER_OUTPUT_LIMIT", 502),
     ("outage", "PROVIDER_UNAVAILABLE", 502),
+    ("unauthenticated", "PROVIDER_AUTH_REJECTED", 502),
+    ("forbidden", "PROVIDER_AUTH_REJECTED", 502),
+    ("missing_model", "PROVIDER_MODEL_UNAVAILABLE", 502),
+    ("request_rejected", "PROVIDER_REQUEST_REJECTED", 502),
 ])
 def test_provider_errors_are_bounded_and_structured(scenario, expected, status):
     def remote(request):
@@ -128,14 +149,64 @@ def test_provider_errors_are_bounded_and_structured(scenario, expected, status):
             return httpx.Response(503)
         if scenario == "oversized":
             return httpx.Response(200, content=b"a" * 17000)
+        rejection = {"unauthenticated": 401, "forbidden": 403, "missing_model": 404, "request_rejected": 400}.get(scenario)
+        if rejection:
+            return httpx.Response(rejection, json={"message": "synthetic-test-key raw provider detail"})
+        if scenario == "malformed_json":
+            return httpx.Response(200, content=b"{")
+        if scenario == "malformed_candidate":
+            return httpx.Response(200, json={"candidates": ["synthetic-test-key"]})
         output = {"intent": "LOOKUP", "tool": "LOADS"}
         if scenario == "invalid":
             output["arbitrary_url"] = "https://example.com"
-        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(output)}]}}]})
+        if scenario == "unknown_label":
+            output["tool"] = "UNREGISTERED_OPERATION"
+        if scenario == "scope_override":
+            output.update({"warehouse": 900, "tenant": 17})
+        if scenario == "tamper_intent":
+            output = {"intent": "NAVIGATE", "tool": None}
+        candidate = {"content": {"parts": [{"text": json.dumps(output)}]}}
+        doc = {"candidates": [candidate]}
+        if scenario == "malformed_usage":
+            doc["usageMetadata"] = ["synthetic-test-key"]
+        if scenario == "numeric_string_usage":
+            doc["usageMetadata"] = {"promptTokenCount": "9"}
+        if scenario == "invalid_finish":
+            candidate["finishReason"] = "MAX_TOKENS"
+        if scenario == "multiple_candidates":
+            doc["candidates"].append(candidate)
+        return httpx.Response(200, json=doc)
 
-    provider = None if scenario == "unknown" else Gemini("synthetic-test-key", "fixture-classifier", httpx.MockTransport(remote))
+    provider = None if scenario == "unknown" else Gemini("synthetic-test-key", FLASH_LITE, httpx.MockTransport(remote))
     with TestClient(create_app(SECRET, provider)) as client:
         response = client.post("/internal/plan", headers=HEADERS, json={
             "message": "Show shipment #123 for private operator notes", "provider": "GEMINI"})
     assert response.status_code == status
     assert response.json() == {"code": expected}
+
+
+def test_acceptance_runner_checks_synthetic_labels_and_does_not_print_credentials(capsys):
+    import asyncio
+
+    sent = []
+
+    def remote(request):
+        assert "synthetic-test-key" not in str(request.url)
+        assert request.headers["x-goog-api-key"] == "synthetic-test-key"
+        labels = json.loads(request.content)["contents"][0]["parts"][0]["text"]
+        sent.append(json.loads(labels))
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": labels}]}}]})
+
+    app = create_app(SECRET, Gemini("synthetic-test-key", FLASH_LITE, httpx.MockTransport(remote)))
+    assert asyncio.run(verify(app, SECRET, FLASH_LITE)) == 0
+    assert sent == [{"intent": case.intent, "tool": case.tool} for case in SCENARIOS[:7]]
+    report = capsys.readouterr().out
+    assert "7 Gemini classifications, 2 local decisions" in report
+    assert "synthetic-test-key" not in report and SECRET not in report
+    assert all(case.question not in report for case in SCENARIOS)
+
+
+@pytest.mark.parametrize("value", ["models/gemini-3.1-flash-lite", "https://example.com/gemini", "AIzaSynthetic", "AQ.synthetic"])
+def test_model_configuration_accepts_only_gemini_model_codes(value):
+    with pytest.raises(ValueError, match="Gemini Developer API model code"):
+        Gemini("synthetic-test-key", value)

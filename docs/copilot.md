@@ -57,6 +57,65 @@ Conversations expire after 30 days. The owner can erase a conversation earlier. 
 
 ## Model selection and provider verification
 
-Use the [Python workspace setup](../ai-engine/README.md) to start a loopback engine. Local mode uses deterministic routing, including entity extraction, approved tool selection, navigation proposals and focused clarification. The optional Gemini call sends only a fixed intent and tool enum as a structured classification check. Warehouse data, question text, IDs and SOPs stay local. The gateway independently validates and applies the local plan. The adapter validates structured JSON, bounds the output and maps timeout, rate limit, invalid selection and provider failures to stable codes.
+The loopback engine uses deterministic routing for entity extraction, tool selection, navigation and focused clarification. Gemini verifies the fixed intent and tool labels selected locally. Gemini receives those labels and fixed instructions. Warehouse data, operator questions, record IDs, tokens and SOPs stay local. Spring independently validates tool arguments, the operator's current access and warehouse scope before it applies the plan. Action proposals remain review-only. The engine disables LangSmith tracing for each turn.
 
-Automated provider checks inject test-only deterministic fixtures and HTTP transports. A live Gemini result requires separate verification with an authorized sandbox model and the approved static labels. Capability 20 remains partial until the live check passes or the acceptance scope is explicitly revised. Copilot does not assign predictive risk scores or execute recovery, SQL or warehouse commands.
+### Windows configuration
+
+| Process variable | Value and scope |
+| --- | --- |
+| `WAREHOUSE_COPILOT_GEMINI_KEY` | Gemini Developer API key for the authorized sandbox. Set it in the Python launch terminal. |
+| `WAREHOUSE_COPILOT_GEMINI_MODEL` | Plain Gemini model code, for example `gemini-3.1-flash-lite`. The model must support text structured output on `generateContent` and be available to the sandbox. |
+| `WAREHOUSE_COPILOT_GEMINI_ENABLED` | Exact value `true` opts the Python process in. |
+| `WAREHOUSE_COPILOT_INTERNAL_TOKEN` | Separate loopback bearer shared with Spring when running the service. The standalone smoke command generates its own. |
+| `WAREHOUSE_COPILOT_ENGINE_PORT` | Shared local port for Java and the running Python service. Default `8093`. |
+
+Google lists `gemini-3.1-flash-lite` as stable and supporting structured outputs. WarehouseOS uses minimal thinking for that model and caps output at 256 tokens. Create or select a key restricted to the Gemini API in your sandbox. [Google model reference](https://aistudio.google.com/docs/models/gemini-3.1-flash-lite) · [Gemini API keys](https://aistudio.google.com/docs/api-key) · [GenerateContent API](https://aistudio.google.com/api-reference/generate-content)
+
+Run this in a dedicated PowerShell terminal from the repository root. Enter the key in the masked local prompt.
+
+```powershell
+Set-Location ai-engine
+$sandboxKey = Read-Host -Prompt 'Gemini sandbox API key' -AsSecureString
+try {
+    $env:WAREHOUSE_COPILOT_GEMINI_KEY = [System.Net.NetworkCredential]::new('', $sandboxKey).Password
+    $env:WAREHOUSE_COPILOT_GEMINI_MODEL = 'gemini-3.1-flash-lite'
+    $env:WAREHOUSE_COPILOT_GEMINI_ENABLED = 'true'
+    & .\.venv\Scripts\python.exe -m warehouse_copilot.provider_acceptance
+} finally {
+    Remove-Item Env:WAREHOUSE_COPILOT_GEMINI_KEY,Env:WAREHOUSE_COPILOT_GEMINI_MODEL,Env:WAREHOUSE_COPILOT_GEMINI_ENABLED -ErrorAction SilentlyContinue
+    $sandboxKey.Dispose()
+}
+```
+
+For handoff between independently launched terminals, Windows can store the secure string encrypted for the current user and machine. Enter the following at a local prompt. Keep the encrypted file in the user-local application directory outside the Git workspace. A one-off smoke run can use the prompt above.
+
+```powershell
+$settingsDir = Join-Path $env:LOCALAPPDATA 'WarehouseOS'
+New-Item -ItemType Directory -Force -Path $settingsDir | Out-Null
+$keyFile = Join-Path $settingsDir 'gemini-sandbox.dpapi'
+if (!(Test-Path -LiteralPath $keyFile)) {
+    Read-Host -Prompt 'Gemini sandbox API key' -AsSecureString |
+        ConvertFrom-SecureString | Set-Content -LiteralPath $keyFile -Encoding ascii
+}
+```
+
+To use that file in a dedicated Python launch shell, load the secure string with `$sandboxKey = (Get-Content -Raw -LiteralPath $keyFile).Trim() | ConvertTo-SecureString` and use the same `try/finally` block. Keep the provider key out of command arguments, source files, browser and Java environments, and Spring configuration. Python sends it in the HTTPS `x-goog-api-key` header. Error responses, stdout and audit rows contain bounded result codes and metadata.
+
+For the [running service](../ai-engine/README.md), a warehouse operator with `ai.configure` enables the warehouse policy via `PUT /model` with the current `If-Match` and `{"provider":"GEMINI","allowExternalClassification":true}`. Operators choose **Check intent labels with Gemini** in the Copilot panel for an individual turn. The standalone smoke exercises the adapter without changing warehouse policy.
+
+### Acceptance and failure codes
+
+The command uses the production provider adapter and nine synthetic requests. Seven requests check fixed labels for Wave Planner navigation, inventory, failed jobs, shipment, integration, Knowledge Center and a review-only proposal. Ambiguous and unauthorized requests are resolved locally without invoking the provider. The command reports the requested model, intent and tool labels, and elapsed milliseconds for each case. Missing configuration exits with code 2. A failed case exits with code 1. Successful output requires live calls for all seven provider cases.
+
+The signed gateway acceptance test also supports real provider verification on the isolated PostgreSQL test database. Start the loopback engine with an authorized sandbox key, then set `WAREHOUSE_TEST_COPILOT_GEMINI_MODEL` to the same model in the Maven test shell. Supply the engine port and shared internal bearer there. The fixture checks audited provider metadata, scoped navigation, cross-tenant and cross-warehouse refusal, denied evidence and blocked proposals after valid model responses. The normal local suite exercises the same permissions with deterministic routing and verifies the unconfigured-provider error.
+
+| Code | Meaning |
+| --- | --- |
+| `PROVIDER_UNCONFIGURED` | The Python process lacks the enabled key/model configuration. |
+| `PROVIDER_AUTH_REJECTED` | Google returned HTTP 401 or 403. Check authorization and sandbox restrictions. |
+| `PROVIDER_MODEL_UNAVAILABLE` | Google returned HTTP 404 for the selected model request. |
+| `PROVIDER_REQUEST_REJECTED` | Google returned HTTP 400. Check model support and adapter compatibility. |
+| `PROVIDER_TIMEOUT`, `PROVIDER_RATE_LIMIT`, `PROVIDER_UNAVAILABLE` | The request reached its deadline, Google returned 429, or the upstream request failed. |
+| `PROVIDER_INVALID_OUTPUT`, `PROVIDER_UNAPPROVED_SELECTION`, `PROVIDER_OUTPUT_LIMIT` | The output violated the schema, disagreed with the approved local labels, or exceeded the body cap. |
+
+Pytest injects HTTP fixtures to cover malformed responses and controlled provider errors. Live acceptance means the synthetic smoke and signed gateway checks ran against the configured model. Record real-provider results separately from those fixtures. See the [verification ledger](../DEVELOPMENT_STATUS.md).
