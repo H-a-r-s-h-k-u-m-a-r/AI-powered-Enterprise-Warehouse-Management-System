@@ -34,6 +34,8 @@ Phase 9 shares a per-position supply budget across every line in a wave plan. Re
 
 Phase 10 extends the work-task lifecycle with exclusive claims and replenishment dependencies. RF picks move committed stock into order-specific totes. Packing and staging then move the same stock while preserving the warehouse total. Domain functions reconcile protected counters to inventory and execution evidence in the same transaction. See the [Picking and packing contract](execution.md).
 
+Phase 11 links staged cartons to shipments, load tasks, outbound dock appointments, trailer visits, closure evidence and internal documents. Both dock directions share the warehouse lock and occupancy rules. The shipping transaction reconciles physical ledger deductions, protected fulfillment counters, audit and outbox against accepted scans and the current closure. Gate departure records dispatch after the required confirmations and manifest. See the [Shipping operating contract](shipping.md).
+
 ## Warehouse Copilot
 
 The React application will provide a chat entry point and contextual AI columns on operational pages, including wave risk, probable cause, and suggested actions. A request such as “Help me plan today's waves” resolves to a scoped intent, reads the relevant orders and warehouse policies through registered tools, and returns a draft plan with links to the corresponding WMS screens. Release, adjustment, retry, and shipment confirmation flow through authorized business APIs with explicit approval and audit records.
@@ -55,6 +57,8 @@ Phase 8 exposes warehouse-scoped demand, missing planner previews, inactive mast
 Phase 9 adds scoped planning and release findings, including stale revisions, stock and candidate evidence, missing reservations or tasks, and counter or outbox inconsistencies. The wave planner and operational pages expose stable scope and wave filters for later incident navigation. See the [Wave diagnostics contract](waves.md#events-and-diagnostics).
 
 Phase 10 adds scoped task, replenishment, pick, carton and staging diagnostics. Findings carry business references and correlation IDs to connect inventory moves, audit, confirmations and outbox events. See the [Execution diagnostics contract](execution.md#events-and-diagnostics).
+
+Phase 11 adds bounded shipping diagnostics for staging, loading, closure, stock posting, commitment completion, fulfillment, outbox and dispatch. The workspace exposes stable scoped navigation with deterministic diagnostic codes. See the [Shipping diagnostics contract](shipping.md#events-and-diagnostics).
 
 - **Stuck wave allocation** Correlate wave state, allocation progress and exceptions, inventory availability, job execution, and approved lock telemetry. Return the supporting observations, likely cause, and an authorized retry or escalation path.
 - **Load failing to close or dispatch** Compare assigned and loaded cartons, scan confirmations, shipment state, and integration events. Identify the missing transition and link to the relevant work item or approved recovery action.

@@ -175,7 +175,8 @@ function EditorPanel({ editor, root, close, saved }: {
     setError('')
     setErrors({})
     try {
-      const target = action.route.replace('{id}', encodeURIComponent(String(row?.id ?? values[action.routeField ?? ''] ?? '')))
+      const targetId = action.routeField ? values[action.routeField] : row?.id
+      const target = action.route.replace('{id}', encodeURIComponent(String(targetId ?? '')))
         .replace('{waveId}', encodeURIComponent(String(row?.wave_id ?? '')))
         .replace('{cartonId}', encodeURIComponent(String(row?.carton_id ?? '')))
         .replace('{taskId}', encodeURIComponent(String(row?.task_id ?? '')))
@@ -232,11 +233,17 @@ function RecordDetails({ root, view, id, close, link, audit }: {
   root: string; view: View; id: string; close: () => void; link: OperationsLink; audit?: string
 }) {
   const state = useData<Row>(root + '/' + view.path + '/' + id)
+  const documentText = root.startsWith('/api/v1/shipping/') && view.path === 'documents' ? state?.data?.content : undefined
   return <section className="table-panel master-editor" aria-label="Record details">
     <h2>{view.title} · Record {id}</h2>
     {state?.error ? <p role="alert">{state.error}</p> : !state?.data ? <p role="status">Loading record…</p>
-      : <dl className="ops-detail">{Object.entries(state.data).map(([field, value]) =>
+      : <dl className="ops-detail">{Object.entries(state.data).filter(([field]) => field !== 'content' || !documentText).map(([field, value]) =>
         <div key={field}><dt>{human(field)}</dt><dd>{plain(value)}</dd></div>)}</dl>}
+    {typeof documentText === 'string' && <section aria-label="Internal document">
+      <pre className="ops-document">{documentText}</pre>
+      <a download={'warehouseos-document-' + id + '.txt'}
+        href={'data:text/plain;charset=utf-8,' + encodeURIComponent(documentText)}>Download text</a>
+    </section>}
     <div className="editor-actions">
       <button type="button" onClick={close}>Close details</button>
       {audit && <Link to={audit + (state?.data?.correlation_id ? '&correlationId=' + state.data.correlation_id : '')}>Audit history</Link>}
@@ -249,18 +256,19 @@ function RecordDetails({ root, view, id, close, link, audit }: {
   </section>
 }
 
-function OpsList({ view, session, warehouse, link, area, availableViews, parent, initialRecord, waveId, planId }: {
+function OpsList({ view, session, warehouse, link, area, availableViews, parent, initialRecord, initialQuery, initialStatus, waveId, planId }: {
   view: View; session: Session; warehouse: Warehouse; link: OperationsLink
-  area: string; availableViews: View[]; parent?: string; initialRecord?: string; waveId?: string; planId?: string
+  area: string; availableViews: View[]; parent?: string; initialRecord?: string; initialQuery?: string; initialStatus?: string
+  waveId?: string; planId?: string
 }) {
   const root = warehouseUrl(area, warehouse.tenantId, warehouse.id)
   const isInbound = area === 'inbound'
   const inboundDiagnostics = isInbound && view.path === 'diagnostics'
   const [editor, setEditor] = useState<Editor>()
   const [record, setRecord] = useState(initialRecord)
-  const [search, setSearch] = useState('')
-  const [q, setQuery] = useState('')
-  const [status, setStatus] = useState('')
+  const [search, setSearch] = useState(initialQuery ?? '')
+  const [q, setQuery] = useState(initialQuery ?? '')
+  const [status, setStatus] = useState(initialStatus ?? '')
   const [page, setPage] = useState(0)
   const [refresh, setRefresh] = useState(0)
   const [notice, setNotice] = useState('')
@@ -400,6 +408,7 @@ export function OperationsWorkspace({ session, area, availableViews, render, rou
   const active = path ? visible.find(view => view.path === path) : visible.find(view => view.primary) ?? visible[0]
   const link: OperationsLink = (resource, parent, plan) => {
     const queryValue = area === 'outbound' && resource === 'order-details' || area === 'waves' && resource === 'waves'
+      || area === 'shipping' && ['shipment-details', 'load-details'].includes(resource)
       ? { record: parent }
       : area === 'waves' && !['selection-rules', 'allocation-rules', 'pick-locations', 'order-lines'].includes(resource)
         ? { waveId: parent } : { parent }
@@ -411,6 +420,8 @@ export function OperationsWorkspace({ session, area, availableViews, render, rou
   const planId = area === 'waves' ? searchParams.get('planId') ?? undefined : undefined
   const selectedRecord = searchParams.get('record') ?? undefined
   const record = selectedRecord && /^[1-9]\d{0,18}$/.test(selectedRecord) ? selectedRecord : undefined
+  const initialQuery = area === 'shipping' ? searchParams.get('q')?.slice(0, 100) : undefined
+  const initialStatus = area === 'shipping' ? searchParams.get('status')?.slice(0, 40) : undefined
   const title = human(area)
   return <div className="workspace">
     <aside className="sidebar"><nav aria-label={title}><h2>{title}</h2><ol>
@@ -434,9 +445,9 @@ export function OperationsWorkspace({ session, area, availableViews, render, rou
       {!warehouse && !choices ? <p role="status">Loading {area} warehouses…</p>
         : !warehouse ? <p className="state-panel">No {area} warehouse access.</p>
         : !active ? <p role="alert">This view is unavailable in the selected warehouse.</p>
-        : render?.({view: active, warehouse, session, link}) ?? <OpsList key={[warehouse.id, active.path, parent, record, waveId, planId].join('/')}
+        : render?.({view: active, warehouse, session, link}) ?? <OpsList key={[warehouse.id, active.path, parent, record, initialQuery, initialStatus, waveId, planId].join('/')}
           view={active} session={session} warehouse={warehouse} link={link} area={area} availableViews={availableViews}
-          parent={parent} initialRecord={record} waveId={waveId} planId={planId} />}
+          parent={parent} initialRecord={record} initialQuery={initialQuery} initialStatus={initialStatus} waveId={waveId} planId={planId} />}
     </main>
   </div>
 }

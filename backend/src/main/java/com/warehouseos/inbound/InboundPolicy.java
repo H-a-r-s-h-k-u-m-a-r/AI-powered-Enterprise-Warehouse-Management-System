@@ -109,6 +109,13 @@ class InboundPolicy {
             after = db.insert("config.location_profile", scope, changed);
         } else {
             match(revision, number(before, "version"));
+            if ("DOCK".equals(before.get("kind")) && (!"DOCK".equals(input.kind()) || !"ACTIVE".equals(input.status()))
+                    && db.count("""
+                        SELECT count(*) FROM inbound.dock_appointment WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                          AND dock_location_id=:location AND status='ARRIVED'
+                        """,scope,v("location",location))>0) {
+                throw conflict("Release the occupied dock before deactivating or repurposing it.");
+            }
             if (db.count("""
                     SELECT count(*) FROM putaway.putaway_assignment WHERE tenant_id = :tenant_id AND warehouse_id = :warehouse_id
                       AND destination_location_id = :location AND active

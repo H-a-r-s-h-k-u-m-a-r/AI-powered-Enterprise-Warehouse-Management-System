@@ -1,4 +1,4 @@
-# Removes only the dedicated inbound, inventory, wave and execution browser tenant fixtures.
+# Removes only the dedicated inbound, inventory, wave, execution and shipping browser tenants.
 param(
     [string]$PostgresBin = (Join-Path $env:ProgramFiles 'PostgreSQL\18\bin')
 )
@@ -27,6 +27,39 @@ CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
 SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$';
 DELETE FROM event.operation_key WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM event.outbox_event WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+DO $shipping$
+BEGIN
+    IF to_regclass('shipping.shipment') IS NOT NULL THEN
+        DELETE FROM transport.dispatch WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM transport.document WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM shipping.confirmation_failure WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM shipping.confirmation_line WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM shipping.confirmation WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM shipping.exception WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM loading.reopening WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM loading.closure WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM yard.trailer_seal WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM loading.verification_finding WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM loading.verification WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM loading.scan WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM loading.assignment WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM loading.load_shipment WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM loading.load_header WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM shipping.tracking_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM shipping.shipment_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM shipping.shipment_line WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM shipping.shipment_carton WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM shipping.shipment WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM shipping.policy WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM yard.visit_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM yard.gate_transaction WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM inbound.dock_appointment WHERE direction='OUTBOUND' AND tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM yard.trailer_visit WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM yard.gate WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM yard.trailer WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+END
+$shipping$;
 DO $execution$
 BEGIN
     IF to_regclass('packing.staging_confirmation') IS NOT NULL THEN
@@ -121,6 +154,7 @@ BEGIN
         DELETE FROM outbound.outbound_order WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
         DELETE FROM config.outbound_policy WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
         DELETE FROM master.customer_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM master.carrier_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
         DELETE FROM master.address_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
     END IF;
     IF to_regclass('inventory.demand_reference') IS NOT NULL THEN

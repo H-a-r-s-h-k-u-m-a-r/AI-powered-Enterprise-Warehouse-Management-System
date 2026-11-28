@@ -161,6 +161,7 @@ th:last-child { text-align: right; }
 .ops-detail { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .85rem 1.2rem; }
 .ops-detail dt { font-weight: 600; }
 .ops-detail dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+.ops-document { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .outbound-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); }
 .outbound-filters .editor-actions { align-self: end; flex-wrap: wrap; }
 .outbound-selection { align-items: center; flex-wrap: wrap; margin-block: 1rem; }

@@ -196,7 +196,7 @@ class OutboundOrders {
         long id = number(order,"id");
         if (db.count("""
                 SELECT count(*) FROM outbound.order_fulfillment WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
-                  AND order_id=:id AND planned_quantity+allocated_quantity>0
+                  AND order_id=:id AND planned_quantity+allocated_quantity>shipped_quantity
                 """,scope,v("id",id))>0
                 || db.count("""
                 SELECT count(*) FROM outbound.order_release_request WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id

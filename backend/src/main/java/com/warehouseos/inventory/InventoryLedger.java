@@ -179,6 +179,38 @@ public class InventoryLedger {
         return after;
     }
 
+    public Map<String,Object> moveForLoad(Scope scope,long balance,long destination,long assignment,boolean unload) {
+        requireExecution(scope,unload?"shipping.unload":"shipping.load");
+        var before=outboundPosition(scope,balance);
+        unlocked(scope,destination,null);
+        requireNoMovement(scope,balance);
+        if (number(before,"location_id")==destination || decimal(before,"quantity").signum()<=0) {
+            throw conflict("Loading requires a distinct physical destination and a positive carton balance.");
+        }
+        var after=db.revise("inventory.inventory_balance",scope,before,v("location_id",destination));
+        record(scope,before,after,"MOVE",unload?"unloading":"loading",assignment,null);
+        return after;
+    }
+
+    public Map<String,Object> shipOutbound(Scope scope,long balance,long fromDock,long cartonLpn,BigDecimal quantity,long confirmation) {
+        requireExecution(scope,"shipping.confirm");
+        var source=outboundPosition(scope,balance);
+        if (number(source,"location_id")!=fromDock || number(source,"lpn_id")!=cartonLpn
+                || quantity.signum()<=0 || quantity.compareTo(decimal(source,"quantity"))!=0) {
+            throw conflict("Shipment requires the exact loaded carton position.");
+        }
+        var serials=db.rows("""
+                SELECT code FROM inventory.inventory_serial WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                  AND detail_id=:id AND status='STOCK' ORDER BY code
+                """,scope,v("id",source.get("detail_id"))).stream().map(row->(String)row.get("code")).toList();
+        removeSerials(scope,source,quantity,serials,null);
+        change(scope,source,quantity.negate(),"SHIP","shipment_confirmation",confirmation,null);
+        return db.one("""
+                SELECT * FROM inventory.inventory_transaction WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                  AND balance_id=:balance AND action='SHIP' AND reference_type='shipment_confirmation' AND reference_id=:proof
+                """,scope,v("balance",balance,"proof",confirmation),"Shipment ledger transaction");
+    }
+
     void returnPick(Scope scope, Map<String,Object> original, long toteBalance, BigDecimal quantity, List<String> serials, long proof) {
         var from = outboundPosition(scope, toteBalance);
         if (number(from, "item_id")!=number(original, "item_id") || !java.util.Objects.equals(from.get("lot_id"), original.get("lot_id"))

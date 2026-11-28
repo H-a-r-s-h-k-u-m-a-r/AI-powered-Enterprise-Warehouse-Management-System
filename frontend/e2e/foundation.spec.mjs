@@ -339,6 +339,12 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
     await expect(viewer.getByRole('button', { name: 'Generate carton label' })).toHaveCount(0)
     await viewer.goto('/execution/rf-picking?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
+    await viewer.goto('/shipping/shipments?tenant=' + tenant + '&warehouse=' + permitted)
+    await expect(viewer.getByRole('heading', { name: 'Shipment Planner', exact: true })).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Create shipment', exact: true })).toHaveCount(0)
+    await expect(viewer.getByRole('link', { name: 'Shipping Diagnostics' })).toHaveCount(0)
+    await viewer.goto('/shipping/dispatch?tenant=' + tenant + '&warehouse=' + restricted)
+    await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
   } finally {
     await context.close()
     if (grantPath) expect((await request.delete(grantPath)).status()).toBe(204)
@@ -346,8 +352,8 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
   }
 })
 
-test('receives, allocates, picks, packs and stages real stock through authenticated workflows', async ({ page, protectedApi: request }) => {
-  test.setTimeout(300_000)
+test('receives, allocates, picks, packs, ships and dispatches real stock through authenticated workflows', async ({ page, protectedApi: request }) => {
+  test.setTimeout(360_000)
   const records = []
   const prefix = 'IN_E2E_' + randomUUID().slice(0, 8).toUpperCase()
   const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, 'Inbound verification tenant')
@@ -546,7 +552,8 @@ test('receives, allocates, picks, packs and stages real stock through authentica
   const day = new Date().toISOString().slice(0, 10)
   const order = await command('POST', outbound + '/orders', {
     code: 'BROWSER-WAVE-DEMAND', header: { type: 'CUSTOMER', priority: 'HIGH', serviceLevel: 'STANDARD',
-      customer: 'BUYER', destination: 'DEST', eventCode: 'BROWSER', requestedShipDate: day, lateShipDate: day },
+      customer: 'BUYER', destination: 'DEST', eventCode: 'BROWSER', requestedShipDate: day,
+      lateShipDate: new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) },
     lines: [{ lineReference: '1', item: 'LIVE-SKU', uom: 'EA', quantity: '1' }],
   }, { 'Idempotency-Key': randomUUID() })
   // A body is optional for this state transition.
@@ -694,6 +701,96 @@ test('receives, allocates, picks, packs and stages real stock through authentica
   expect([progress.allocated_quantity, progress.picked_quantity, progress.packed_quantity, progress.staged_quantity]).toEqual(['1', '1', '1', '1'])
   const stocks = await command('GET', root + '/inventory-balances')
   expect(stocks.items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(1)
+
+  const shipping = '/api/v1/shipping/tenants/' + tenant + '/warehouses/' + warehouse
+  const carrier = await createMaster('/carriers', { code: 'LOCAL-CARRIER', name: 'Local carrier' })
+  const gateLocation = await createFixture(request, records, locations, 'SHIP-GATE', 'Shipping gate')
+  const dock = await createFixture(request, records, locations, 'SHIP-DOCK', 'Shipping dock')
+  const initialMatch = { 'If-Match': '"0"' }
+  await command('PUT', root + '/location-profiles/' + dock, {
+    kind: 'DOCK', priority: 1, status: 'ACTIVE', hazmatAllowed: false,
+  }, initialMatch)
+  const gate = await command('PUT', shipping + '/gates/' + gateLocation, { active: true }, initialMatch)
+  await page.goto('/shipping/gates' + scope)
+  await edit('Edit gate', 'Save changes', async form => await expect(form.getByLabel('Active', { exact: true })).toBeChecked())
+  expect((await command('GET', shipping + '/gates/' + gate.id)).version).toBe('1')
+  const trailer = await command('POST', shipping + '/trailers', {
+    code: 'BROWSER-TRAILER', carrierId: carrier, equipment: 'DRY', maxWeightG: 100_000,
+    maxVolumeMm3: 1_000_000_000, lengthMm: 1000, widthMm: 1000, heightMm: 1000,
+    hazmatAllowed: false, palletAllowed: true,
+  })
+  const visit = await command('POST', shipping + '/visits', { trailerId: trailer.id, gateId: gate.id },
+    { 'Idempotency-Key': randomUUID() })
+  const now = Date.now()
+  const startsAt = new Date(now).toISOString()
+  const endsAt = new Date(now + 30 * 60_000).toISOString()
+  const slot = await command('POST', shipping + '/appointments', {
+    visitId: visit.id, dockLocationId: dock, startsAt, endsAt,
+  })
+  await command('POST', shipping + '/appointments/' + slot.id + '/activate', undefined, initialMatch)
+  await command('PUT', shipping + '/policies', { allowPartial: false, requireSeal: true, requireManifest: true }, initialMatch)
+
+  await page.goto('/shipping/shipments' + scope)
+  await expect(page.locator('[data-navigation-id="OUTBOUND_SHIPMENT_PLANNER"]')).toBeVisible()
+  await edit('Create shipment', 'Save changes', async form => {
+    await form.getByLabel('Shipment code').fill('BROWSER-SHIP')
+    await form.getByLabel('Carrier', { exact: true }).selectOption(carrier)
+    const localMinute = await page.evaluate(([start, end]) => [start, end].map(value => {
+      const time = new Date(value)
+      time.setMinutes(time.getMinutes() - time.getTimezoneOffset())
+      return time.toISOString().slice(0, 16)
+    }), [startsAt, endsAt])
+    await form.getByLabel('Window start (local time)').fill(localMinute[0])
+    await form.getByLabel('Window end (local time)').fill(localMinute[1])
+    await form.getByLabel('Staged carton', { exact: true }).selectOption(carton.id)
+  })
+  const { items: [shipment] } = await command('GET', shipping + '/shipments?q=BROWSER-SHIP')
+  await page.goto('/shipping/loads' + scope)
+  await edit('Create manual load', 'Save changes', async form => {
+    await form.getByLabel('Load code').fill('BROWSER-LOAD')
+    await form.getByLabel('Active outbound dock appointment', { exact: true }).selectOption(slot.id)
+    await form.getByLabel('Shipment', { exact: true }).selectOption(shipment.id)
+  })
+  const { items: [load] } = await command('GET', shipping + '/loads?q=BROWSER-LOAD')
+  await page.goto('/shipping/rf-loading' + scope)
+  await edit('RF load carton', 'Save scan', async form => {
+    const trailerScan = form.getByLabel('Scan trailer')
+    const dockScan = form.getByLabel('Scan dock')
+    await expect(trailerScan).toBeFocused()
+    await trailerScan.fill('BROWSER-TRAILER')
+    await trailerScan.press('Enter')
+    await expect(dockScan).toBeFocused()
+    await dockScan.fill('SHIP-DOCK')
+    await form.getByLabel('Scan carton or pallet').fill('C-' + carton.id)
+  })
+  const loaded = await command('GET', shipping + '/loads/' + load.id)
+  expect(loaded.loaded_quantity).toBe('1')
+  expect((await command('GET', root + '/inventory-balances')).items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(1)
+  await page.goto('/shipping/load-verification' + scope)
+  await edit('Verify load', 'Save changes')
+  await expect(row(page, 'BROWSER-LOAD')).toContainText('Yes')
+  await page.goto('/shipping/trailer-closure' + scope)
+  await edit('Close trailer', 'Save scan', form => form.getByLabel('Seal number').fill('BROWSER-GATE-SEAL'))
+  await expect(row(page, 'BROWSER-LOAD')).toContainText('CLOSED')
+  await page.goto('/shipping/shipment-confirmation' + scope)
+  await edit('Confirm shipment', 'Save changes', form => form.getByLabel('Confirm that physical stock should be deducted').check())
+  expect((await command('GET', shipping + '/order-progress/' + order.id)).status).toBe('SHIPPED')
+  expect((await command('GET', root + '/inventory-balances')).items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(0)
+  await page.goto('/shipping/documents' + scope)
+  await edit('Generate internal document', 'Save changes', form => form.getByLabel('Load', { exact: true }).selectOption(load.id))
+  await row(page, 'LOAD_MANIFEST').getByRole('button', { name: 'View record' }).click()
+  await expect(page.getByRole('region', { name: 'Internal document' })).toContainText('BROWSER-GATE-SEAL')
+  await expect(page.getByRole('link', { name: 'Download text' })).toBeVisible()
+  await page.goto('/shipping/dispatch' + scope)
+  await edit('Dispatch trailer', 'Save scan', async form => {
+    await form.getByLabel('Departure gate', { exact: true }).selectOption(gate.id)
+    await form.getByLabel('Seal number').fill('BROWSER-GATE-SEAL')
+  })
+  await expect(row(page, 'BROWSER-LOAD')).toContainText('DISPATCHED')
+  expect((await command('GET', execution + '/wave-progress/' + executionWave.id)).status).toBe('COMPLETED')
+  expect((await command('GET', root + '/inventory-balances')).items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(0)
+  await page.goto('/shipping/diagnostics' + scope + '&status=CONFIRMED_WITHOUT_DISPATCH')
+  await expect(page.getByText('No records in this view.')).toBeVisible()
 })
 
 test('creates outbound demand, previews selected orders and reviews a live import batch', async ({ page, protectedApi: request }) => {

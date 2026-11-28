@@ -69,6 +69,13 @@
 - Passed 62 backend tests, seven authenticated Edge tests, both builds and both bounded diagnostic queries. The disposable V2–V38 upgrade preserved seeded records. The development database remains at V2.
 - Progress is 16 of 24 verified groups, or 66.7%. Loading and shipping is next. Carrier certification, printer integration, external event delivery, and Copilot remain pending.
 
+## Phase 11 — Enterprise Loading, Shipping and Dispatch
+
+- V39–V45 add scoped shipments, load planning, shared dock occupancy, trailer visits, RF loading and unloading, verification, closures, physical stock deduction, internal documents, dispatch and diagnostics.
+- Loading preserves physical stock. Confirmation applies one exact ledger deduction per loaded content balance and commits protected fulfillment, audit and outbox together. Gate departure releases the dock without a further stock posting.
+- Passed 62 backend tests, seven authenticated Edge tests, both builds and both bounded SQL queries on 2026-11-28 IST. The seeded V2–V45 upgrade passed. The development database remained at V2, acceptance fixtures were removed and test services stopped.
+- Progress is 17 of 24 verified groups, or 70.8%. The next milestone is integrations and scheduled jobs. Carrier delivery, physical printing, route optimization and AI remain pending.
+
 ## Planned
 
 - Production identity configuration, monitoring, and warehouse policies.

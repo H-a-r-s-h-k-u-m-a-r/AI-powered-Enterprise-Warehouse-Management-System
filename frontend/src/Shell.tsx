@@ -14,6 +14,7 @@ import { outboundViews } from './outboundViews'
 import { WaveWorkspace } from './Waves'
 import { waveViews } from './waveViews'
 import { executionViews } from './executionViews'
+import { shippingViews } from './shippingViews'
 
 type LoginState =
   | { status: 'loading' }
@@ -77,9 +78,10 @@ export function Shell() {
   const outbound = session && outboundViews.some(view => hasPermission(session, view.permission))
   const waves = session && waveViews.some(view => hasPermission(session, view.permission))
   const execution = session && executionViews.some(view => hasPermission(session, view.permission))
+  const shipping = session && shippingViews.some(view => hasPermission(session, view.permission))
   const start = catalog ? '/catalog' : master ? '/master' : inventory ? '/inventory'
     : inbound ? '/inbound' : outbound ? '/outbound' : waves ? '/outbound/waves/planner'
-      : execution ? '/execution' : iam ? '/access/users' : audit ? '/audit' : '/access-unavailable'
+      : execution ? '/execution' : shipping ? '/shipping' : iam ? '/access/users' : audit ? '/audit' : '/access-unavailable'
 
   return <>
     <header className="topbar">
@@ -92,6 +94,7 @@ export function Shell() {
         {outbound && <NavLink to="/outbound">Outbound</NavLink>}
         {waves && <NavLink to="/outbound/waves/planner">Waves</NavLink>}
         {execution && <NavLink to="/execution">Execution</NavLink>}
+        {shipping && <NavLink to="/shipping">Shipping</NavLink>}
         {iam && <NavLink to="/access/users">Identity and access</NavLink>}
         {audit && <NavLink to="/audit">Audit history</NavLink>}
       </nav>}
@@ -141,6 +144,10 @@ export function Shell() {
       {execution && <>
         <Route path="/execution" element={<OperationsWorkspace session={session} area="execution" availableViews={executionViews} />} />
         <Route path="/execution/:view" element={<OperationsWorkspace session={session} area="execution" availableViews={executionViews} />} />
+      </>}
+      {shipping && <>
+        <Route path="/shipping" element={<OperationsWorkspace session={session} area="shipping" availableViews={shippingViews} />} />
+        <Route path="/shipping/:view" element={<OperationsWorkspace session={session} area="shipping" availableViews={shippingViews} />} />
       </>}
       {iam && <>
         <Route path="/access/users" element={<IdentityScreen key="users" view="users" />} />

@@ -154,7 +154,7 @@ public class OutboundEligibility {
             flag(checks,"UNRESOLVED_EXCEPTION","BLOCK","Resolve the blocking operational exception.",null);
         }
         if (exists(scope,"outbound.order_release_request","status IN ('REQUESTED','RELEASED')",id)
-                || exists(scope,FULFILLMENT,"planned_quantity+allocated_quantity>0",id)) {
+                || exists(scope,FULFILLMENT,"planned_quantity+allocated_quantity>shipped_quantity",id)) {
             flag(checks,"PLANNING_COMMITMENT_EXISTS","BLOCK","This order already has downstream commitments.",null);
         }
         if (!active(scope,"master.customer_master",OutboundData.id(order,"customer_id"))

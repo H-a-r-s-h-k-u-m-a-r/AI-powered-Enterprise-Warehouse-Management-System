@@ -1046,6 +1046,230 @@ class InboundAcceptanceTest {
         }
         assertThat(json(call("GET", execution + "/diagnostics?status=MISSING_EXECUTION_EVENT", null, null, null), 200)
                 .getJSONArray("items").getJSONObject(0).getString("detail")).contains("carton.staged");
+        var picks = json(call("GET", execution + "/pick-confirmations", null, null, null), 200).getJSONArray("items");
+        long remainingPick = 0;
+        for (int index=0;index<picks.length();index++) {
+            var pick=picks.getJSONObject(index);
+            if (pick.getLong("id")!=confirmedPick && "3".equals(pick.getString("quantity"))) remainingPick=pick.getLong("id");
+        }
+        assertThat(remainingPick).isPositive();
+        long next = json(call("POST", execution + "/cartons", Map.of("code", "BOX-02", "sessionId", session, "cartonTypeId", type),
+                null, "next-box"), 200).getLong("id");
+        scan.put("pickConfirmationId", remainingPick);
+        scan.put("quantity", "3");
+        json(call("POST", execution + "/cartons/" + next + "/pack", scan, "\"0\"", "next-pack"), 200);
+        json(call("POST", execution + "/cartons/" + next + "/seal",
+                Map.of("seal","SEAL-02","weightG","42","lengthMm","52","widthMm","22","heightMm","22"), "\"1\"", "next-seal"), 200);
+        long secondStage = catalog("/api/v1/warehouses/" + fixture.warehouse() + "/zones/" + fixture.zone() + "/locations", "STAGE2");
+        json(call("PUT", execution + "/locations/" + secondStage, Map.of("kind","STAGING","capacity","3",
+                "hazmatAllowed",false,"active",true,"destinationCode","SHIP"), "\"0\"", null), 200);
+        long nextStage = json(call("POST", execution + "/staging", Map.of("cartonId",next,"destinationLocationId",secondStage),
+                "\"2\"", "next-stage"), 200).getLong("id");
+        json(call("POST", execution + "/staging/" + nextStage + "/confirm", Map.of("carton","C-" + next,"destination","STAGE2"),
+                "\"0\"", "next-stage-confirm"), 200);
+        verifyDispatch(fixture, order, monitor.getLong("id"), carton, next);
+    }
+
+    private record LoadingSlot(long id, String trailer, String dock) {}
+
+    private LoadingSlot loadingSlot(Fixture fixture, String root, long carrier, long gate, String suffix, int weight,
+            String start, String end) throws Exception {
+        String trailer = "TRAILER-" + suffix, dock = "DOCK-" + suffix;
+        long dockId = location(fixture, dock, "DOCK", null);
+        long trailerId = json(call("POST", root + "/trailers", Map.of("code",trailer,"carrierId",carrier,"equipment","DRY",
+                "maxWeightG",weight,"maxVolumeMm3",1_000_000_000,"lengthMm",1000,"widthMm",1000,"heightMm",1000,
+                "hazmatAllowed",false,"palletAllowed",true), null, null), 200).getLong("id");
+        long visit = json(call("POST", root + "/visits", Map.of("trailerId",trailerId,"gateId",gate), null, "arrive-" + suffix), 200).getLong("id");
+        long slot = json(call("POST", root + "/appointments",
+                Map.of("visitId",visit,"dockLocationId",dockId,"startsAt",start,"endsAt",end), null, null), 200).getLong("id");
+        assertThat(call("POST", fixture.path() + "/appointments",
+                Map.of("trailerReference","IN-" + suffix,"dockLocationId",dockId,"startsAt",start,"endsAt",end), null, null)
+                .statusCode()).isEqualTo(409);
+        json(call("POST", root + "/appointments/" + slot + "/activate", null, "\"0\"", null), 200);
+        return new LoadingSlot(slot,trailer,dock);
+    }
+
+    private void verifyDispatch(Fixture fixture, long order, long wave, long first, long next) throws Exception {
+        long tenant=fixture.tenant(), warehouse=fixture.warehouse();
+        String root="/api/v1/shipping/tenants/" + tenant + "/warehouses/" + warehouse;
+        String outbound="/api/v1/outbound/tenants/" + tenant + "/warehouses/" + warehouse;
+        json(call("PUT",outbound + "/policy",Map.ofEntries(Map.entry("timeZone","UTC"),Map.entry("planningDays",7),
+                Map.entry("requireRoute",false),Map.entry("maxPriorityRank",4),Map.entry("lateShipAction","WARN"),
+                Map.entry("allowPartial",true),Map.entry("shortageAction","BACKORDER"),Map.entry("allowSplit",true),
+                Map.entry("allowBackorder",true),Map.entry("ageWarningDays",7)),"\"0\"",null),200);
+        json(call("PUT", root + "/policies", Map.of("allowPartial",true,"requireSeal",true,"requireManifest",true), "\"0\"", null), 200);
+        long carrier=master("/api/v1/master/tenants/" + tenant + "/carriers", Map.of("code","HAUL","name","Local Hauler"));
+        long gateLocation=catalog("/api/v1/warehouses/" + warehouse + "/zones/" + fixture.zone() + "/locations","SHIP-GATE");
+        long gate=json(call("PUT",root + "/gates/" + gateLocation,Map.of("active",true),"\"0\"",null),200).getLong("id");
+        var timestamp=java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        var start=timestamp.minusSeconds(3);
+        if (!start.toLocalDate().equals(timestamp.toLocalDate())) start=timestamp.toLocalDate().atStartOfDay().atOffset(java.time.ZoneOffset.UTC);
+        String starts=start.toString(), ends=timestamp.plusMinutes(20).toString();
+        var small=loadingSlot(fixture,root,carrier,gate,"SMALL",30,starts,ends);
+        var left=loadingSlot(fixture,root,carrier,gate,"LEFT",100_000,starts,ends);
+        var right=loadingSlot(fixture,root,carrier,gate,"RIGHT",100_000,starts,ends);
+        var input=Map.of("code","OUT-SHIP","carrierId",carrier,"cartonIds",List.of(first,next),"startsAt",starts,"endsAt",ends,"allowPartial",true);
+        long ship=json(call("POST",root + "/shipments",input,null,"shipment-one"),200).getLong("id");
+        assertThat(json(call("POST",root + "/shipments",input,null,"shipment-one"),200).getLong("id")).isEqualTo(ship);
+        assertThat(call("POST",root + "/shipments",input,null,"different-shipment").statusCode()).isEqualTo(409);
+        assertThat(call("POST",root + "/loads",Map.of("code","TOO-SMALL","appointmentId",small.id(),"shipmentIds",List.of(ship)),
+                null,"capacity").statusCode()).isEqualTo(409);
+        LoadingSlot active, alternate;
+        JSONObject created;
+        try (var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var a=pool.submit(() -> call("POST",root + "/loads",Map.of("code","LOAD-L","appointmentId",left.id(),
+                    "shipmentIds",List.of(ship)),null,"load-left"));
+            var b=pool.submit(() -> call("POST",root + "/loads",Map.of("code","LOAD-R","appointmentId",right.id(),
+                    "shipmentIds",List.of(ship)),null,"load-right"));
+            var l=a.get();
+            var r=b.get();
+            assertThat(List.of(l.statusCode(),r.statusCode())).containsExactlyInAnyOrder(200,409);
+            active=l.statusCode()==200?left:right;
+            alternate=l.statusCode()==200?right:left;
+            created=json(l.statusCode()==200?l:r,200);
+        }
+        long load=created.getLong("id");
+        String batch=root + "/loads/" + load;
+        String shipment=root + "/shipments/" + ship;
+        var missing=json(call("POST",batch + "/verify",null,revision(batch),null),200);
+        assertThat(missing.getBoolean("passed")).isFalse();
+        assertThat(call("POST",batch + "/close",Map.of("verificationId",missing.getLong("id"),"seal","TR-SEAL"),
+                revision(batch),"missing").statusCode()).isEqualTo(409);
+        assertThat(call("POST",batch + "/rf/load", Map.of("trailer","WRONG","dock",active.dock(),"carton","C-" + first),
+                revision(batch),"wrong-trailer").statusCode()).isEqualTo(400);
+        assertThat(call("POST",batch + "/rf/load", Map.of("trailer",active.trailer(),"dock",active.dock(),"carton","WRONG"),
+                revision(batch),"wrong-carton").statusCode()).isEqualTo(400);
+        var scan=Map.of("trailer",active.trailer(),"dock",active.dock(),"carton","C-" + first);
+        String revision=revision(batch);
+        var accepted=json(call("POST",batch + "/rf/load",scan,revision,"first-load"),200);
+        assertThat(json(call("POST",batch + "/rf/load",scan,revision,"first-load"),200).getLong("id")).isEqualTo(accepted.getLong("id"));
+        assertThat(call("POST",batch + "/rf/load",scan,revision(batch),"duplicate-scan").statusCode()).isEqualTo(409);
+        json(call("POST",batch + "/rf/unload",Map.of("trailer",active.trailer(),"dock",active.dock(),"carton","C-" + first,
+                "reason","Reload from staging"),revision(batch),"unload"),200);
+        json(call("POST",batch + "/rf/load",scan,revision(batch),"reload"),200);
+        var assignments=json(call("GET",root + "/load-assignments?parent=" + load,null,null,null),200).getJSONArray("items");
+        long remove=0;
+        for (int index=0;index<assignments.length();index++) {
+            var assignment=assignments.getJSONObject(index);
+            if (assignment.getLong("carton_id")==next) remove=assignment.getLong("id");
+        }
+        assertThat(remove).isPositive();
+        json(call("POST",batch + "/short",Map.of("assignmentId",remove,"reason","Release the delayed carton into a later shipment"),
+                revision(batch),"short"),200);
+        assertStock(fixture,"8");
+        var issue=json(call("POST",batch + "/exceptions",Map.of("code","DAMAGED","description","Damage inspection required"),
+                revision(batch),null),200);
+        assertThat(json(call("POST",batch + "/verify",null,revision(batch),null),200).getBoolean("passed")).isFalse();
+        json(call("POST",root + "/exceptions/" + issue.getLong("id") + "/resolve",Map.of("reason","Inspected and cleared"),
+                "\"0\"",null),200);
+        closeForDispatch(batch,"FIRST-CLOSE","before-reopen");
+        assertThat(call("POST",batch + "/rf/unload",Map.of("trailer",active.trailer(),"dock",active.dock(),"carton","C-" + first,
+                "reason","Trailer is closed"),revision(batch),"closed-unload").statusCode()).isEqualTo(409);
+        json(call("POST",batch + "/reopen",Map.of("reason","Supervisor inspected the closure"),revision(batch),"reopen"),200);
+        closeForDispatch(batch,"TR-SEAL","first");
+        assertThat(call("POST",batch + "/dispatch",Map.of("gateId",gate,"seal","TR-SEAL"),revision(batch),"too-early")
+                .statusCode()).isEqualTo(409);
+        assertThat(as(System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN"),"POST",shipment + "/confirm",Map.of("confirmed",true),
+                revision(shipment),"denied").statusCode()).isEqualTo(403);
+        assertThat(call("GET","/api/v1/shipping/tenants/" + tenant + "/warehouses/" + Long.MAX_VALUE + "/loads",null,null,null)
+                .statusCode()).isIn(403,404);
+        assertThat(call("GET","/api/v1/shipping/tenants/" + Long.MAX_VALUE + "/warehouses/" + warehouse + "/loads",null,null,null)
+                .statusCode()).isIn(403,404);
+        try (var owner=DriverManager.getConnection(System.getenv("WAREHOUSE_DB_URL"),System.getenv("WAREHOUSE_MIGRATION_USER"),
+                System.getenv("WAREHOUSE_MIGRATION_PASSWORD"))) {
+            assertThat(owner.getCatalog()).isEqualTo("warehouse_os_test");
+            fault(owner,"UPDATE outbound.order_fulfillment SET shipped_quantity=1 WHERE tenant_id=? AND order_id=?",tenant,order);
+            try {
+                assertThat(json(call("GET",root + "/diagnostics?status=SHIPPED_WITHOUT_DEDUCTION",null,null,null),200)
+                        .getLong("totalElements")).isEqualTo(1);
+                assertThat(call("POST",shipment + "/confirm",Map.of("confirmed",true),revision(shipment),"forced-rollback")
+                        .statusCode()).isEqualTo(409);
+                assertStock(fixture,"8");
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM shipping.confirmation WHERE tenant_id=?",Long.class,tenant)).isZero();
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.inventory_transaction WHERE tenant_id=? AND action='SHIP'",
+                        Long.class,tenant)).isZero();
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM event.outbox_event WHERE tenant_id=? AND event_type='shipment.confirmed'",
+                        Long.class,tenant)).isZero();
+            } finally {
+                fault(owner,"UPDATE outbound.order_fulfillment SET shipped_quantity=0 WHERE tenant_id=? AND order_id=?",tenant,order);
+            }
+        }
+        String shipRevision=revision(shipment);
+        try (var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var firstRequest=pool.submit(() -> call("POST",shipment + "/confirm",Map.of("confirmed",true),shipRevision,"confirm-first"));
+            var retryRequest=pool.submit(() -> call("POST",shipment + "/confirm",Map.of("confirmed",true),shipRevision,"confirm-first"));
+            assertThat(json(firstRequest.get(),200).getLong("id")).isEqualTo(json(retryRequest.get(),200).getLong("id"));
+        }
+        assertThat(call("POST",shipment + "/confirm",Map.of("confirmed",true),shipRevision,"different-key").statusCode()).isEqualTo(412);
+        assertStock(fixture,"6");
+        assertThat(json(call("GET",root + "/order-progress/" + order,null,null,null),200).getString("status")).isEqualTo("PARTIALLY_SHIPPED");
+        assertThat(jdbc.queryForObject("SELECT status FROM wave.wave_header WHERE id=?",String.class,wave)).isEqualTo("RELEASED");
+        assertThat(call("POST",batch + "/reopen",Map.of("reason","Already shipped"),revision(batch),"reopen-shipped").statusCode()).isEqualTo(409);
+        assertThat(json(call("GET",root + "/diagnostics?status=CONFIRMED_WITHOUT_DISPATCH",null,null,null),200)
+                .getLong("totalElements")).isEqualTo(1);
+        dispatch(root,batch,load,gate,"TR-SEAL","first");
+        assertStock(fixture,"6");
+
+        long second=json(call("POST",root + "/shipments",Map.of("code","OUT-FINAL","carrierId",carrier,"cartonIds",List.of(next),
+                "startsAt",starts,"endsAt",ends,"allowPartial",false),null,"second-ship"),200).getLong("id");
+        long nextLoad=json(call("POST",root + "/loads",Map.of("code","LOAD-FINAL","appointmentId",alternate.id(),
+                "rule",Map.of("destination","SHIP","serviceLevel","STANDARD","maxShipments",10)),null,"rule-load"),200).getLong("id");
+        String nextBatch=root + "/loads/" + nextLoad;
+        json(call("POST",nextBatch + "/rf/load",Map.of("trailer",alternate.trailer(),"dock",alternate.dock(),"carton","C-" + next),
+                revision(nextBatch),"load-final"),200);
+        closeForDispatch(nextBatch,"FINAL-SEAL","final");
+        var finalShip=root + "/shipments/" + second;
+        json(call("POST",finalShip + "/confirm",Map.of("confirmed",true),revision(finalShip),"confirm-final"),200);
+        dispatch(root,nextBatch,nextLoad,gate,"FINAL-SEAL","final");
+        for (String kind : List.of("CARTON_MANIFEST","PACKING_LIST","SHIPMENT_SUMMARY","DISPATCH_SUMMARY","BILL_OF_LADING_DRAFT")) {
+            var document=json(call("POST",root + "/documents",Map.of("loadId",nextLoad,"documentType",kind),null,kind),200);
+            assertThat(document.getString("document_type")).isEqualTo(kind);
+            assertThat(document.getString("content")).contains("LOAD-FINAL","FINAL-SEAL","OUT-FINAL");
+        }
+        assertStock(fixture,"3");
+        assertThat(json(call("GET",root + "/order-progress/" + order,null,null,null),200).getString("status")).isEqualTo("SHIPPED");
+        assertThat(jdbc.queryForObject("SELECT status FROM wave.wave_header WHERE id=?",String.class,wave)).isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM wave.order_commitment WHERE tenant_id=? AND active",Long.class,tenant)).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.reservation WHERE tenant_id=? AND status='ACTIVE'",Long.class,tenant)).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM shipping.confirmation s JOIN audit.audit_event a
+                  ON a.tenant_id=s.tenant_id AND a.warehouse_id=s.warehouse_id AND a.correlation_id=s.correlation_id
+                  AND a.action='CONFIRM' AND a.entity_type='shipment' AND a.actor_id=s.actor_id
+                JOIN event.outbox_event e ON e.tenant_id=s.tenant_id AND e.warehouse_id=s.warehouse_id
+                  AND e.correlation_id=s.correlation_id AND e.aggregate_id=s.shipment_id AND e.event_type='shipment.confirmed'
+                WHERE s.tenant_id=?
+                """,Long.class,tenant)).isEqualTo(2);
+        assertThat(json(call("GET",root + "/diagnostics",null,null,null),200).getLong("totalElements")).isZero();
+        String execution="/api/v1/execution/tenants/" + tenant + "/warehouses/" + warehouse;
+        assertThat(json(call("GET",execution + "/diagnostics?parent=" + wave + "&status=INCONSISTENT_WAVE_COUNTERS",
+                null,null,null),200).getLong("totalElements")).isZero();
+        assertThat(json(call("GET",execution + "/diagnostics?parent=" + wave + "&status=MISSING_EXECUTION_EVENT",
+                null,null,null),200).getJSONArray("items").toString()).contains("carton.staged");
+    }
+
+    private String revision(String path) throws Exception {
+        return "\"" + json(call("GET",path,null,null,null),200).getLong("version") + "\"";
+    }
+
+    private void assertStock(Fixture fixture,String quantity) {
+        assertThat(jdbc.queryForObject("SELECT sum(quantity) FROM inventory.inventory_balance WHERE tenant_id=?",
+                java.math.BigDecimal.class,fixture.tenant())).isEqualByComparingTo(quantity);
+    }
+
+    private void closeForDispatch(String load,String seal,String key) throws Exception {
+        var verification=json(call("POST",load + "/verify",null,revision(load),null),200);
+        assertThat(verification.getBoolean("passed")).as(verification.toString()).isTrue();
+        json(call("POST",load + "/close",Map.of("verificationId",verification.getLong("id"),"seal",seal),
+                revision(load),"close-" + key),200);
+    }
+
+    private void dispatch(String root,String load,long id,long gate,String seal,String key) throws Exception {
+        assertThat(call("POST",load + "/dispatch",Map.of("gateId",gate,"seal",seal),revision(load),"no-manifest-" + key)
+                .statusCode()).isEqualTo(409);
+        assertThat(json(call("POST",root + "/documents",Map.of("loadId",id,"documentType","LOAD_MANIFEST"),null,"manifest-" + key),
+                200).getString("content")).contains("load manifest","Seal " + seal);
+        json(call("POST",load + "/dispatch",Map.of("gateId",gate,"seal",seal),revision(load),"dispatch-" + key),200);
+        assertThat(json(call("GET",load,null,null,null),200).getString("status")).isEqualTo("DISPATCHED");
     }
 
     @Test
@@ -2045,7 +2269,16 @@ class InboundAcceptanceTest {
             clear.setLong(1,tenant);
             clear.executeUpdate();
         }
-        for (String table : new String[] {"event.operation_key", "event.outbox_event", "packing.staging_confirmation", "packing.staging_assignment",
+        for (String table : new String[] {"event.operation_key", "event.outbox_event",
+                "transport.dispatch", "transport.document", "shipping.confirmation_failure",
+                "shipping.confirmation_line", "shipping.confirmation", "shipping.exception",
+                "loading.reopening", "loading.closure", "yard.trailer_seal",
+                "loading.verification_finding", "loading.verification", "loading.scan",
+                "loading.assignment", "loading.load_shipment", "loading.load_header",
+                "shipping.tracking_history", "shipping.shipment_history", "shipping.shipment_line",
+                "shipping.shipment_carton", "shipping.shipment", "shipping.policy",
+                "yard.visit_history", "yard.gate_transaction",
+                "packing.staging_confirmation", "packing.staging_assignment",
                 "packing.label_generation", "packing.label_request",
                 "packing.exception", "packing.carton_history", "packing.reversal", "packing.carton_content", "packing.carton",
                 "packing.cartonization_candidate", "packing.cartonization_line", "packing.cartonization_plan", "packing.carton_type",
@@ -2076,7 +2309,7 @@ class InboundAcceptanceTest {
                 "quality.inspection_request", "inbound.receipt_exception",
                 "inbound.receipt_status_history", "inbound.receipt_confirmation", "inbound.receipt_line",
                 "inbound.receipt_lpn", "inbound.receipt", "inbound.inbound_shipment",
-                "inbound.dock_appointment", "inbound.asn_line", "inbound.asn_carton",
+                "inbound.dock_appointment", "yard.trailer_visit", "yard.gate", "yard.trailer", "inbound.asn_line", "inbound.asn_carton",
                 "inbound.asn_pallet", "inbound.asn", "inbound.purchase_order_schedule", "inbound.purchase_order_line",
                 "inbound.purchase_order", "inventory.inventory_transaction",
                 "inventory.inventory_hold", "inventory.inventory_serial", "inventory.inventory_balance", "inventory.lpn_detail",
@@ -2084,7 +2317,7 @@ class InboundAcceptanceTest {
                 "config.outbound_policy", "config.operating_warehouse", "master.item_warehouse", "master.item_barcode", "master.item_packaging",
                 "master.item_uom", "master.item_dimension",
                 "master.item_master", "master.supplier_master", "master.route_master", "master.store_master",
-                "master.customer_master", "master.address_master", "master.reason_code"}) {
+                "master.customer_master", "master.carrier_master", "master.address_master", "master.reason_code"}) {
             try (var delete = owner.prepareStatement("DELETE FROM " + table + " WHERE tenant_id = ?")) {
                 delete.setLong(1, tenant);
                 delete.executeUpdate();

@@ -59,6 +59,7 @@ class InboundDock {
         Long dock = null;
         if (input.appointmentId() != null) {
             var appointment = db.find(APPOINTMENT, scope, input.appointmentId());
+            if (!"INBOUND".equals(appointment.get("direction"))) throw invalid("Choose an inbound appointment.");
             requireStatus(appointment, "SCHEDULED");
             if (!trailer.equals(appointment.get("trailer_reference"))) throw invalid("The shipment trailer must match the appointment.");
             dock = number(appointment, "dock_location_id");
@@ -79,6 +80,16 @@ class InboundDock {
         requireStatus(before, "EXPECTED");
         long dock = input.dockLocationId();
         policy.requireLocation(scope, dock, "DOCK");
+        if (db.count("""
+                SELECT count(*) FROM inbound.dock_appointment WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                  AND direction='OUTBOUND' AND status='ARRIVED' AND (dock_location_id=:dock OR trailer_reference=:trailer)
+                """, scope, v("dock",dock,"trailer",before.get("trailer_reference")))>0
+                || db.count("""
+                SELECT count(*) FROM yard.trailer_visit v JOIN yard.trailer t ON t.id=v.trailer_id
+                WHERE v.tenant_id=:tenant_id AND v.warehouse_id=:warehouse_id AND v.status='ARRIVED' AND t.code=:trailer
+                """, scope, v("trailer",before.get("trailer_reference")))>0) {
+            throw conflict("Outbound work already occupies this dock or trailer.");
+        }
         if (before.get("asn_id") != null) requireStatus(db.find("inbound.asn", scope, number(before, "asn_id")), "OPEN", "PARTIAL");
         if (db.count("""
                 SELECT count(*) FROM inbound.inbound_shipment WHERE tenant_id = :tenant_id AND warehouse_id = :warehouse_id
@@ -112,6 +123,7 @@ class InboundDock {
         String table = appointment ? APPOINTMENT : SHIPMENT;
         var before = db.find(table, scope, id);
         match(expected, number(before, "version"));
+        if (appointment && !"INBOUND".equals(before.get("direction"))) throw invalid("Choose an inbound appointment.");
         requireStatus(before, appointment ? "SCHEDULED" : cancel ? "EXPECTED" : "ARRIVED");
         if (appointment && db.count("""
                 SELECT count(*) FROM inbound.inbound_shipment WHERE tenant_id = :tenant_id AND warehouse_id = :warehouse_id
