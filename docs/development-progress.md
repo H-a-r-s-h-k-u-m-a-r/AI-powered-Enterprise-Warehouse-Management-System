@@ -84,6 +84,14 @@
 - On 2026-11-28 IST, 67 backend tests, eight authenticated Edge tests, both builds, three bounded diagnostic SQL statements and the seeded V2–V51 upgrade passed. An acknowledged shipment reached a controlled HTTP receiver while physical inventory stayed unchanged. Test fixtures and verification processes were cleaned up. The development database stayed at V2.
 - Progress is 18 of 24 verified groups, or 75.0%. AI Copilot is the next milestone. Distributed scheduling and live trading partner connectivity remain unverified.
 
+## Phase 13 — AI Copilot
+
+- V52–V54 add scoped conversations, registered reads, evidence and audit metadata, review-only proposals and revisioned knowledge. The seeded catalog survived an isolated V2–V54 upgrade.
+- A loopback FastAPI intent engine produces typed plans. Spring rechecks the signed operator and scope before using one of 18 registered reads. The React sidebar shows the evidence and links to existing workspaces. PostgreSQL English full-text search provides scoped citations because this installation does not expose pgvector.
+- Live PostgreSQL and Keycloak passed the targeted tests for chat ownership, scope and tool denial, a real job lookup, read-only recovery proposals, knowledge citations and evidence erasure. The optional Gemini adapter passed simulated response and failure tests. Live provider acceptance is tracked separately.
+- On 2026-11-28 IST, all 72 JVM tests and 32 Pytest cases passed. Eight authenticated Edge scenarios passed across the full-suite run and the focused rerun after two selector corrections. The production frontend build and isolated seeded V2–V54 upgrade passed.
+- Capability ID 20 remains partial. Verified coverage stays at 18 of 24 groups, or 75.0%. The next acceptance step requires authorized sandbox provider verification or explicit approval to revise the scope.
+
 ## Planned
 
 - Production identity configuration, monitoring, and warehouse policies.

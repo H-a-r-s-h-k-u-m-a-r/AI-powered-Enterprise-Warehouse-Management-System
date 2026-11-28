@@ -1,0 +1,137 @@
+package com.warehouseos.copilot;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+import com.warehouseos.iam.Scope;
+import org.springframework.web.util.UriComponentsBuilder;
+import static com.warehouseos.inbound.OpsDatabase.invalid;
+
+final class CopilotRegistry {
+    private CopilotRegistry() {}
+    enum Tool {
+        OUTBOUND_ORDERS("outbound","orders","outbound.read",true,"BUSINESS","code,order_type,status,route_code,priority,requested_ship_date,late_ship_date"),
+        INVENTORY_POSITIONS("inventory","details","inventory.read",true,"BUSINESS","item_code,location_code,base_uom,quantity,allocatable_quantity,reserved_quantity,held_quantity,status"),
+        WAVE_PROGRESS("execution","wave-progress","execution.read",true,"BUSINESS","code,status,allocated_quantity,picked_quantity,packed_quantity,staged_quantity,shipped_quantity,observed_at"),
+        REPLENISHMENT("execution","replenishment","execution.read",true,"BUSINESS","wave_code,source_location,destination,quantity,task_status,status"),
+        PICK_TASKS("execution","tasks","execution.read",true,"BUSINESS","wave_code,task_type,status,priority,item_code,source_location,quantity,base_uom"),
+        CARTONS("execution","cartons","execution.read",true,"BUSINESS","code,order_code,status,location_code,packed_units"),
+        SHIPMENTS("shipping","shipments","shipping.read",true,"BUSINESS","code,status,carrier_code,route_code,priority,staged_quantity,loaded_quantity,shipped_quantity,confirmed_at"),
+        LOADS("shipping","loads","shipping.read",true,"BUSINESS","code,status,trailer_code,dock_code,route_code,staged_quantity,loaded_quantity,shipped_quantity"),
+        FAILED_JOBS("console","executions","console.read",false,"BUSINESS","job_code,status,handler,result_code,started_at,completed_at,correlation_id"),
+        JOB_EXECUTIONS("console","executions","console.read",true,"BUSINESS","job_code,status,handler,result_code,result_count,started_at,completed_at,correlation_id"),
+        INTEGRATION_TRANSACTIONS("integration","inbound","integration.read",true,"BUSINESS","source,interface_code,transaction_type,status,attempt_count,error_code,created_at,correlation_id"),
+        DELIVERY_ATTEMPTS("integration","delivery-attempts","integration.read",false,"BUSINESS","delivery_id,attempt_number,status,http_status,error_code,finished_at,correlation_id"),
+        WAREHOUSE_HEALTH("console","health-results","console.health.read",true,"DIAGNOSTIC","check_code,status,measured_value,unit,observed_at,correlation_id"),
+        OPERATIONAL_ALERTS("console","alerts","console.read",true,"DIAGNOSTIC","code,reference_type,reference_id,severity,status,occurrence_count,last_seen_at,correlation_id"),
+        KNOWLEDGE_SEARCH(null,null,"ai.knowledge.read",false,"KNOWLEDGE","title,source_reference,revision,ordinal,excerpt"),
+        INVENTORY_DISCREPANCIES("inventory","reconciliation-details","inventory.reconcile",false,"DIAGNOSTIC","session_id,kind,item_id,wms_quantity,external_quantity,observed_delta,created_at"),
+        EXECUTION_FINDINGS("execution","short-picks","execution.read",false,"DIAGNOSTIC","task_id,wave_id,reason,quantity,status,correlation_id"),
+        SHIPPING_FINDINGS("shipping","diagnostics","shipping.diagnostics",false,"DIAGNOSTIC","code,entity_type,reference_id,observed_at,correlation_id");
+
+        final String area,resource,permission,classification;
+        final boolean detail;
+        final List<String> fields;
+        Tool(String area,String resource,String permission,boolean detail,String classification,String fields) {
+            this.area=area;this.resource=resource;this.permission=permission;this.detail=detail;
+            this.classification=classification;this.fields=List.of(fields.split(","));
+        }
+
+        void validate(CopilotContract.ToolCall call) {
+            if (this==KNOWLEDGE_SEARCH) {
+                if (call.query()==null || call.code()!=null || call.reference()!=null || call.today()) throw invalid("Invalid knowledge arguments.");
+                return;
+            }
+            if (call.query()!=null || call.today() && this!=FAILED_JOBS && this!=INTEGRATION_TRANSACTIONS) {
+                throw invalid("The selected tool does not accept those arguments.");
+            }
+            if (call.reference()!=null && !detail && !List.of(INVENTORY_DISCREPANCIES,EXECUTION_FINDINGS,SHIPPING_FINDINGS,DELIVERY_ATTEMPTS).contains(this)) {
+                throw invalid("The selected tool has no detail reference.");
+            }
+        }
+
+        String path(Scope scope,CopilotContract.ToolCall call,LocalDate date,ZoneId zone) {
+            var uri=UriComponentsBuilder.fromPath("/api/v1").pathSegment(area,"tenants",scope.tenantId().toString(),
+                    "warehouses",scope.warehouseId().toString(),resource);
+            if (detail && call.reference()!=null) return uri.pathSegment(call.reference().toString()).build().encode().toUriString();
+            uri.queryParam("size",5);
+            if (call.reference()!=null) uri.queryParam("parent",call.reference());
+            if (call.code()!=null) uri.queryParam(this==OUTBOUND_ORDERS?"route":"q",call.code());
+            if (this==PICK_TASKS) uri.queryParam("taskType","PICK");
+            if (this==FAILED_JOBS) uri.queryParam("status","FAILED");
+            if (call.today()) {
+                uri.queryParam("from",date.atStartOfDay(zone).toInstant()).queryParam("through",date.plusDays(1).atStartOfDay(zone).toInstant());
+                if (this==INTEGRATION_TRANSACTIONS) uri.queryParam("status","DEAD_LETTER");
+            }
+            if (this==INVENTORY_DISCREPANCIES) uri.queryParam("status","QUANTITY_DIFFERENCE");
+            return uri.build().encode().toUriString();
+        }
+    }
+
+    enum Route {
+        OUTBOUND_WAVE_PLANNER("/outbound/waves/planner","Wave Planner","wave.read",false,"q"),
+        OUTBOUND_ORDER_PLANNER("/outbound/planner","Outbound Planner","outbound.read",false,"route"),
+        INVENTORY_STOCK("/inventory/details","Inventory Detail","inventory.read",true,"q"),
+        INVENTORY_RECONCILIATION("/inventory/reconciliations","Inventory Reconciliation","inventory.reconcile",true,"q"),
+        WAVE_EXECUTION_MONITOR("/execution/wave-progress","Wave Execution Monitor","execution.read",true,"q"),
+        EXECUTION_PICKING_WORKBENCH("/execution/picking","Picking Workbench","execution.read",false,"q"),
+        OUTBOUND_SHIPMENT_DETAILS("/shipping/shipment-details","Shipment Details","shipping.read",true,"q"),
+        OUTBOUND_LOAD_DETAILS("/shipping/load-details","Load Details","shipping.read",true,"q"),
+        CONSOLE_EXECUTIONS("/console/executions","Job Execution Monitor","console.read",true,"q"),
+        CONSOLE_HEALTH_RESULTS("/console/health-results","Health Check Dashboard","console.health.read",true,"q"),
+        CONSOLE_ALERTS("/console/alerts","Action Portal","console.read",true,"q"),
+        INTEGRATION_INBOUND("/integrator/inbound","Inbound Transactions","integration.read",true,"q"),
+        INTEGRATION_DELIVERIES("/integrator/deliveries","Outbound Transactions","integration.read",true,"q"),
+        RF_PICKING("/execution/rf-picking","RF Picking Terminal","execution.read",true,"q"),
+        RF_LOADING("/shipping/rf-loading","RF Loading Terminal","shipping.read",true,"q"),
+        KNOWLEDGE_CENTER("/copilot/knowledge","Knowledge Center","ai.knowledge.read",false,null);
+
+        final String path,label,permission,codeParameter;
+        final boolean record;
+        Route(String path,String label,String permission,boolean record,String codeParameter) {
+            this.path=path;this.label=label;this.permission=permission;this.record=record;this.codeParameter=codeParameter;
+        }
+
+        CopilotContract.Link link(Scope scope,CopilotContract.Navigation navigation,LocalDate date,ZoneId zone) {
+            if (navigation.reference()!=null && !record || navigation.code()!=null && codeParameter==null
+                    || navigation.today() && this!=CONSOLE_EXECUTIONS && this!=INTEGRATION_INBOUND) {
+                throw invalid("The navigation target does not accept those parameters.");
+            }
+            var uri=UriComponentsBuilder.fromPath(path).queryParam("tenant",scope.tenantId()).queryParam("warehouse",scope.warehouseId());
+            if (navigation.reference()!=null) uri.queryParam("record",navigation.reference());
+            boolean failedJobs=this==CONSOLE_EXECUTIONS && "FAILED".equals(navigation.code());
+            if (navigation.code()!=null && !failedJobs) uri.queryParam(codeParameter,navigation.code());
+            if (failedJobs) uri.queryParam("status","FAILED");
+            if (navigation.today()) {
+                uri.queryParam("from",date.atStartOfDay(zone).toInstant()).queryParam("through",date.plusDays(1).atStartOfDay(zone).toInstant());
+                if (!failedJobs) uri.queryParam("status",this==CONSOLE_EXECUTIONS?"FAILED":"DEAD_LETTER");
+            }
+            return new CopilotContract.Link(name(),label,uri.build().encode().toUriString());
+        }
+    }
+
+    enum Action {
+        RELEASE_WAVE("wave.release",Tool.WAVE_PROGRESS,Route.WAVE_EXECUTION_MONITOR,"Reviewing release would validate a current plan and reserve eligible units for picking."),
+        RETRY_JOB("console.job.recover",Tool.JOB_EXECUTIONS,Route.CONSOLE_EXECUTIONS,"A retry may run the same registered handler again within its allowed attempt budget."),
+        REPLAY_MESSAGE("integration.replay",Tool.INTEGRATION_TRANSACTIONS,Route.INTEGRATION_INBOUND,"A replay may requeue the pinned message and will preserve its external identity and history."),
+        ADJUST_INVENTORY("inventory.adjust",Tool.INVENTORY_POSITIONS,Route.INVENTORY_STOCK,"An approved adjustment could change physical stock through Inventory with a reason and audit evidence."),
+        CANCEL_SHIPMENT("shipping.plan",Tool.SHIPMENTS,Route.OUTBOUND_SHIPMENT_DETAILS,"An eligible cancellation could release staged carton membership before loaded or confirmed shipment.");
+        final String permission,effect;
+        final Tool tool;
+        final Route route;
+        Action(String permission,Tool tool,Route route,String effect) {
+            this.permission=permission;this.tool=tool;this.route=route;this.effect=effect;
+        }
+
+        boolean acceptsEvidence(String status) {
+            if (status==null) return false;
+            return switch (this) {
+                case RELEASE_WAVE, CANCEL_SHIPMENT -> "PLANNED".equals(status);
+                case RETRY_JOB -> List.of("FAILED","TIMED_OUT","STALE","MISFIRED").contains(status);
+                case REPLAY_MESSAGE -> List.of("DEAD_LETTER","FAILED","RETRY_WAIT").contains(status);
+                case ADJUST_INVENTORY -> "AVAILABLE".equals(status);
+            };
+        }
+    }
+}

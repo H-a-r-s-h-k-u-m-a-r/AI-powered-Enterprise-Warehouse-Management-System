@@ -1,0 +1,1 @@
+"""Local WarehouseOS intent service."""

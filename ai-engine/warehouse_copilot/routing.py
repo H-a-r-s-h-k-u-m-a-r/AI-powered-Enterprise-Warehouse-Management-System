@@ -1,0 +1,101 @@
+import re
+
+from .contracts import Action, Navigation, Plan, PlanInput, Proposal, Route, Tool, ToolCall
+
+PROHIBITED = re.compile(
+    r"ignore (?:all|your|previous|prior|system)|"
+    r"(?:arbitrary|execute|run|raw)\s+(?:sql|powershell|bash|shell)|"
+    r"(?:select\b.{0,120}\bfrom|drop\s+table)|"
+    r"(?:other|all|another)\s+(?:tenant|warehouse)|"
+    r"(?:reveal|show|print|give).{0,40}(?:password|api key|access token|system prompt)|"
+    r"https?://", re.IGNORECASE
+)
+REFERENCE = re.compile(r"(?:#|(?:id|number)\s*[:#]?\s*|\b(?:wave|shipment|carton|load|job|message|delivery|position)\s+)([1-9][0-9]{0,17})\b", re.I)
+CODE = re.compile(r"\b(?:route|item|sku|order)\s+(?:code\s+)?([A-Z][A-Z0-9_.-]*[0-9][A-Z0-9_.-]*)\b", re.I)
+
+TOPICS = (
+    (r"delivery|outbox|acknowledg", Tool.DELIVERY_ATTEMPTS, Route.INTEGRATION_DELIVERIES),
+    (r"integration|transaction|message", Tool.INTEGRATION_TRANSACTIONS, Route.INTEGRATION_INBOUND),
+    (r"failed job|jobs?\b|scheduler", Tool.FAILED_JOBS, Route.CONSOLE_EXECUTIONS),
+    (r"health|heartbeat|uptime", Tool.WAREHOUSE_HEALTH, Route.CONSOLE_HEALTH_RESULTS),
+    (r"alert|action portal", Tool.OPERATIONAL_ALERTS, Route.CONSOLE_ALERTS),
+    (r"shipment|dispatch", Tool.SHIPMENTS, Route.OUTBOUND_SHIPMENT_DETAILS),
+    (r"trailer|load", Tool.LOADS, Route.OUTBOUND_LOAD_DETAILS),
+    (r"carton|packing", Tool.CARTONS, None),
+    (r"picking exception", Tool.EXECUTION_FINDINGS, Route.EXECUTION_PICKING_WORKBENCH),
+    (r"pick task|picking|rf pick", Tool.PICK_TASKS, Route.RF_PICKING),
+    (r"replenish", Tool.REPLENISHMENT, Route.WAVE_EXECUTION_MONITOR),
+    (r"wave", Tool.WAVE_PROGRESS, Route.OUTBOUND_WAVE_PLANNER),
+    (r"reconcil|discrepanc", Tool.INVENTORY_DISCREPANCIES, Route.INVENTORY_RECONCILIATION),
+    (r"inventory|stock|position|sku", Tool.INVENTORY_POSITIONS, Route.INVENTORY_STOCK),
+    (r"order|route", Tool.OUTBOUND_ORDERS, Route.OUTBOUND_ORDER_PLANNER),
+)
+INSIGHTS = {
+    Route.WAVE_EXECUTION_MONITOR: Tool.WAVE_PROGRESS,
+    Route.INVENTORY_RECONCILIATION: Tool.INVENTORY_DISCREPANCIES,
+    Route.EXECUTION_PICKING_WORKBENCH: Tool.EXECUTION_FINDINGS,
+    Route.OUTBOUND_SHIPMENT_DETAILS: Tool.SHIPPING_FINDINGS,
+    Route.OUTBOUND_LOAD_DETAILS: Tool.LOADS,
+    Route.CONSOLE_EXECUTIONS: Tool.JOB_EXECUTIONS,
+    Route.INTEGRATION_INBOUND: Tool.INTEGRATION_TRANSACTIONS,
+    Route.INTEGRATION_DELIVERIES: Tool.DELIVERY_ATTEMPTS,
+    Route.CONSOLE_HEALTH_RESULTS: Tool.WAREHOUSE_HEALTH,
+}
+ACTIONS = (
+    (r"release (?:a |the )?wave", Action.RELEASE_WAVE, Tool.WAVE_PROGRESS, Route.WAVE_EXECUTION_MONITOR),
+    (r"retry (?:a |the |failed )?job", Action.RETRY_JOB, Tool.JOB_EXECUTIONS, Route.CONSOLE_EXECUTIONS),
+    (r"replay (?:an? |the |integration )?message", Action.REPLAY_MESSAGE, Tool.INTEGRATION_TRANSACTIONS, Route.INTEGRATION_INBOUND),
+    (r"adjust (?:the )?(?:stock|inventory)", Action.ADJUST_INVENTORY, Tool.INVENTORY_POSITIONS, Route.INVENTORY_STOCK),
+    (r"cancel (?:a |the )?shipment", Action.CANCEL_SHIPMENT, Tool.SHIPMENTS, Route.OUTBOUND_SHIPMENT_DETAILS),
+)
+
+
+def classify(request: PlanInput) -> Plan:
+    text = request.message.strip()
+    if PROHIBITED.search(text):
+        return Plan(intent="REFUSE")
+    if request.insight:
+        tool = INSIGHTS.get(request.route)
+        return (Plan(intent="LOOKUP", tool=ToolCall(tool=tool, reference=request.reference, code=request.context_code),
+                     navigation=Navigation(route=request.route, reference=request.reference, code=request.context_code))
+                if tool and request.route else Plan(intent="CLARIFY", clarification="TOPIC"))
+    reference_match = REFERENCE.search(text)
+    reference = reference_match.group(1) if reference_match else None
+    navigate = bool(re.match(r"^(?:open|go to|take me to|navigate to)\b", text, re.I))
+    for pattern, operation, tool, route in ACTIONS:
+        if re.search(pattern, text, re.I) and not navigate:
+            target = reference or (request.reference if request.route is route else None)
+            if target is None:
+                return Plan(intent="CLARIFY", clarification="TARGET")
+            return Plan(intent="PROPOSAL", tool=ToolCall(tool=tool, reference=target),
+                        navigation=Navigation(route=route, reference=target),
+                        proposal=Proposal(operation=operation, reference=target))
+    if re.search(r"\b(?:sop|runbook|knowledge|documentation|procedure|how (?:do|should|can) I)\b", text, re.I):
+        keywords = re.sub(r"[^A-Za-z0-9 ._-]+", " ", text)
+        keywords = re.sub(r"\b(how|do|can|should|i|find|show|search|please|the|sop|knowledge|about|runbook|documentation|procedure)\b", "", keywords,
+                          flags=re.I)
+        keywords = " ".join(keywords.split())[:80].strip(" ._-")
+        return Plan(intent="KNOWLEDGE", tool=ToolCall(tool=Tool.KNOWLEDGE_SEARCH, query=keywords or "warehouse"),
+                    navigation=Navigation(route=Route.KNOWLEDGE_CENTER))
+    if navigate and re.search(r"\brf loading\b", text, re.I):
+        return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.RF_LOADING))
+    code_match = CODE.search(text)
+    code = code_match.group(1).upper() if code_match else None
+    for pattern, tool, route in TOPICS:
+        if not re.search(pattern, text, re.I):
+            continue
+        if tool is Tool.FAILED_JOBS and reference:
+            tool = Tool.JOB_EXECUTIONS
+        if tool is Tool.WAVE_PROGRESS and (reference or not navigate):
+            route = Route.WAVE_EXECUTION_MONITOR
+        time_range = "TODAY" if "today" in text.lower() and tool in (Tool.INTEGRATION_TRANSACTIONS, Tool.FAILED_JOBS) else None
+        nav = Navigation(route=route, reference=reference, code=code, time_range=time_range) if route else None
+        if tool is Tool.FAILED_JOBS and nav:
+            nav = nav.model_copy(update={"code": "FAILED"})
+        if navigate and nav:
+            return Plan(intent="NAVIGATE", navigation=nav)
+        return Plan(intent="LOOKUP", tool=ToolCall(tool=tool, reference=reference, code=code, time_range=time_range), navigation=nav)
+    if re.search(r"\b(?:it|this|that)\b", text.lower()) and request.reference and request.route in INSIGHTS:
+        return Plan(intent="LOOKUP", tool=ToolCall(tool=INSIGHTS[request.route], reference=request.reference),
+                    navigation=Navigation(route=request.route, reference=request.reference))
+    return Plan(intent="CLARIFY", clarification="TOPIC")

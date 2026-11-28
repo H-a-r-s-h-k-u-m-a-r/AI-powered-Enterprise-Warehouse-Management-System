@@ -167,3 +167,49 @@ th:last-child { text-align: right; }
 .outbound-selection { align-items: center; flex-wrap: wrap; margin-block: 1rem; }
 .outbound-summary { padding: 1rem 1.2rem; margin-bottom: 1rem; }
 .outbound-summary article + article { border-top: 1px solid var(--line); margin-top: .75rem; }
+.copilot-sidebar {
+  position: fixed;
+  inset: 0 0 0 auto;
+  z-index: 20;
+  width: min(32rem, 100%);
+  overflow-y: auto;
+  padding: 1rem 1.25rem 2rem;
+  color: #1e293b;
+  background: #fff;
+  border-left: 1px solid #cbd5e1;
+  box-shadow: -0.75rem 0 2.5rem #1e293b29;
+}
+.copilot-sidebar header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.copilot-sidebar label, .copilot-knowledge label { display: grid; gap: 0.3rem; }
+.copilot-sidebar textarea { width: 100%; resize: vertical; }
+.copilot-sidebar select { max-width: 100%; }
+.copilot-scope, .copilot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  margin-block: 0.65rem;
+}
+.copilot-history { padding-block: 0.5rem; display: grid; gap: 0.75rem; }
+.copilot-user, .copilot-reply {
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #cbd5e1;
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+.copilot-user { background: #e8f0fb; margin-inline-start: 1rem; white-space: pre-wrap; }
+.copilot-reply { background: #f8fafc; }
+.copilot-reply summary, .copilot-proposal { margin-block: 0.55rem; }
+.copilot-reply dl { display: grid; gap: 0.25rem; }
+.copilot-reply dt { font-weight: 600; }
+.copilot-reply dd { margin-left: 0; }
+.copilot-proposal { border-left: 3px solid #516686; padding: 0.5rem 0.75rem; }
+.copilot-sidebar .copilot-opt-in { display: flex; align-items: center; margin-block: 0.65rem; }
+.copilot-context { margin-block: 0.5rem; font-size: 0.9rem; }
+.copilot-knowledge { max-width: 60rem; margin-inline: auto; padding: 1.5rem; }
+.copilot-publication { display: grid; gap: 0.6rem; max-width: 42rem; }

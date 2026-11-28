@@ -25,6 +25,21 @@ END
 $guard$;
 CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
 SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$';
+DO $copilot$
+DECLARE
+    fixture_table regclass;
+BEGIN
+    IF to_regclass('ai.conversation') IS NOT NULL THEN
+        FOREACH fixture_table IN ARRAY ARRAY['knowledge.retrieval_history','ai.response_evidence','ai.action_proposal',
+            'ai.feedback','ai.tool_execution','ai.usage_record','ai.message','ai.request_context','ai.conversation',
+            'ai.model_configuration','knowledge.embedding_metadata','knowledge.chunk','knowledge.document_version',
+            'knowledge.document']::regclass[]
+        LOOP
+            EXECUTE format('DELETE FROM %s WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant)', fixture_table);
+        END LOOP;
+    END IF;
+END
+$copilot$;
 DO $operations$
 BEGIN
     IF to_regclass('integration.message') IS NOT NULL THEN

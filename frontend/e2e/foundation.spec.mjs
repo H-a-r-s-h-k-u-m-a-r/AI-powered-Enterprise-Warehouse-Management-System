@@ -753,6 +753,16 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await form.getByLabel('Staged carton', { exact: true }).selectOption(carton.id)
   })
   const { items: [shipment] } = await command('GET', shipping + '/shipments?q=BROWSER-SHIP')
+  if (process.env.WAREHOUSE_E2E_COPILOT === 'true') {
+    await page.getByRole('button', { name: 'AI Copilot', exact: true }).click()
+    const copilot = page.getByLabel('AI Copilot', { exact: true })
+    await copilot.getByLabel('Ask the Copilot').fill('cancel shipment #' + shipment.id)
+    await copilot.getByRole('button', { name: 'Send question' }).click()
+    await expect(copilot.getByLabel('Review-only action proposal')).toContainText('Cancel shipment #' + shipment.id)
+    await expect(copilot.getByText('No business command was sent.', { exact: false })).toBeVisible()
+    expect((await command('GET', shipping + '/shipments/' + shipment.id)).status).toBe('PLANNED')
+    await copilot.getByRole('button', { name: 'Close Copilot' }).click()
+  }
   await page.goto('/shipping/loads' + scope)
   await edit('Create manual load', 'Save changes', async form => {
     await form.getByLabel('Load code').fill('BROWSER-LOAD')
@@ -799,6 +809,49 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
   expect((await command('GET', root + '/inventory-balances')).items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(0)
   await page.goto('/shipping/diagnostics' + scope + '&status=CONFIRMED_WITHOUT_DISPATCH')
   await expect(page.getByText('No records in this view.')).toBeVisible()
+
+  if (process.env.WAREHOUSE_E2E_COPILOT === 'true') {
+    await page.goto('/shipping/shipment-details' + scope + '&record=' + shipment.id)
+    await page.getByRole('button', { name: 'AI Copilot', exact: true }).click()
+    const copilot = page.getByLabel('AI Copilot', { exact: true })
+    await expect(copilot.getByRole('combobox', { name: 'Copilot warehouse', exact: true })).toHaveValue(warehouse)
+    await expect(copilot.getByText('Context Outbound shipment details · #' + shipment.id)).toBeVisible()
+    await copilot.getByRole('button', { name: 'Analyze this view' }).click()
+    await expect(copilot.getByText('No matching evidence was returned', { exact: false })).toBeVisible()
+    const ask = async text => {
+      await copilot.getByLabel('Ask the Copilot').fill(text)
+      await copilot.getByRole('button', { name: 'Send question' }).click()
+    }
+    await ask('show shipment #' + shipment.id)
+    await expect(copilot.getByText('BROWSER-SHIP', { exact: true })).toBeVisible()
+    await ask('cancel shipment #' + shipment.id)
+    await expect(copilot.getByText('an authorized proposal could not be formed', { exact: false })).toBeVisible()
+    await expect(copilot.getByLabel('Review-only action proposal')).toHaveCount(0)
+    expect((await command('GET', shipping + '/shipments/' + shipment.id)).status).toBe('CONFIRMED')
+    await copilot.getByRole('button', { name: 'Helpful', exact: true }).last().click()
+    await expect(copilot.getByText('Feedback saved')).toBeVisible()
+    await ask('Open wave planning')
+    await copilot.locator('[data-navigation-id="OUTBOUND_WAVE_PLANNER"]').click()
+    await expect(page).toHaveURL(/\/outbound\/waves\/planner\?/)
+    await expect(copilot.getByText('BROWSER-SHIP', { exact: true }).first()).toBeVisible()
+    await copilot.getByRole('button', { name: 'Delete conversation' }).click()
+    await copilot.getByRole('button', { name: 'Confirm deletion' }).click()
+    await expect(copilot.getByRole('combobox', { name: 'Conversation', exact: true })).toHaveValue('')
+    await copilot.getByRole('button', { name: 'Close Copilot' }).press('Escape')
+    await expect(copilot).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'AI Copilot', exact: true })).toBeFocused()
+
+    await page.goto('/copilot/knowledge' + scope)
+    await page.getByLabel('Document code').fill('BROWSER_SOP')
+    await page.getByLabel('Document title').fill('Dispatch verification SOP')
+    await page.getByLabel('Source reference').fill('E2E-SOP-V1')
+    await page.getByLabel('Approved document text').fill('After dispatch, confirm the browser seal control log.')
+    await page.getByRole('button', { name: 'Publish document' }).click()
+    await expect(page.getByText('Document published.')).toBeVisible()
+    await page.getByLabel('Search approved knowledge').fill('seal control')
+    await page.getByRole('button', { name: 'Search knowledge' }).click()
+    await expect(page.getByText('E2E-SOP-V1 · Revision 1 · Section 1')).toBeVisible()
+  }
 
   if (process.env.WAREHOUSE_E2E_OPERATIONS === 'true') {
     const integration = '/api/v1/integration/tenants/' + tenant + '/warehouses/' + warehouse

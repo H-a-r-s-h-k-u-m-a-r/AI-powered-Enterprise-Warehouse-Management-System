@@ -40,15 +40,15 @@ Phase 12 adds a single-node scheduler backed by durable PostgreSQL work and atte
 
 ## Warehouse Copilot
 
-The React application will provide a chat entry point and contextual AI columns on operational pages, including wave risk, probable cause, and suggested actions. A request such as “Help me plan today's waves” resolves to a scoped intent, reads the relevant orders and warehouse policies through registered tools, and returns a draft plan with links to the corresponding WMS screens. Release, adjustment, retry, and shipment confirmation flow through authorized business APIs with explicit approval and audit records.
+Phase 13 implements a React Copilot sidebar, scoped Knowledge Center and explicit contextual analysis. Spring verifies Keycloak, the current tenant and warehouse grants, conversation ownership and each registry permission. The loopback FastAPI engine produces typed plans. A fixed local LangGraph extracts the intent, entity references and supported parameters. Spring executes at most one registered read with the signed operator identity and retains correlation, evidence and usage.
 
-The later Python and FastAPI service will coordinate intent extraction, tool calls, navigation, and retrieval from SOPs. Planned AI data includes conversations, registered tools, executions, recommendations, action requests, approvals, and audit records.
+PostgreSQL stores chat and evidence in `ai` and versioned, access-controlled documents in `knowledge`. Release, adjustment, retry, replay and cancellation can produce review-only proposals. Changes continue through the existing human-operated workflows. The optional Gemini adapter checks fixed intent labels only, and real-provider acceptance is tracked separately in the capability ledger. See the [Copilot API and architecture contract](copilot.md).
 
 ## Database-aware incident resolution
 
 Maintain a versioned data dictionary of table relationships, operational statuses, and allowed diagnostic views. Scope diagnostic access to the operator's tenant and warehouse. Use a dedicated read-only identity with allowlisted queries or views, timeouts, row limits, sensitive column controls, and query auditing.
 
-Phase 5 provides the first business metadata and deterministic quality rules for missing dimensions, invalid unit conversions, incomplete packaging, and missing warehouse configuration. The quality endpoint reads within the caller's scope and returns rule identifiers and concrete findings. Copilot and predictive diagnostics remain planned.
+Phase 5 provides the first business metadata and deterministic quality rules for missing dimensions, invalid unit conversions, incomplete packaging, and missing warehouse configuration. The quality endpoint reads within the caller's scope and returns rule identifiers and concrete findings. Predictive diagnostics remain planned.
 
 Phase 6 adds a scoped diagnostic read model for overdue ASNs, receipt exceptions, idle receipts, missing putaway work, failed location selection, quarantine, and missing confirmation evidence. The Inbound Planner reports the observed state and the matching rule.
 

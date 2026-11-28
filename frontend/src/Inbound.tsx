@@ -440,7 +440,7 @@ export function OperationsWorkspace({ session, area, availableViews, render, rou
   const planId = area === 'waves' ? searchParams.get('planId') ?? undefined : undefined
   const selectedRecord = searchParams.get('record') ?? undefined
   const record = selectedRecord && /^[1-9]\d{0,18}$/.test(selectedRecord) ? selectedRecord : undefined
-  const supportsFilters = ['shipping', 'console', 'integration'].includes(area)
+  const supportsFilters = ['shipping', 'console', 'integration', 'inventory', 'execution'].includes(area)
   const initialQuery = supportsFilters ? searchParams.get('q')?.slice(0, 100) : undefined
   const initialStatus = supportsFilters ? searchParams.get('status')?.slice(0, 40) : undefined
   const requestFilters = active?.requestFilters && Object.fromEntries(active.requestFilters.flatMap(field => {

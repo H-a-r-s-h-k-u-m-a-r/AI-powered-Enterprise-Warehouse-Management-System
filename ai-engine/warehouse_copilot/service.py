@@ -1,0 +1,165 @@
+import asyncio
+import hmac
+import json
+import os
+import re
+from typing import Awaitable, Callable, TypedDict
+
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from langchain_core.prompts import ChatPromptTemplate
+from langgraph.graph import END, START, StateGraph
+from pydantic import ValidationError
+
+from .contracts import Plan, PlanInput, PlanResult, ProviderDecision
+from .routing import classify
+
+PROMPT_VERSION = "warehouse-intent-v1"
+PROMPT = ChatPromptTemplate.from_messages([
+    ("system", "Classify the static WarehouseOS intent vocabulary. Return only the given intent and tool as structured JSON. "
+               "These enum signals are the complete context. Never infer warehouse facts. This operation executes no tools."),
+    ("human", "{signals}"),
+])
+
+
+class ProviderError(Exception):
+    def __init__(self, code: str, status: int):
+        self.code = code
+        self.status = status
+
+
+class Gemini:
+    def __init__(self, key: str, model: str, transport: httpx.AsyncBaseTransport | None = None):
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", model):
+            raise ValueError("Invalid model identifier")
+        self.key = key
+        self.model = model
+        self.transport = transport
+
+    async def __call__(self, decision: ProviderDecision) -> tuple[ProviderDecision, str, int | None, int | None]:
+        messages = PROMPT.format_messages(signals=decision.model_dump_json())
+        target = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
+        payload = {
+            "systemInstruction": {"parts": [{"text": messages[0].content}]},
+            "contents": [{"role": "user", "parts": [{"text": messages[1].content}]}],
+            "generationConfig": {
+                "candidateCount": 1, "temperature": 0, "maxOutputTokens": 256,
+                "responseMimeType": "application/json",
+                "responseJsonSchema": ProviderDecision.model_json_schema(),
+            },
+        }
+        try:
+            async with httpx.AsyncClient(timeout=6.0, follow_redirects=False, trust_env=False,
+                                         transport=self.transport) as client:
+                async with client.stream("POST", target, headers={"x-goog-api-key": self.key}, json=payload) as response:
+                    if response.status_code == 429:
+                        raise ProviderError("PROVIDER_RATE_LIMIT", 429)
+                    if response.status_code != 200:
+                        raise ProviderError("PROVIDER_UNAVAILABLE", 502)
+                    body = bytearray()
+                    async for part in response.aiter_bytes():
+                        body.extend(part)
+                        if len(body) > 16384:
+                            raise ProviderError("PROVIDER_OUTPUT_LIMIT", 502)
+        except httpx.TimeoutException as failure:
+            raise ProviderError("PROVIDER_TIMEOUT", 504) from failure
+        except httpx.HTTPError as failure:
+            raise ProviderError("PROVIDER_UNAVAILABLE", 502) from failure
+        try:
+            document = json.loads(body)
+            candidate = document["candidates"][0]
+            if candidate.get("finishReason") not in (None, "STOP"):
+                raise ValueError("incomplete generation")
+            parts = candidate["content"]["parts"]
+            text = "".join(part["text"] for part in parts if not part.get("thought") and "text" in part)
+            actual = ProviderDecision.model_validate_json(text)
+            usage = document.get("usageMetadata", {})
+            return actual, self.model, usage.get("promptTokenCount"), usage.get("candidatesTokenCount")
+        except (ValueError, KeyError, IndexError, TypeError) as failure:
+            raise ProviderError("PROVIDER_INVALID_OUTPUT", 502) from failure
+
+
+Provider = Callable[[ProviderDecision], Awaitable[tuple[ProviderDecision, str, int | None, int | None]]]
+
+
+class State(TypedDict, total=False):
+    request: PlanInput
+    draft: Plan
+    result: PlanResult
+
+
+def graph(provider: Provider | None):
+    pipeline = StateGraph(State)
+
+    def route(state: State):
+        return {"draft": classify(state["request"])}
+
+    async def validate_and_record(state: State):
+        plan = state["draft"]
+        if state["request"].provider == "LOCAL" or plan.intent in ("REFUSE", "CLARIFY"):
+            return {"result": PlanResult(plan=plan, provider="LOCAL")}
+        if provider is None:
+            raise ProviderError("PROVIDER_UNCONFIGURED", 503)
+        permitted = ProviderDecision(intent=plan.intent, tool=plan.tool.tool if plan.tool else None)
+        actual, model, input_tokens, output_tokens = await provider(permitted)
+        if actual != permitted:
+            raise ProviderError("PROVIDER_UNAPPROVED_SELECTION", 502)
+        return {"result": PlanResult(plan=plan, provider="GEMINI", model=model,
+                                     input_tokens=input_tokens, output_tokens=output_tokens)}
+
+    pipeline.add_node("route", route)
+    pipeline.add_node("validate_and_record", validate_and_record)
+    pipeline.add_edge(START, "route")
+    pipeline.add_edge("route", "validate_and_record")
+    pipeline.add_edge("validate_and_record", END)
+    return pipeline.compile()
+
+
+def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
+    app = FastAPI(title="WarehouseOS intent service", docs_url=None, redoc_url=None, openapi_url=None)
+    pipeline = graph(provider)
+    configured = bool(re.fullmatch(r"[A-Za-z0-9_.~-]{32,180}", secret))
+
+    def can_access(request: Request) -> bool:
+        authorization = request.headers.get("authorization", "")
+        return configured and authorization.isascii() and hmac.compare_digest(authorization, f"Bearer {secret}")
+
+    @app.get("/internal/health")
+    async def health(request: Request):
+        if not can_access(request):
+            return JSONResponse({"code": "INTERNAL_AUTH_REQUIRED"}, status_code=401)
+        return {"status": "UP", "external_available": provider is not None, "prompt": PROMPT_VERSION}
+
+    @app.post("/internal/plan")
+    async def plan(request: Request):
+        if not can_access(request):
+            return JSONResponse({"code": "INTERNAL_AUTH_REQUIRED"}, status_code=401)
+        data = bytearray()
+        async for chunk in request.stream():
+            data.extend(chunk)
+            if len(data) > 8192:
+                return JSONResponse({"code": "BODY_LIMIT"}, status_code=413)
+        try:
+            parsed = PlanInput.model_validate_json(data)
+        except ValidationError:
+            return JSONResponse({"code": "INVALID_PLAN_INPUT"}, status_code=422)
+        try:
+            async with asyncio.timeout(8.0):
+                result = await pipeline.ainvoke({"request": parsed}, {"recursion_limit": 5})
+            return result["result"].model_dump(mode="json")
+        except TimeoutError:
+            return JSONResponse({"code": "PROVIDER_TIMEOUT"}, status_code=504)
+        except ProviderError as failure:
+            return JSONResponse({"code": failure.code}, status_code=failure.status)
+        except ValidationError:
+            return JSONResponse({"code": "PROVIDER_INVALID_OUTPUT"}, status_code=502)
+
+    return app
+
+
+def app_factory() -> FastAPI:
+    key = os.environ.get("WAREHOUSE_COPILOT_GEMINI_KEY", "")
+    model = os.environ.get("WAREHOUSE_COPILOT_GEMINI_MODEL", "")
+    provider = Gemini(key, model) if key and model and os.environ.get("WAREHOUSE_COPILOT_GEMINI_ENABLED") == "true" else None
+    return create_app(os.environ.get("WAREHOUSE_COPILOT_INTERNAL_TOKEN", ""), provider)

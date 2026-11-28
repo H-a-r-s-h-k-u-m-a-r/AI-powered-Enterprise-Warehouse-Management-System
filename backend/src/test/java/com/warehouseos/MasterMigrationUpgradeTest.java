@@ -99,7 +99,7 @@ class MasterMigrationUpgradeTest {
                         }
                     }
                 }
-                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("51");
+                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("54");
             } finally {
                 ddl.executeUpdate("DROP DATABASE " + database);
             }

@@ -16,6 +16,7 @@ import { waveViews } from './waveViews'
 import { executionViews } from './executionViews'
 import { shippingViews } from './shippingViews'
 import { consoleViews, integrationViews } from './operationsViews'
+import { Copilot, KnowledgePage } from './Copilot'
 
 type LoginState =
   | { status: 'loading' }
@@ -82,10 +83,12 @@ export function Shell() {
   const shipping = session && shippingViews.some(view => hasPermission(session, view.permission))
   const console = session && consoleViews.some(view => hasPermission(session, view.permission))
   const integration = session && integrationViews.some(view => hasPermission(session, view.permission))
+  const copilot = session && hasPermission(session, 'ai.copilot.use') && hasPermission(session, 'ai.conversation.manage')
+  const knowledge = session && hasPermission(session, 'ai.knowledge.read')
   const start = catalog ? '/catalog' : master ? '/master' : inventory ? '/inventory'
     : inbound ? '/inbound' : outbound ? '/outbound' : waves ? '/outbound/waves/planner'
       : execution ? '/execution' : shipping ? '/shipping' : console ? '/console' : integration ? '/integrator'
-        : iam ? '/access/users' : audit ? '/audit' : '/access-unavailable'
+        : iam ? '/access/users' : audit ? '/audit' : knowledge ? '/copilot/knowledge' : '/access-unavailable'
 
   return <>
     <header className="topbar">
@@ -103,8 +106,10 @@ export function Shell() {
         {integration && <NavLink to="/integrator">Integrator</NavLink>}
         {iam && <NavLink to="/access/users">Identity and access</NavLink>}
         {audit && <NavLink to="/audit">Audit history</NavLink>}
+        {knowledge && <NavLink to="/copilot/knowledge">Knowledge Center</NavLink>}
       </nav>}
       <BackendStatus />
+      {copilot && <Copilot key={session.id} session={session} />}
       {session && <div className="account"><span>{session.displayName}</span><button onClick={logout}>Sign out</button></div>}
     </header>
     {logoutError && <p className="error-message" role="alert">{logoutError}</p>}
@@ -169,6 +174,7 @@ export function Shell() {
         <Route path="/access/permissions" element={<IdentityScreen key="permissions" view="permissions" />} />
       </>}
       {audit && <Route path="/audit" element={<AuditScreen canReadSecurity={permits(session, 'audit.read')} />} />}
+      {knowledge && <Route path="/copilot/knowledge" element={<KnowledgePage session={session} />} />}
       <Route path="*" element={<main><h1>Access unavailable</h1>
         <p>Your account has no permission for this page.</p></main>} />
     </Routes>}
