@@ -21,6 +21,8 @@ const routes = {
   '/integrator/inbound': ['INTEGRATION_INBOUND', 'integration.read', true, true],
   '/integrator/deliveries': ['INTEGRATION_DELIVERIES', 'integration.read', true, true],
   '/copilot/knowledge': ['KNOWLEDGE_CENTER', 'ai.knowledge.read'],
+  '/copilot/sql': ['AI_SQL_WORKBENCH', 'ai.sql.read'],
+  '/copilot/sql/explorer': ['DATABASE_EXPLORER', 'ai.sql.read'],
 } as const
 type Route = readonly [string, string, boolean?, boolean?]
 type ApiPage<T> = { items: T[]; totalElements: number }
@@ -41,7 +43,7 @@ const failure = (error: unknown) => error instanceof Error ? error.message : 'Th
 const scoped = (warehouse: Warehouse) => '/api/v1/copilot/tenants/' + warehouse.tenantId + '/warehouses/' + warehouse.id
 const match = (version: string) => ({ 'If-Match': '"' + version + '"' })
 
-function useScope(session: Session, permissions: string[], enabled = true) {
+export function useScope(session: Session, permissions: string[], enabled = true) {
   const location = useLocation()
   const query = new URLSearchParams(location.search)
   const [override, setOverride] = useState('')
@@ -61,16 +63,16 @@ function useScope(session: Session, permissions: string[], enabled = true) {
   return { warehouse: authorized.find(wh => wh.id === override) ?? page ?? authorized[0], authorized, setOverride, error, choices, setSearch }
 }
 
-function ScopePicker({ scope }: { scope: ReturnType<typeof useScope> }) {
+export function ScopePicker({ scope, label = 'Copilot warehouse' }: { scope: ReturnType<typeof useScope>; label?: string }) {
   const [search, setSearch] = useState('')
   return <form className="copilot-scope" onSubmit={event => { event.preventDefault(); scope.setSearch(search) }}>
-    <label>Copilot warehouse
+    <label>{label}
       <select value={scope.warehouse?.id ?? ''} onChange={event => scope.setOverride(event.target.value)}>
         {!scope.warehouse && <option value="">{scope.choices ? 'No authorized warehouses' : 'Loading warehouses'}</option>}
         {scope.authorized.map(wh => <option key={wh.id} value={wh.id}>{wh.name} ({wh.code})</option>)}
       </select>
     </label>
-    <label>Find Copilot warehouse<input type="search" value={search} maxLength={100} onChange={event => setSearch(event.target.value)} /></label>
+    <label>Find {label}<input type="search" value={search} maxLength={100} onChange={event => setSearch(event.target.value)} /></label>
     <button>Find</button>
     {scope.error && <p role="alert">{scope.error}</p>}
   </form>
@@ -101,7 +103,8 @@ export function Copilot({ session }: { session: Session }) {
     const record = params.get('record')
     const code = params.get('route') ?? params.get('q')
     if (page[2] && record && /^[1-9][0-9]{0,17}$/.test(record)) context.reference = record
-    if (page[0] !== 'KNOWLEDGE_CENTER' && code && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$/.test(code)) context.code = code
+    if (!['KNOWLEDGE_CENTER', 'AI_SQL_WORKBENCH', 'DATABASE_EXPLORER'].includes(page[0])
+        && code && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$/.test(code)) context.code = code
   }
   function dismiss() {
     setOpen(false)

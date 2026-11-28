@@ -16,6 +16,10 @@ from pydantic import ValidationError
 
 from .contracts import Plan, PlanInput, PlanResult, ProviderDecision
 from .routing import classify
+from .sqlworkbench import (
+    Draft, EXPLANATION_PROMPT, Explanation, ExplanationInput, ProposalInput,
+    SqlInput, UnsupportedSql, parse_select, proposal_instructions,
+)
 
 PROMPT_VERSION = "warehouse-intent-v1"
 FLASH_LITE = "gemini-3.1-flash-lite"
@@ -57,17 +61,24 @@ class Gemini:
 
     async def __call__(self, decision: ProviderDecision) -> tuple[ProviderDecision, str, int | None, int | None]:
         messages = PROMPT.format_messages(signals=decision.model_dump_json())
+        text, input_count, output_count = await self.structured(messages[0].content, messages[1].content, ProviderDecision)
+        try:
+            return ProviderDecision.model_validate_json(text), self.model, input_count, output_count
+        except ValidationError:
+            raise ProviderError("PROVIDER_INVALID_OUTPUT", 502) from None
+
+    async def structured(self, system, prompt, contract, max_tokens=256):
         target = f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent"
         generation = {
-            "maxOutputTokens": 256,
+            "maxOutputTokens": max_tokens,
             "responseMimeType": "application/json",
-            "responseJsonSchema": ProviderDecision.model_json_schema(),
+            "responseJsonSchema": contract.model_json_schema(),
         }
         if self.model == FLASH_LITE:
             generation["thinkingConfig"] = {"thinkingLevel": "MINIMAL"}
         payload = {
-            "systemInstruction": {"parts": [{"text": messages[0].content}]},
-            "contents": [{"role": "user", "parts": [{"text": messages[1].content}]}],
+            "systemInstruction": {"parts": [{"text": system}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": generation,
         }
         try:
@@ -97,12 +108,11 @@ class Gemini:
             if not isinstance(parts, list) or not all(isinstance(part, dict) for part in parts):
                 raise ValueError("invalid candidate parts")
             text = "".join(part["text"] for part in parts if not part.get("thought") and "text" in part)
-            actual = ProviderDecision.model_validate_json(text)
             usage = document.get("usageMetadata", {})
             counts = (usage.get("promptTokenCount"), usage.get("candidatesTokenCount"))
             if any(count is not None and (type(count) is not int or not 0 <= count <= 1_000_000) for count in counts):
                 raise ValueError("invalid usage counts")
-            return actual, self.model, *counts
+            return text, *counts
         except (ValueError, KeyError, TypeError, AttributeError):
             raise ProviderError("PROVIDER_INVALID_OUTPUT", 502) from None
 
@@ -160,6 +170,16 @@ def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
         authorization = request.headers.get("authorization", "")
         return configured and authorization.isascii() and hmac.compare_digest(authorization, f"Bearer {secret}")
 
+    async def parse_request(request: Request, contract):
+        if not can_access(request):
+            raise ProviderError("INTERNAL_AUTH_REQUIRED", 401)
+        data = bytearray()
+        async for chunk in request.stream():
+            data.extend(chunk)
+            if len(data) > 8192:
+                raise ProviderError("BODY_LIMIT", 413)
+        return contract.model_validate_json(data)
+
     @app.get("/internal/health")
     async def health(request: Request):
         if not can_access(request):
@@ -185,6 +205,41 @@ def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
                 async with asyncio.timeout(deadline):
                     result = await pipeline.ainvoke({"request": parsed}, {"recursion_limit": 5})
             return result["result"].model_dump(mode="json")
+        except TimeoutError:
+            return JSONResponse({"code": "PROVIDER_TIMEOUT"}, status_code=504)
+        except ProviderError as failure:
+            return JSONResponse({"code": failure.code}, status_code=failure.status)
+        except ValidationError:
+            return JSONResponse({"code": "PROVIDER_INVALID_OUTPUT"}, status_code=502)
+
+    @app.post("/internal/sql/validate")
+    async def validate_sql(request: Request):
+        try:
+            item = await parse_request(request, SqlInput)
+            return parse_select(item.sql).model_dump(mode="json")
+        except ProviderError as failure:
+            return JSONResponse({"code": failure.code}, status_code=failure.status)
+        except (ValidationError, UnsupportedSql):
+            return JSONResponse({"code": "SQL_UNSUPPORTED"}, status_code=422)
+
+    @app.post("/internal/sql/propose")
+    async def propose_sql(request: Request):
+        return await sql_provider(request, ProposalInput, Draft, proposal_instructions)
+
+    @app.post("/internal/sql/explain")
+    async def explain_sql(request: Request):
+        return await sql_provider(request, ExplanationInput, Explanation, lambda _: EXPLANATION_PROMPT)
+
+    async def sql_provider(request: Request, input_contract, output_contract, instructions):
+        try:
+            item = await parse_request(request, input_contract)
+            if not isinstance(provider, Gemini):
+                raise ProviderError("PROVIDER_UNCONFIGURED", 503)
+            with tracing_context(enabled=False):
+                async with asyncio.timeout(12):
+                    text, _, _ = await provider.structured(instructions(item), item.model_dump_json(), output_contract, max_tokens=512)
+                    draft = output_contract.model_validate_json(text)
+                    return {"draft": draft.model_dump(mode="json"), "model": provider.model}
         except TimeoutError:
             return JSONResponse({"code": "PROVIDER_TIMEOUT"}, status_code=504)
         except ProviderError as failure:

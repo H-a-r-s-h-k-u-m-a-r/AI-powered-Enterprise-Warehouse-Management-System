@@ -213,3 +213,25 @@ th:last-child { text-align: right; }
 .copilot-context { margin-block: 0.5rem; font-size: 0.9rem; }
 .copilot-knowledge { max-width: 60rem; margin-inline: auto; padding: 1.5rem; }
 .copilot-publication { display: grid; gap: 0.6rem; max-width: 42rem; }
+.sql-workbench { max-width: 94rem; margin-inline: auto; padding: 1.5rem; }
+.sql-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.sql-heading h1 { margin-bottom: 0.35rem; }
+.sql-heading p { margin-top: 0; color: #475569; }
+.sql-layout { display: grid; grid-template-columns: minmax(15rem, 24rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.sql-explorer { border: 1px solid #cbd5e1; border-radius: 0.5rem; padding: 1rem; min-width: 0; overflow-wrap: anywhere; }
+.sql-explorer select { max-width: 100%; }
+.sql-explorer ul { padding-inline-start: 1.25rem; }
+.sql-explorer li, .sql-content li { margin-block: 0.35rem; }
+.sql-explorer dt { font-weight: 650; }
+.sql-explorer dd { margin: 0 0 0.65rem; color: #475569; }
+.sql-relationship { margin: 0.75rem 0; padding: 0.6rem; border-radius: 0.35rem; background: #eaf1fa; }
+.sql-relationship figcaption { margin-top: 0.3rem; font-size: 0.85rem; }
+.sql-content form { display: grid; gap: 0.7rem; margin-block: 0.6rem 1.2rem; }
+.sql-workbench label { display: grid; gap: 0.3rem; }
+.sql-content form button { justify-self: start; }
+.sql-content .sql-actions, .sql-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: end; }
+.sql-editor { font-family: ui-monospace, Consolas, monospace; min-width: 0; width: 100%; resize: vertical; }
+.sql-workbench pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sql-results { overflow: auto; }
+.sql-results th { white-space: nowrap; }
+@media (max-width: 54rem) { .sql-layout { grid-template-columns: minmax(0, 1fr); } }

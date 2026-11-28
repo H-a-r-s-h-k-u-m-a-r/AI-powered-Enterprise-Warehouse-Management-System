@@ -19,9 +19,10 @@ class CopilotService {
     private final CopilotTransport transport;
     private final KnowledgeCenter knowledge;
     private final OpsDatabase db;
+    private final WorkbenchCatalog workbench;
 
-    CopilotService(CopilotStore store,CopilotTransport transport,KnowledgeCenter knowledge,OpsDatabase db) {
-        this.store=store;this.transport=transport;this.knowledge=knowledge;this.db=db;
+    CopilotService(CopilotStore store,CopilotTransport transport,KnowledgeCenter knowledge,OpsDatabase db,WorkbenchCatalog workbench) {
+        this.store=store;this.transport=transport;this.knowledge=knowledge;this.db=db;this.workbench=workbench;
     }
 
     Reply send(long tenant,long warehouse,long conversation,CopilotStore.Input input) {
@@ -92,6 +93,18 @@ class CopilotService {
                         Long.toString(hit.id()),Map.of("title",hit.title(),"source_reference",hit.source(),
                                 "revision",hit.revision(),"ordinal",hit.ordinal(),"excerpt",hit.excerpt()))).toList();
                 return new ToolOutcome(tool.name(),"SUCCEEDED",elapsed(start),hits);
+            }
+            if (tool.workbench()) {
+                var snapshot=workbench.list(turn.scope());
+                var evidence=tool==CopilotRegistry.Tool.WORKBENCH_METADATA
+                        ?snapshot.relations().stream().filter(row->call.code()==null || row.name().equalsIgnoreCase(call.code()))
+                            .limit(5).map(row->new Evidence("DIAGNOSTIC",tool.name(),null,Map.of(
+                                "relation",row.name(),"description",row.description(),"columns",
+                                String.join(", ",row.columns().stream().map(WorkbenchCatalog.Column::name).toList())))).toList()
+                        :workbench.templates(turn.scope(),snapshot).stream().limit(5)
+                            .map(row->new Evidence("DIAGNOSTIC",tool.name(),null,
+                                Map.of("relation",row.relation(),"code",row.code(),"purpose",row.purpose()))).toList();
+                return new ToolOutcome(tool.name(),"SUCCEEDED",elapsed(start),evidence);
             }
             var data=transport.businessRead(tool.path(turn.scope(),call,turn.date(),turn.zone()));
             String status=switch(data.status()) {

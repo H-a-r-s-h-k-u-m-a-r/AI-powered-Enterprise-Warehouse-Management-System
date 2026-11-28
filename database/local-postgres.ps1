@@ -67,12 +67,15 @@ if ($Action -eq 'Stop') {
 $null = New-Item -ItemType Directory -Path $stateDir -Force
 $appPasswordFile = Join-Path $stateDir 'app-password'
 $runtimePasswordFile = Join-Path $stateDir 'runtime-password'
+$diagnosticPasswordFile = Join-Path $stateDir 'diagnostic-password'
+$diagnosticReadyFile = Join-Path $stateDir 'provisioned-diagnostic-login'
 $adminPasswordFile = Join-Path $stateDir 'admin-password'
 if ($initialized -and (-not (Test-Path -LiteralPath $appPasswordFile) -or -not (Test-Path -LiteralPath $adminPasswordFile))) {
     throw "The existing WarehouseOS cluster is missing its encrypted credentials in '$stateDir'."
 }
 $appPassword = Get-LocalPassword $appPasswordFile
 $runtimePassword = Get-LocalPassword $runtimePasswordFile
+$diagnosticPassword = Get-LocalPassword $diagnosticPasswordFile
 
 if (-not $initialized) {
     $adminPassword = Get-LocalPassword $adminPasswordFile
@@ -96,6 +99,7 @@ $psql = Join-Path $PostgresBin 'psql.exe'
 $previousPgPassword = $env:PGPASSWORD
 $previousSetupPassword = $env:WAREHOUSE_SETUP_APP_PASSWORD
 $previousRuntimePassword = $env:WAREHOUSE_SETUP_RUNTIME_PASSWORD
+$previousDiagnosticPassword = $env:WAREHOUSE_SETUP_DIAGNOSTIC_PASSWORD
 try {
     if (-not (Test-Path -LiteralPath $readyFile)) {
         $env:PGPASSWORD = Get-LocalPassword $adminPasswordFile
@@ -118,6 +122,23 @@ SELECT format('GRANT CONNECT ON DATABASE %I TO warehouse_runtime', :'database_na
         if ($LASTEXITCODE -ne 0) { throw 'WarehouseOS database provisioning failed.' }
         $null = New-Item -ItemType File -Path $readyFile
     }
+    if (-not (Test-Path -LiteralPath $diagnosticReadyFile)) {
+        $env:PGPASSWORD = Get-LocalPassword $adminPasswordFile
+        $env:WAREHOUSE_SETUP_DIAGNOSTIC_PASSWORD = $diagnosticPassword
+        @'
+\getenv diagnostic_password WAREHOUSE_SETUP_DIAGNOSTIC_PASSWORD
+SELECT 'CREATE ROLE warehouse_diagnostics LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS'
+WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'warehouse_diagnostics') \gexec
+ALTER ROLE warehouse_diagnostics PASSWORD :'diagnostic_password';
+ALTER ROLE warehouse_diagnostics SET default_transaction_read_only TO on;
+ALTER ROLE warehouse_diagnostics SET search_path TO pg_catalog;
+ALTER ROLE warehouse_diagnostics SET statement_timeout TO '2500ms';
+ALTER ROLE warehouse_diagnostics SET lock_timeout TO '200ms';
+ALTER ROLE warehouse_diagnostics SET idle_in_transaction_session_timeout TO '15s';
+'@ | & $psql -X -w -h 127.0.0.1 -p $port -U warehouse_local_admin -d postgres -v ON_ERROR_STOP=1
+        if ($LASTEXITCODE -ne 0) { throw 'WarehouseOS diagnostic login provisioning failed.' }
+        $null = New-Item -ItemType File -Path $diagnosticReadyFile
+    }
     $env:PGPASSWORD = $runtimePassword
     & $psql -X -w -h 127.0.0.1 -p $port -U warehouse_runtime -d $databaseName -v ON_ERROR_STOP=1 -c 'SELECT 1' | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'The WarehouseOS runtime role could not connect.' }
@@ -125,11 +146,13 @@ SELECT format('GRANT CONNECT ON DATABASE %I TO warehouse_runtime', :'database_na
     $env:PGPASSWORD = $previousPgPassword
     $env:WAREHOUSE_SETUP_APP_PASSWORD = $previousSetupPassword
     $env:WAREHOUSE_SETUP_RUNTIME_PASSWORD = $previousRuntimePassword
+    $env:WAREHOUSE_SETUP_DIAGNOSTIC_PASSWORD = $previousDiagnosticPassword
 }
 
 $env:WAREHOUSE_DB_URL = "jdbc:postgresql://127.0.0.1:$port/$databaseName"
 $env:WAREHOUSE_DB_USER = 'warehouse_runtime'
 $env:WAREHOUSE_DB_PASSWORD = $runtimePassword
+$env:WAREHOUSE_DIAGNOSTICS_PASSWORD = $diagnosticPassword
 $env:WAREHOUSE_MIGRATION_USER = 'warehouse_app'
 $env:WAREHOUSE_MIGRATION_PASSWORD = $appPassword
 Write-Output "WarehouseOS database '$databaseName' is ready on port $port. Start the backend in this terminal."

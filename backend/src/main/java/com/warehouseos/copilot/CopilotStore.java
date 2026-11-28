@@ -39,9 +39,10 @@ class CopilotStore {
     private final OpsDatabase db;
     private final KnowledgeCenter knowledge;
     private final ObjectMapper json;
+    private final WorkbenchCatalog workbench;
 
-    CopilotStore(OpsDatabase db,KnowledgeCenter knowledge,ObjectMapper json) {
-        this.db=db;this.knowledge=knowledge;this.json=json;
+    CopilotStore(OpsDatabase db,KnowledgeCenter knowledge,ObjectMapper json,WorkbenchCatalog workbench) {
+        this.db=db;this.knowledge=knowledge;this.json=json;this.workbench=workbench;
     }
 
     Scope chat(long tenant,long warehouse) {
@@ -301,6 +302,11 @@ class CopilotStore {
         return previous==null?v("provider","LOCAL","allow_external_classification",false,"revision","0"):present(previous);
     }
 
+    boolean allowsExternal(Scope scope) {
+        var latest=configuration(scope);
+        return latest!=null && Boolean.TRUE.equals(latest.get("allow_external_classification"));
+    }
+
     @Transactional(readOnly=true)
     public ResultPage<Map<String,Object>> audit(long tenant,long warehouse,CatalogPagination pagination) {
         var scope=db.scope(tenant,warehouse,AUDIT);
@@ -360,6 +366,7 @@ class CopilotStore {
     private CopilotContract.Reply authorizeHistory(Scope scope,CopilotContract.Reply item) {
         boolean evidenceLost=item.evidence().stream().anyMatch(row->{
             var tool=CopilotRegistry.Tool.valueOf(row.source());
+            if (tool.workbench() && !workbench.visible(scope,row.values().get("relation"))) return true;
             return !db.can(scope,tool.permission) || (tool==CopilotRegistry.Tool.KNOWLEDGE_SEARCH
                     ?row.reference()==null || !knowledge.canReadChunk(scope,Long.parseLong(row.reference())):!db.can(scope,TOOLS));
         });

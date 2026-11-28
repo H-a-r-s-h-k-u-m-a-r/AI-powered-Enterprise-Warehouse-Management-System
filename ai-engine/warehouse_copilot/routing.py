@@ -62,6 +62,18 @@ def classify(request: PlanInput) -> Plan:
     reference_match = REFERENCE.search(text)
     reference = reference_match.group(1) if reference_match else None
     navigate = bool(re.match(r"^(?:open|go to|take me to|navigate to)\b", text, re.I))
+    if re.search(r"\b(?:sql workbench|sql proposal|sql results)\b", text, re.I):
+        return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.AI_SQL_WORKBENCH))
+    if re.search(r"\bdatabase explorer\b", text, re.I):
+        return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.DATABASE_EXPLORER))
+    if re.search(r"\b(?:diagnostic query templates?|sql templates?)\b", text, re.I):
+        return Plan(intent="LOOKUP", tool=ToolCall(tool=Tool.WORKBENCH_TEMPLATES),
+                    navigation=Navigation(route=Route.AI_SQL_WORKBENCH))
+    if re.search(r"\b(?:database metadata|diagnostic columns|diagnostic relationships)\b", text, re.I):
+        relation = re.search(r"\bdiagnostics\.([a-z][a-z0-9_]{0,58})\b", text, re.I)
+        return Plan(intent="LOOKUP", tool=ToolCall(tool=Tool.WORKBENCH_METADATA,
+                    code=relation.group(1).lower() if relation else None),
+                    navigation=Navigation(route=Route.DATABASE_EXPLORER))
     for pattern, operation, tool, route in ACTIONS:
         if re.search(pattern, text, re.I) and not navigate:
             target = reference or (request.reference if request.route is route else None)

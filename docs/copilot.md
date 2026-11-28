@@ -18,6 +18,8 @@ The panel stays open when following internal workspace links. Wave Execution Mon
 
 The route registry covers WBA, Console, Integrator and RF. Links contain server-built `tenant` and `warehouse` parameters. When applicable, add `record`, `q`, `route`, `status`, `from` and `through`. `OUTBOUND_WAVE_PLANNER` uses `/outbound/waves/planner`. The browser also checks that the server link belongs to a known route and the current Copilot warehouse.
 
+**Find database metadata for diagnostics.inventory_positions** looks up an approved projection. **Find diagnostic query templates** lists warehouse diagnostics within the current grants. V56 registers `WORKBENCH_METADATA` and `WORKBENCH_TEMPLATES`. `AI_SQL_WORKBENCH` and `DATABASE_EXPLORER` open the scoped workspaces. Follow the link to review a SQL proposal, validate it, run the approved read, or ask Gemini to interpret an owned result. [SQL Workbench and Database Explorer](workbench.md)
+
 ## API and permissions
 
 All inventory and execution reads use existing domain authorization. A valid Keycloak token and persisted IAM scope are required. Warehouse routes below use `/api/v1/copilot/tenants/{tenant}/warehouses/{warehouse}`. `GET /api/v1/copilot/warehouses` lists warehouses visible through AI grants.

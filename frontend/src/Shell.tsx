@@ -17,6 +17,7 @@ import { executionViews } from './executionViews'
 import { shippingViews } from './shippingViews'
 import { consoleViews, integrationViews } from './operationsViews'
 import { Copilot, KnowledgePage } from './Copilot'
+import { Workbench } from './Workbench'
 
 type LoginState =
   | { status: 'loading' }
@@ -85,10 +86,12 @@ export function Shell() {
   const integration = session && integrationViews.some(view => hasPermission(session, view.permission))
   const copilot = session && hasPermission(session, 'ai.copilot.use') && hasPermission(session, 'ai.conversation.manage')
   const knowledge = session && hasPermission(session, 'ai.knowledge.read')
+  const workbench = session && hasPermission(session, 'ai.sql.read')
   const start = catalog ? '/catalog' : master ? '/master' : inventory ? '/inventory'
     : inbound ? '/inbound' : outbound ? '/outbound' : waves ? '/outbound/waves/planner'
       : execution ? '/execution' : shipping ? '/shipping' : console ? '/console' : integration ? '/integrator'
-        : iam ? '/access/users' : audit ? '/audit' : knowledge ? '/copilot/knowledge' : '/access-unavailable'
+        : iam ? '/access/users' : audit ? '/audit' : knowledge ? '/copilot/knowledge'
+          : workbench ? '/copilot/sql' : '/access-unavailable'
 
   return <>
     <header className="topbar">
@@ -107,6 +110,7 @@ export function Shell() {
         {iam && <NavLink to="/access/users">Identity and access</NavLink>}
         {audit && <NavLink to="/audit">Audit history</NavLink>}
         {knowledge && <NavLink to="/copilot/knowledge">Knowledge Center</NavLink>}
+        {workbench && <NavLink to="/copilot/sql">SQL Workbench</NavLink>}
       </nav>}
       <BackendStatus />
       {copilot && <Copilot key={session.id} session={session} />}
@@ -175,6 +179,10 @@ export function Shell() {
       </>}
       {audit && <Route path="/audit" element={<AuditScreen canReadSecurity={permits(session, 'audit.read')} />} />}
       {knowledge && <Route path="/copilot/knowledge" element={<KnowledgePage session={session} />} />}
+      {workbench && <>
+        <Route path="/copilot/sql" element={<Workbench session={session} />} />
+        <Route path="/copilot/sql/explorer" element={<Workbench session={session} explorer />} />
+      </>}
       <Route path="*" element={<main><h1>Access unavailable</h1>
         <p>Your account has no permission for this page.</p></main>} />
     </Routes>}

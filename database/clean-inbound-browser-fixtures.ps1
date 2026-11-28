@@ -25,6 +25,16 @@ END
 $guard$;
 CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
 SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$';
+DO $workbench$
+BEGIN
+    IF to_regclass('workbench.query_history') IS NOT NULL THEN
+        DELETE FROM workbench.query_history WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM workbench.saved_query WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM workbench.validation WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM workbench.scope_lease WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+END
+$workbench$;
 DO $copilot$
 DECLARE
     fixture_table regclass;

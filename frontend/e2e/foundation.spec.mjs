@@ -864,6 +864,32 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await expect(page.getByText('E2E-SOP-V1 · Revision 1 · Section 1')).toBeVisible()
   }
 
+  if (process.env.WAREHOUSE_E2E_WORKBENCH === 'true') {
+    await page.goto('/copilot/sql' + scope)
+    await expect(page.getByRole('heading', { name: 'AI SQL Workbench' })).toBeVisible()
+    const sqlEditor = page.getByLabel('PostgreSQL query')
+    await sqlEditor.fill('SELECT code, status FROM diagnostics.shipment_progress ORDER BY id LIMIT 10')
+    await page.getByRole('button', { name: 'Validate SQL', exact: true }).click()
+    await expect(page.getByLabel('Validated query')).toContainText('diagnostics.shipment_progress')
+    await page.getByRole('button', { name: 'Execute read-only query' }).click()
+    const results = page.getByLabel('Query results')
+    await expect(results.getByRole('row').filter({ hasText: 'BROWSER-SHIP' })).toContainText('CONFIRMED')
+    await page.getByLabel('Saved query name').fill('Shipped sample')
+    await page.getByRole('button', { name: 'Save validated SQL' }).click()
+    await expect(page.getByRole('button', { name: 'Shipped sample' })).toBeVisible()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Execute and export CSV' }).click()
+    expect((await download).suggestedFilename()).toBe('warehouse-diagnostic.csv')
+    await sqlEditor.fill('SELECT code FROM diagnostics.shipment_progress FOR UPDATE')
+    await expect(page.getByRole('button', { name: 'Execute read-only query' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Validate SQL', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText('bounded SELECT')
+    await page.getByRole('link', { name: 'Database Explorer', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Database Explorer' })).toBeVisible()
+    await page.getByRole('combobox', { name: 'Diagnostic schema' }).selectOption('shipment_progress')
+    await expect(page.getByText('Both records must belong to the same tenant and warehouse.')).toBeVisible()
+  }
+
   if (process.env.WAREHOUSE_E2E_OPERATIONS === 'true') {
     const integration = '/api/v1/integration/tenants/' + tenant + '/warehouses/' + warehouse
     const scheduler = '/api/v1/console/tenants/' + tenant + '/warehouses/' + warehouse

@@ -69,6 +69,29 @@ class CopilotTransport {
         catch (org.springframework.web.server.ResponseStatusException invalid) {throw new Failure("INVALID_ENGINE_PLAN");}
     }
 
+    JsonNode sql(Map<String,Object> input,boolean proposal) {
+        return sqlEngine(input,proposal?"/internal/sql/propose":"/internal/sql/validate",proposal?12800:2500);
+    }
+
+    JsonNode explainSql(Map<String,Object> input) {
+        return sqlEngine(input,"/internal/sql/explain",12800);
+    }
+
+    private JsonNode sqlEngine(Map<String,Object> input,String path,long deadline) {
+        if (!internalToken.matches("[A-Za-z0-9_.~-]{32,180}") || app.getWebServer().getPort()==enginePort) {
+            throw new Failure("ENGINE_UNCONFIGURED");
+        }
+        var request=HttpRequest.newBuilder(local(enginePort,path)).timeout(Duration.ofMillis(deadline))
+                .header("Authorization","Bearer "+internalToken).header("Content-Type","application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(input))).build();
+        var response=send(request,"ENGINE");
+        if (response.status()!=200) {
+            String code=response.body().path("code").asString("");
+            throw new Failure(ENGINE_ERRORS.contains(code) || "SQL_UNSUPPORTED".equals(code)?code:"ENGINE_UNAVAILABLE");
+        }
+        return response.body();
+    }
+
     Response businessRead(String path) {
         if (!(SecurityContextHolder.getContext().getAuthentication() instanceof JwtAuthenticationToken actor)) {
             throw new AccessDeniedException("A signed operator identity is required.");

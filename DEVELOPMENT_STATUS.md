@@ -4,7 +4,20 @@
 
 **Checkout:** `main`. Local commits `c048e00` and `cda486d` record the Phase 3 and Phase 4 baselines. No remote is configured.
 
-**Current milestone:** Phase 13 Enterprise AI Copilot passed local and live Gemini acceptance. The locally verified implementation baseline was `288fe7f` and the provider review baseline was `863f95d`.
+**Most recent milestone:** Phase 14 SQL Workbench and Database Intelligence passed local acceptance. Phase 13 passed live Gemini acceptance at `b5f8695`.
+
+### Phase 14 checkpoints
+
+| Step | State | Verification |
+| --- | --- | --- |
+| 14A Diagnostic catalog and separate database login | Verified foundation | On 2026-11-28 IST, four focused PostgreSQL tests passed at V57. The final `MasterMigrationUpgradeTest` preserved seeded catalog rows in the isolated V2–V58 upgrade. |
+| 14B Schema discovery and dictionary | Verified locally | Signed checks returned permission-filtered columns, relationship metadata, glossary and index evidence. Search retained the same catalog revision. |
+| 14C SQL generation and AST validation | Verified locally | All 81 Python tests passed. All six live Gemini proposals passed independent validation and returned the expected PostgreSQL fixture counts. An earlier unapproved schema was rejected before execution. |
+| 14D Restricted query execution | Verified locally | Signed tests covered warehouse isolation with two locations, old and changed validations, role revocation, denied exports, bound values and independent PostgreSQL restrictions. V58 passed on a catalog warehouse with no operating configuration row. |
+| 14E Diagnostic query library | Verified locally | The signed fixture validated and executed all 20 registered templates. The index template returned real PostgreSQL index flags from approved sources. |
+| 14F React SQL Workbench and Database Explorer | Verified locally | TypeScript and Vite built successfully. The eight-scenario authenticated Edge regression included workbench execution, validation rejection, saved queries, CSV export and explorer navigation. |
+| 14G Copilot and result evidence | Verified locally | The scoped registry exposes approved metadata and template reads. Gemini explained the authorized job result using only approved projection metadata and a result-presence flag. |
+| 14H Regression and acceptance | Verified locally | Java, PostgreSQL, live Keycloak, Python, authenticated Edge and live Gemini checks passed. Capability 21 remains partial pending full incident investigation. |
 
 ### Phase 13 checkpoints
 
@@ -128,7 +141,7 @@
 | --- | --- | --- | --- |
 | 01 | Windows workspace and build setup | Completed | Git, Java 21, Maven Wrapper, Node, and local builds verified. |
 | 02 | Spring Boot startup and health | Completed | Standalone and PostgreSQL profiles passed health checks. |
-| 03 | PostgreSQL and Flyway setup | Completed | Development remains at V1–V2. The seeded upgrade through V54 and separate runtime and owner grants are verified on isolated PostgreSQL. |
+| 03 | PostgreSQL and Flyway setup | Completed | Development remains at V1–V2. The seeded upgrade through V58 and separate owner, runtime and diagnostics grants are verified on isolated PostgreSQL. |
 | 04 | Tenant and company catalog | Completed | Signed-token CRUD, conditional writes, and audit snapshots passed on PostgreSQL. |
 | 05 | Warehouse, zone, and location catalog | Completed | Authenticated CRUD, warehouse-scoped filtering, selection, and cross-scope denial passed. |
 | 06 | Catalog API contract | Completed | Signed bearer authentication, paging, validation, restricted deletes, and stale-update rejection passed. |
@@ -146,7 +159,7 @@
 | 18 | Loading and shipping | Completed | Scoped staged shipment and load planning, RF moves, verification, closure and reopening, atomic shipment proof, partial and full fulfillment, manifest generation, gate dispatch and deterministic diagnostics passed local acceptance. |
 | 19 | Integrations and scheduled jobs | Completed | Local persistent schedules, leases, jobs and alerts, scoped signed intake, versioned interfaces, masked history, approved HTTP delivery, acknowledgement, retry and replay passed acceptance. |
 | 20 | AI Copilot | Completed | Chat, registered reads, navigation, Knowledge Center and contextual analysis passed local regression. Live Gemini smoke, signed gateway checks and the authenticated browser proposal passed with synthetic fixtures. |
-| 21 | Database-aware incident investigation | Partial | Warehouse and integration data dictionaries, scoped findings, job and message evidence, correlated audit and acknowledgement links are available. Incident orchestration and explanations remain pending. |
+| 21 | Database-aware incident investigation | Partial | The scoped database catalog, approved evidence projections and SQL Workbench provide database intelligence. Full incident orchestration and investigation acceptance remain pending. |
 | 22 | Approved incident recovery | Pending | Authorization, approval, execution, and auditing for recovery actions. |
 | 23 | Production operations | Pending | Monitoring, logs, backup and restore, and operational runbooks. |
 | 24 | CI/CD and deployment | Pending | Shared build pipeline, deployment configuration, and managed runtime environments. |
@@ -177,7 +190,7 @@ WarehouseOS/
 │       │   ├── shipping/     shipment and load planning, RF loading, confirmation, yard and dispatch
 │       │   ├── operations/   scheduler, host and alert monitoring, integration and deliveries
 │       │   └── copilot/      scoped gateway, tool registry, chat and knowledge retrieval
-│       ├── main/resources/  profile configuration and db/migration (V1–V54)
+│       ├── main/resources/  profile configuration and db/migration (V1–V58)
 │       └── test/java/com/warehouseos/
 │           ├── CatalogPolicyPostgresTest.java, EnterpriseFoundationTest.java
 │           ├── HealthEndpointTest.java, LocalPostgresTest.java, PostgresTestDatabase.java
@@ -241,10 +254,13 @@ Generated and local directories are excluded from source control. Ignore checks 
 - V39–V45 add shipping, loading, yard and transport, RF dock work, protected shipment confirmation, internal documents, evidence projections, scoped carton locations and cumulative fulfillment reconciliation. See the [Shipping data dictionary](docs/shipping.md#data-dictionary).
 - V46–V51 add the durable scheduler, integration and monitoring records, delivery extensions on the existing outbox, narrow service-account provisioning, log archival and scoped diagnostics. See the [operations data dictionary](docs/operations.md#data-dictionary).
 - V52–V54 add Copilot and Knowledge Center, seed the 18 registry tools, and restrict retained message and evidence edits to scoped erasure. See the [Copilot data dictionary](docs/copilot.md#data-dictionary).
+- V55–V58 add the workbench approval ledger, restricted diagnostic projections, per-connection scope leases, approved metadata and template catalogs, proposal and interpretation evidence, and a scope record linked to the facility catalog. [SQL Workbench contract](docs/workbench.md)
 
 ## REST APIs and Frontend
 
 The [Copilot API](docs/copilot.md#api-and-permissions) covers scoped warehouse choice, owner conversations, chat and feedback, registered tools, model policy, audit, retention and knowledge publication and retrieval. The React sidebar and Knowledge Center use these endpoints directly.
+
+The [SQL Workbench API](docs/workbench.md#api) covers approved metadata, templates, saved SQL, proposal, validation, explicit execution and export, cancellation, owner history, feedback and authorized result interpretation. Scope and the relevant domain grant apply to each projection.
 
 The 25 existing catalog method-and-path combinations remain in [the catalog API](docs/enterprise-foundation.md). New `PUT` requests require `If-Match`. Missing conditions return `428` and stale revisions return `412`. Anonymous catalog, IAM, and audit routes returned `401`. Health stays public.
 
@@ -282,6 +298,7 @@ The [Console and Integrator API](docs/operations.md#rest-and-navigation) covers 
 | Enterprise Shipping | Sixteen primary pages use live scoped APIs. Edge verified gate editing, the shipment and load planners, scanner focus and loading, verification, closure, explicit shipment confirmation, internal documents, dispatch, diagnostics and read-only viewer controls. |
 | Console | Eleven primary pages use live job, scheduling, host, maintenance, alerting, health and log APIs. Edge created and ran a local health job, checked its database result and located its structured log. Viewer write controls remain scoped. |
 | Integrator | Thirteen primary pages use live external-system, interface, transaction, payload, replay and delivery APIs. Edge registered a controlled external system, verified the real shipment delivery, and confirmed that a reader could not view payloads. |
+| SQL Workbench and Database Explorer | Two scoped routes use the live workbench APIs. Edge ran explicit validation and execution against live shipment evidence, rejected locking SQL, saved a query, downloaded bounded CSV and opened approved relationship and column metadata. |
 
 ## Automated Verification
 
@@ -396,6 +413,35 @@ Earlier live attempts encountered provider timeouts, and an intermediate gateway
 
 After live verification, read-only queries confirmed V54 and zero acceptance tenants in `warehouse_os_test` and only V1–V2 in the development database. An exact-value credential scan found zero matches in the staged changes and six verification logs. Verification services stopped.
 
+### Phase 14 live SQL generation
+
+On 2026-11-28 IST, Gemini `gemini-3.1-flash-lite` produced structured proposals for the six synthetic scenarios below on isolated PostgreSQL at V58. Each proposal used an approved, warehouse-scoped projection. The gateway independently validated each query before authorized PostgreSQL execution. Proposal timings cover the HTTP call, model generation and validation, including a retry where indicated. Query timings cover the restricted PostgreSQL execution path.
+
+| Synthetic question | Expected and actual count | Proposal | Execution |
+| --- | ---: | ---: | ---: |
+| Missing ASNs | 0 | 9,298 ms | 257 ms |
+| Inventory positions | 0 | 1,264 ms | 182 ms |
+| Waves | 0 | 1,218 ms | 200 ms |
+| Shipments | 0 | 1,386 ms | 101 ms |
+| Queued jobs | 1 | 14,919 ms with one retry | 204 ms |
+| Failed integration messages | 0 | 1,108 ms | 121 ms |
+
+The same run verified a separate live Gemini explanation for the authorized job query in 5,943 ms. The first exploratory run rejected an unapproved `public` relation before execution. After the prompt named the exact approved target, the inbound query passed and a later inventory call timed out. An intermediate run completed all six proposals in 1,594–4,014 ms without retries. The final test harness retried one `PROVIDER_TIMEOUT` for the queued job scenario. The application returns a controlled failure on rejected proposals or provider errors. These timings describe synthetic local acceptance, with no throughput or availability estimates.
+
+### Phase 14 regression
+
+Verification ran on Windows on 2026-11-28 IST with Java 21, live Keycloak and isolated PostgreSQL. The first full backend run reported one foreign-key failure in workbench validation for a warehouse with no operating configuration. V58 moves that linkage to the facility catalog. The final targeted test checks that workbench operations leave the operating configuration absent.
+
+| Command | Actual outcome |
+| --- | --- |
+| `.\mvnw.cmd verify` with isolated PostgreSQL, signed Keycloak fixtures and local Python engine | **76 passed, 0 failed, 0 skipped**. Maven packaging succeeded. Includes the seeded V2–V58 upgrade and signed workbench security regression. |
+| `.\mvnw.cmd '-Dtest=ConsoleAcceptanceTest#isolatesTheWorkbenchAndExecutesOnlyValidatedReads' verify` with `WAREHOUSE_TEST_WORKBENCH_GEMINI_MODEL` | **1 passed, 0 failed, 0 skipped**. Executed all 20 approved templates, asserted six fixture counts from live Gemini proposals, and verified the live explanation. |
+| `& .\.venv\Scripts\python.exe -m pytest -q` and `pip check` in `ai-engine` | **81 passed**. Dependencies passed the consistency check. Starlette's AnyIO compatibility alias emits one deprecation warning. |
+| `npm.cmd run build` in `frontend` | **Passed**. TypeScript verification and Vite production build succeeded. |
+| `npm.cmd run test:e2e -- --timeout=180000` with `WAREHOUSE_E2E_WORKBENCH=true` and signed Edge fixtures | **8 passed, 0 failed, 0 skipped, 0 flaky**. The final V58 run completed in 2 minutes 53 seconds. It covered legacy workflows and explicit SQL validation, execution, saved queries, authorized CSV export and Database Explorer navigation. |
+
+PostgreSQL read-only checks confirmed V58 and zero acceptance tenant fixtures in `warehouse_os_test`. The development database remains at V2. The verification PostgreSQL, Keycloak and Python processes stopped after testing. An exact-value check found neither the Gemini sandbox key nor the diagnostic database password in the staged changes or 29 verification logs and reports. Local SQL Workbench acceptance passed. The verified capability count stays at 19 of 24 (79.2%).
+
 ## Security and Technical Debt
 
 - Catalog paths require an authenticated access token plus a persisted scope grant. Signed-token and browser tests exercised restricted writes, stale updates, and cross-tenant and cross-warehouse access. The API rechecks disabled profiles and revoked grants on subsequent requests.
@@ -417,15 +463,16 @@ After live verification, read-only queries confirmed V54 and zero acceptance ten
 - Shipping uses the existing warehouse write lock and one shared dock occupancy model. The local acceptance used keyboard scanner input and internal text documents. Physical scanner and printer validation, carrier certification, live transport tracking, cross-warehouse transfer accounting and post-shipment reversal workflows remain pending. Schedule changes to shipping and outbound policies between active loads, since a changed revision invalidates pending confirmation and a partially confirmed trailer cannot reopen.
 - Console uses one local execution worker. PostgreSQL preserves work and claim history across restarts. Distributed failover and scale remain unverified. Integration HTTP delivery is restricted to approved loopback receivers. SFTP, SOAP and EDI remain reserved protocol contracts. Local verification used simulated external systems. Physical index integrity checks and live client connectivity remain outside verified coverage.
 - Copilot's loopback engine has its own bearer. Spring checks scopes, ownership, tool permissions and typed arguments. Local rule coverage is bounded to registered intents. Contextual analysis is explicit. Knowledge uses English full-text search. Data erasure after expiry uses an authorized maintenance call. Optional fixed-label Gemini classification passed live sandbox acceptance. Transient provider errors and timeouts remain possible.
+- The SQL Workbench uses a separate PostgreSQL login and scoped security-barrier views. SQLGlot and the Spring compiler admit a bounded projection query with bound parameters. Authorizations expire and permission changes invalidate them. Direct PostgreSQL clients retain the platform's default public catalog metadata access. Ad-hoc joins, CTEs and subqueries remain outside the approved grammar. Cost estimates and the local process concurrency cap need validation against production-scale data. The model sees only approved metadata and a result-presence flag when explaining an execution.
 - Windows JAR locking remains a developer environment constraint if the running backend holds the executable. CI, a coverage gate, and production deployment remain pending. Maven still prints a Mockito dynamic-agent warning on Java 21.
 
 ## Architecture and Next Milestone
 
 Phase 4 keeps the Spring Boot modular monolith, schema ownership, and React TypeScript architecture. IAM grants live in PostgreSQL. Keycloak owns authentication and signing keys. The local setup uses the ZIP distribution and a workspace PostgreSQL cluster. It introduces no Docker dependency or application credential store. Catalog navigation now has URL-backed scope state. Early flat endpoint paths remain superseded by the verified parent-relative catalog design.
 
-**Phase 13 acceptance:** Complete for local development and the authorized Gemini sandbox.
+**Phase 14 acceptance:** Complete for local development and the authorized Gemini sandbox.
 
-**Next milestone:** Database-aware incident investigation, capability ID 21.
+**Next milestone:** Phase 15 database-aware incident investigation, capability ID 21. Work on that milestone remains pending.
 
 ## Milestone Maintenance
 

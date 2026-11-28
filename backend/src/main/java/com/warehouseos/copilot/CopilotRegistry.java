@@ -28,7 +28,9 @@ final class CopilotRegistry {
         KNOWLEDGE_SEARCH(null,null,"ai.knowledge.read",false,"KNOWLEDGE","title,source_reference,revision,ordinal,excerpt"),
         INVENTORY_DISCREPANCIES("inventory","reconciliation-details","inventory.reconcile",false,"DIAGNOSTIC","session_id,kind,item_id,wms_quantity,external_quantity,observed_delta,created_at"),
         EXECUTION_FINDINGS("execution","short-picks","execution.read",false,"DIAGNOSTIC","task_id,wave_id,reason,quantity,status,correlation_id"),
-        SHIPPING_FINDINGS("shipping","diagnostics","shipping.diagnostics",false,"DIAGNOSTIC","code,entity_type,reference_id,observed_at,correlation_id");
+        SHIPPING_FINDINGS("shipping","diagnostics","shipping.diagnostics",false,"DIAGNOSTIC","code,entity_type,reference_id,observed_at,correlation_id"),
+        WORKBENCH_METADATA(null,null,"ai.sql.read",false,"DIAGNOSTIC","relation,description,columns"),
+        WORKBENCH_TEMPLATES(null,null,"ai.sql.read",false,"DIAGNOSTIC","relation,code,purpose");
 
         final String area,resource,permission,classification;
         final boolean detail;
@@ -50,6 +52,8 @@ final class CopilotRegistry {
                 throw invalid("The selected tool has no detail reference.");
             }
         }
+
+        boolean workbench() {return this==WORKBENCH_METADATA || this==WORKBENCH_TEMPLATES;}
 
         String path(Scope scope,CopilotContract.ToolCall call,LocalDate date,ZoneId zone) {
             var uri=UriComponentsBuilder.fromPath("/api/v1").pathSegment(area,"tenants",scope.tenantId().toString(),
@@ -85,7 +89,9 @@ final class CopilotRegistry {
         INTEGRATION_DELIVERIES("/integrator/deliveries","Outbound Transactions","integration.read",true,"q"),
         RF_PICKING("/execution/rf-picking","RF Picking Terminal","execution.read",true,"q"),
         RF_LOADING("/shipping/rf-loading","RF Loading Terminal","shipping.read",true,"q"),
-        KNOWLEDGE_CENTER("/copilot/knowledge","Knowledge Center","ai.knowledge.read",false,null);
+        KNOWLEDGE_CENTER("/copilot/knowledge","Knowledge Center","ai.knowledge.read",false,null),
+        AI_SQL_WORKBENCH("/copilot/sql","SQL Workbench","ai.sql.read",false,null),
+        DATABASE_EXPLORER("/copilot/sql/explorer","Database Explorer","ai.sql.read",false,null);
 
         final String path,label,permission,codeParameter;
         final boolean record;
