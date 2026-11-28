@@ -197,13 +197,32 @@ def test_acceptance_runner_checks_synthetic_labels_and_does_not_print_credential
         sent.append(json.loads(labels))
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": labels}]}}]})
 
-    app = create_app(SECRET, Gemini("synthetic-test-key", FLASH_LITE, httpx.MockTransport(remote)))
+    provider = Gemini("synthetic-test-key", FLASH_LITE, httpx.MockTransport(remote))
+    app = create_app(SECRET, provider)
     assert asyncio.run(verify(app, SECRET, FLASH_LITE)) == 0
+    assert provider.client.is_closed
     assert sent == [{"intent": case.intent, "tool": case.tool} for case in SCENARIOS[:7]]
     report = capsys.readouterr().out
     assert "7 Gemini classifications, 2 local decisions" in report
     assert "synthetic-test-key" not in report and SECRET not in report
     assert all(case.question not in report for case in SCENARIOS)
+
+
+def test_acceptance_runner_reports_remaining_scenarios_after_a_timeout(capsys):
+    import asyncio
+
+    def remote(request):
+        labels = json.loads(request.content)["contents"][0]["parts"][0]["text"]
+        if json.loads(labels)["tool"] == "INTEGRATION_TRANSACTIONS":
+            raise httpx.ReadTimeout("synthetic provider timed out")
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": labels}]}}]})
+
+    app = create_app(SECRET, Gemini("synthetic-test-key", FLASH_LITE, httpx.MockTransport(remote)))
+    assert asyncio.run(verify(app, SECRET, FLASH_LITE)) == 1
+    report = capsys.readouterr().out
+    assert "FAIL integration PROVIDER_TIMEOUT" in report
+    assert "PASS unauthorized_operation LOCAL REFUSE" in report
+    assert "FAIL 8/9 scenarios (6 Gemini classifications, 2 local decisions)" in report
 
 
 @pytest.mark.parametrize("value", ["models/gemini-3.1-flash-lite", "https://example.com/gemini", "AIzaSynthetic", "AQ.synthetic"])

@@ -754,12 +754,23 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
   })
   const { items: [shipment] } = await command('GET', shipping + '/shipments?q=BROWSER-SHIP')
   if (process.env.WAREHOUSE_E2E_COPILOT === 'true') {
+    const providerModel = process.env.WAREHOUSE_E2E_COPILOT_GEMINI_MODEL
+    if (providerModel) {
+      const assistant = '/api/v1/copilot/tenants/' + tenant + '/warehouses/' + warehouse
+      await command('PUT', assistant + '/model', { provider: 'GEMINI', allowExternalClassification: true }, initialMatch)
+    }
     await page.getByRole('button', { name: 'AI Copilot', exact: true }).click()
     const copilot = page.getByLabel('AI Copilot', { exact: true })
+    if (providerModel) await copilot.getByRole('checkbox', { name: 'Check intent labels with Gemini' }).check()
     await copilot.getByLabel('Ask the Copilot').fill('cancel shipment #' + shipment.id)
     await copilot.getByRole('button', { name: 'Send question' }).click()
-    await expect(copilot.getByLabel('Review-only action proposal')).toContainText('Cancel shipment #' + shipment.id)
+    await expect(copilot.getByLabel('Review-only action proposal')).toContainText('Cancel shipment #' + shipment.id,
+      { timeout: providerModel ? 18_000 : 10_000 })
     await expect(copilot.getByText('No business command was sent.', { exact: false })).toBeVisible()
+    if (providerModel) {
+      await expect(copilot.getByText('Gemini verified the fixed routing labels.', { exact: false })).toBeVisible()
+      await expect(copilot.getByText(providerModel, { exact: false })).toBeVisible()
+    }
     expect((await command('GET', shipping + '/shipments/' + shipment.id)).status).toBe('PLANNED')
     await copilot.getByRole('button', { name: 'Close Copilot' }).click()
   }

@@ -174,7 +174,8 @@ class ConsoleAcceptanceTest {
         request("PUT",root+"/model","0",null,Map.of("provider","GEMINI","allowExternalClassification",true),200);
         var externalReply=post(messages,external,200);
         if (live) {
-            assertThat(externalReply.path("provider").asString()).isEqualTo("GEMINI");
+            assertThat(externalReply.path("provider").asString())
+                    .as("provider outcome: %s",externalReply.path("errorCode").asString("none")).isEqualTo("GEMINI");
             assertThat(externalReply.path("model").asString()).isEqualTo(liveModel);
             assertThat(externalReply.path("navigation").path("identifier").asString()).isEqualTo("OUTBOUND_WAVE_PLANNER");
             var audited=request("GET",root+"/audit",null,null,null,200).path("items").get(0);

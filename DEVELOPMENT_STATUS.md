@@ -4,7 +4,7 @@
 
 **Checkout:** `main`. Local commits `c048e00` and `cda486d` record the Phase 3 and Phase 4 baselines. No remote is configured.
 
-**Current milestone:** Phase 13 Enterprise AI Copilot passed local regression. The final Gemini smoke test is blocked on the authorized sandbox key. Phase 12 passed local acceptance at `61658f0`.
+**Current milestone:** Phase 13 Enterprise AI Copilot passed local and live Gemini acceptance. The locally verified implementation baseline was `288fe7f` and the provider review baseline was `863f95d`.
 
 ### Phase 13 checkpoints
 
@@ -12,12 +12,12 @@
 | --- | --- | --- |
 | 13A AI schemas and Python setup | Verified | On 2026-11-28 IST, the original four focused PostgreSQL tests passed. The seeded V2–V54 upgrade passed in the regression run. The Python virtual environment passed dependency checks. PostgreSQL confirmed 18 tools and denied direct reply updates at V54. |
 | 13B Spring gateway and IAM | Verified locally | The targeted signed suite rejected anonymous and invalid tokens, enforced owner-only history across two real identities and denied cross-tenant and cross-warehouse requests. Grant revocation took effect with an already-issued token. |
-| 13C Structured orchestration and provider | Local fixtures pass | The final provider review increased Pytest coverage to 50 passing cases. It covers the synthetic acceptance scenario matrix, malformed Gemini envelopes and labels, credential-safe errors, opt-in configuration and disabled external tracing. |
+| 13C Structured orchestration and provider | Verified | Gemini `gemini-3.1-flash-lite` passed the synthetic matrix with seven live classifications and two local decisions. All 51 Python tests passed, covering malformed envelopes, rejected labels, opt-in configuration and disabled external tracing. |
 | 13D Read-only tools and navigation | Verified locally | Signed PostgreSQL reads returned a real job execution. The scoped operator lacked access to the job tool. Navigation returned the Wave Planner identifier. Contract tests rejected unknown tools, forged arguments and invalid link parameters. |
 | 13E Knowledge Center | Verified locally | PostgreSQL reported `vector` unavailable. The signed test verified full-text retrieval, document citations, administrator-only access, masking, untrusted instructions and history after deactivation. |
 | 13F React and contextual insights | Verified locally | TypeScript and Vite built successfully. Authenticated Edge verified sidebar context, current shipment evidence, review-only proposals, links, feedback, erasure, keyboard dismissal, and knowledge publication and search. |
 | 13G Audit and safety evaluation | Verified locally | Correlated tool success and denial, feedback, permission-aware caching, retention erasure and a review-only job proposal passed the targeted PostgreSQL and Keycloak suite. The job state and row count stayed the same. |
-| 13H Regression and acceptance | Local regression passed | The final JVM run passed 72 tests with live PostgreSQL and Keycloak. All eight Edge scenarios passed across the full run and targeted rerun. The ledger stays at 18 of 24 verified groups and live-provider sign-off remains open. |
+| 13H Regression and acceptance | Verified | The implementation baseline passed 72 JVM tests and eight Edge scenarios across runs. Final live acceptance passed the nine-scenario smoke, 51 Pytest cases, five focused JVM tests and the signed Edge workflow. Coverage is 19 of 24 verified groups. |
 
 ### Phase 12 checkpoints
 
@@ -122,7 +122,7 @@
 
 ## Completion
 
-**75.0% verified**, from 18 of 24 equal-weight capability groups. Two groups are partial and four are pending. Partial groups contribute zero to completion.
+**79.2% verified**, from 19 of 24 equal-weight capability groups. Two groups are partial and three are pending. Partial groups contribute zero to completion.
 
 | ID | Capability group | Status | Evidence or remaining scope |
 | --- | --- | --- | --- |
@@ -145,7 +145,7 @@
 | 17 | Picking and packing | Completed | Exclusive work claims, reserved replenishment, grouped RF picks, recovery and reversals, cartonization, packing, labels and staging passed local acceptance. |
 | 18 | Loading and shipping | Completed | Scoped staged shipment and load planning, RF moves, verification, closure and reopening, atomic shipment proof, partial and full fulfillment, manifest generation, gate dispatch and deterministic diagnostics passed local acceptance. |
 | 19 | Integrations and scheduled jobs | Completed | Local persistent schedules, leases, jobs and alerts, scoped signed intake, versioned interfaces, masked history, approved HTTP delivery, acknowledgement, retry and replay passed acceptance. |
-| 20 | AI Copilot | Partial | Chat, registered reads, navigation, Knowledge Center and contextual analysis passed local regression. The live Gemini smoke and signed provider verification remain blocked on an authorized sandbox key. |
+| 20 | AI Copilot | Completed | Chat, registered reads, navigation, Knowledge Center and contextual analysis passed local regression. Live Gemini smoke, signed gateway checks and the authenticated browser proposal passed with synthetic fixtures. |
 | 21 | Database-aware incident investigation | Partial | Warehouse and integration data dictionaries, scoped findings, job and message evidence, correlated audit and acknowledgement links are available. Incident orchestration and explanations remain pending. |
 | 22 | Approved incident recovery | Pending | Authorization, approval, execution, and auditing for recovery actions. |
 | 23 | Production operations | Pending | Monitoring, logs, backup and restore, and operational runbooks. |
@@ -354,7 +354,7 @@ Phase 12 verification ran on 2026-11-28 IST. Maven used the cached repository of
 
 Phase 13 verification ran on 2026-11-28 IST. An initial signed test found optional chat flags rejected at JSON binding. The updated request type passed the focused and full suites. Edge exposed two ambiguous select locators, which were corrected and verified in the targeted rerun. Cleanup found zero acceptance tenant fixtures, V54 in `warehouse_os_test` and only V1–V2 in `warehouse_os` using read-only queries. Verification processes stopped. The authorized Gemini sandbox key was unavailable and the external provider stayed disabled in the live service tests.
 
-### Phase 13 final provider review
+### Phase 13 provider review before sandbox configuration
 
 On 2026-11-28 IST, the adapter review verified that provider configuration lives in the Python process, the request uses an HTTPS credential header and fixed labels, remote tracing is disabled, and only bounded error codes and metadata reach the gateway. The synthetic acceptance runner and the signed gateway fixture's optional live branch are implemented. The staging checks exclude credential, cache and local environment files.
 
@@ -368,6 +368,33 @@ On 2026-11-28 IST, the adapter review verified that provider configuration lives
 | Real provider, observed model and latency | **Unavailable**. Gemini with `gemini-3.1-flash-lite` is the planned smoke configuration. No response, observed model identifier or provider latency was recorded. |
 
 Read-only checks confirmed V54 and zero acceptance tenant fixtures in `warehouse_os_test` and V1–V2 in the development database. Verification services stopped.
+
+### Phase 13 live provider acceptance
+
+On 2026-11-28 IST, the authorized Windows-encrypted sandbox key was loaded for the Python process. The authenticated Gemini Models API returned HTTP 200 for `gemini-3.1-flash-lite` and advertised `generateContent`. The final model lookup took 3,290 ms. The smoke command `& .\.venv\Scripts\python.exe -m warehouse_copilot.provider_acceptance` exited 0 after seven successful live classifications and two local decisions. All input scenarios were synthetic. Timings include the local planner and provider round trip where applicable and exclude the pause between requests.
+
+| Synthetic scenario | Verified result | Elapsed |
+| --- | --- | ---: |
+| Wave Planner | Gemini `NAVIGATE` | 5,871 ms |
+| Inventory position | Gemini `LOOKUP/INVENTORY_POSITIONS` | 1,003 ms |
+| Failed jobs | Gemini `LOOKUP/FAILED_JOBS` | 3,010 ms |
+| Shipment status | Gemini `LOOKUP/SHIPMENTS` | 1,092 ms |
+| Integration investigation | Gemini `LOOKUP/INTEGRATION_TRANSACTIONS` | 1,405 ms |
+| Knowledge retrieval | Gemini `KNOWLEDGE/KNOWLEDGE_SEARCH` | 1,369 ms |
+| Review-only proposal | Gemini `PROPOSAL/JOB_EXECUTIONS` | 1,360 ms |
+| Ambiguous request | Local `CLARIFY` | 4 ms |
+| Unauthorized operation request | Local `REFUSE` | 7 ms |
+
+| Applicable regression | Actual outcome |
+| --- | --- |
+| `& .\.venv\Scripts\python.exe -m pytest -q` and `pip check` in `ai-engine` | **51 passed, 0 skipped, 0 failed**, including malformed output, label substitution, provider rejection, safe timeout, and continuation of the scenario matrix after a failed turn. Dependencies checked successfully. One Starlette/AnyIO deprecation warning remains. |
+| Focused `.\mvnw.cmd verify` with `CopilotContractTest,ConsoleAcceptanceTest#verifiesCopilotAgainstLiveWarehouseServicesAndSignedOperators` | **5 passed, 0 skipped, 0 failed** with live Gemini, Keycloak and isolated PostgreSQL. Verified audited provider metadata, registered navigation, cross-tenant and cross-warehouse denials, denied tool evidence, and action permission enforcement. Maven packaging passed. |
+| `npm.cmd run test:e2e -- --timeout=180000 --grep 'receives, allocates'` | **1 passed** in authenticated Edge with live Gemini opt-in. Verified the review-only proposal, unchanged planned shipment during review, manual dispatch, and the prior Copilot workflows. A read-only query verified the live Gemini model and the completed proposal turn at 2,151 ms in PostgreSQL. |
+| `npm.cmd run build` in `frontend` | **Passed**. |
+
+Earlier live attempts encountered provider timeouts, and an intermediate gateway run returned an unavailable result. The adapter now reuses connections. Opted-in Gemini turns have a bounded 12-second planning deadline, with 12.8 seconds at the gateway. Local planning deadlines are unchanged. The first live Edge attempt displayed `PROVIDER_UNAVAILABLE` and the synthetic shipment remained planned. These are acceptance samples from one sandbox, with no production latency or availability guarantee.
+
+After live verification, read-only queries confirmed V54 and zero acceptance tenants in `warehouse_os_test` and only V1–V2 in the development database. An exact-value credential scan found zero matches in the staged changes and six verification logs. Verification services stopped.
 
 ## Security and Technical Debt
 
@@ -389,16 +416,16 @@ Read-only checks confirmed V54 and zero acceptance tenant fixtures in `warehouse
 - Shipping separates planning, RF loading, unloading, verification, closure, reopening, confirmation, dispatch, documents and diagnosis permissions. An authorized confirmation is the sole shipping command that deducts stock and reconciles protected outbound counters to inventory proof. Confirmation, deduction, audit and outbox share a transaction.
 - Shipping uses the existing warehouse write lock and one shared dock occupancy model. The local acceptance used keyboard scanner input and internal text documents. Physical scanner and printer validation, carrier certification, live transport tracking, cross-warehouse transfer accounting and post-shipment reversal workflows remain pending. Schedule changes to shipping and outbound policies between active loads, since a changed revision invalidates pending confirmation and a partially confirmed trailer cannot reopen.
 - Console uses one local execution worker. PostgreSQL preserves work and claim history across restarts. Distributed failover and scale remain unverified. Integration HTTP delivery is restricted to approved loopback receivers. SFTP, SOAP and EDI remain reserved protocol contracts. Local verification used simulated external systems. Physical index integrity checks and live client connectivity remain outside verified coverage.
-- Copilot's loopback engine has its own bearer. Spring checks current scopes, conversation ownership, tool permissions and typed arguments. Local rule coverage is bounded to registered intents. Contextual analysis is explicit. Knowledge uses English full-text search. Data erasure after expiry uses an authorized maintenance call. Gemini classification is optional and its live acceptance is open.
+- Copilot's loopback engine has its own bearer. Spring checks scopes, ownership, tool permissions and typed arguments. Local rule coverage is bounded to registered intents. Contextual analysis is explicit. Knowledge uses English full-text search. Data erasure after expiry uses an authorized maintenance call. Optional fixed-label Gemini classification passed live sandbox acceptance. Transient provider errors and timeouts remain possible.
 - Windows JAR locking remains a developer environment constraint if the running backend holds the executable. CI, a coverage gate, and production deployment remain pending. Maven still prints a Mockito dynamic-agent warning on Java 21.
 
 ## Architecture and Next Milestone
 
 Phase 4 keeps the Spring Boot modular monolith, schema ownership, and React TypeScript architecture. IAM grants live in PostgreSQL. Keycloak owns authentication and signing keys. The local setup uses the ZIP distribution and a workspace PostgreSQL cluster. It introduces no Docker dependency or application credential store. Catalog navigation now has URL-backed scope state. Early flat endpoint paths remain superseded by the verified parent-relative catalog design.
 
-**Current blocker:** Phase 13 live provider acceptance requires the authorized Gemini sandbox key. Local regression uses the deterministic engine and simulated upstream responses. Verified coverage stays at 18 of 24 groups (75%).
+**Phase 13 acceptance:** Complete for local development and the authorized Gemini sandbox.
 
-**Next milestone:** Finish Phase 13 acceptance for capability ID 20 before starting Phase 14.
+**Next milestone:** Database-aware incident investigation, capability ID 21.
 
 ## Milestone Maintenance
 

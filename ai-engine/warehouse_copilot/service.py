@@ -3,6 +3,7 @@ import hmac
 import json
 import os
 import re
+from contextlib import asynccontextmanager
 from typing import Awaitable, Callable, TypedDict
 
 import httpx
@@ -43,7 +44,16 @@ class Gemini:
             raise ValueError("Use a Gemini Developer API model code such as gemini-3.1-flash-lite")
         self.key = key
         self.model = model
-        self.transport = transport
+        self.client = httpx.AsyncClient(
+            timeout=httpx.Timeout(10.0, connect=2.0),
+            limits=httpx.Limits(max_connections=8, max_keepalive_connections=4, keepalive_expiry=30.0),
+            follow_redirects=False,
+            trust_env=False,
+            transport=transport,
+        )
+
+    async def aclose(self) -> None:
+        await self.client.aclose()
 
     async def __call__(self, decision: ProviderDecision) -> tuple[ProviderDecision, str, int | None, int | None]:
         messages = PROMPT.format_messages(signals=decision.model_dump_json())
@@ -61,18 +71,16 @@ class Gemini:
             "generationConfig": generation,
         }
         try:
-            async with httpx.AsyncClient(timeout=6.0, follow_redirects=False, trust_env=False,
-                                         transport=self.transport) as client:
-                async with client.stream("POST", target, headers={"x-goog-api-key": self.key}, json=payload) as response:
-                    if response.status_code == 429:
-                        raise ProviderError("PROVIDER_RATE_LIMIT", 429)
-                    if response.status_code != 200:
-                        raise ProviderError(PROVIDER_REJECTIONS.get(response.status_code, "PROVIDER_UNAVAILABLE"), 502)
-                    body = bytearray()
-                    async for part in response.aiter_bytes():
-                        body.extend(part)
-                        if len(body) > 16384:
-                            raise ProviderError("PROVIDER_OUTPUT_LIMIT", 502)
+            async with self.client.stream("POST", target, headers={"x-goog-api-key": self.key}, json=payload) as response:
+                if response.status_code == 429:
+                    raise ProviderError("PROVIDER_RATE_LIMIT", 429)
+                if response.status_code != 200:
+                    raise ProviderError(PROVIDER_REJECTIONS.get(response.status_code, "PROVIDER_UNAVAILABLE"), 502)
+                body = bytearray()
+                async for part in response.aiter_bytes():
+                    body.extend(part)
+                    if len(body) > 16384:
+                        raise ProviderError("PROVIDER_OUTPUT_LIMIT", 502)
         except httpx.TimeoutException:
             raise ProviderError("PROVIDER_TIMEOUT", 504) from None
         except httpx.HTTPError:
@@ -136,7 +144,15 @@ def graph(provider: Provider | None):
 
 
 def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
-    app = FastAPI(title="WarehouseOS intent service", docs_url=None, redoc_url=None, openapi_url=None)
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        try:
+            yield
+        finally:
+            if isinstance(provider, Gemini):
+                await provider.aclose()
+
+    app = FastAPI(title="WarehouseOS intent service", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     pipeline = graph(provider)
     configured = bool(re.fullmatch(r"[A-Za-z0-9_.~-]{32,180}", secret))
 
@@ -165,7 +181,8 @@ def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
             return JSONResponse({"code": "INVALID_PLAN_INPUT"}, status_code=422)
         try:
             with tracing_context(enabled=False):
-                async with asyncio.timeout(8.0):
+                deadline = 12.0 if parsed.provider == "GEMINI" else 8.0
+                async with asyncio.timeout(deadline):
                     result = await pipeline.ainvoke({"request": parsed}, {"recursion_limit": 5})
             return result["result"].model_dump(mode="json")
         except TimeoutError:

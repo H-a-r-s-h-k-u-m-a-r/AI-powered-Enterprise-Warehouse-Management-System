@@ -56,7 +56,8 @@ class CopilotTransport {
         if (!internalToken.matches("[A-Za-z0-9_.~-]{32,180}") || app.getWebServer().getPort()==enginePort) {
             throw new Failure("ENGINE_UNCONFIGURED");
         }
-        var request=HttpRequest.newBuilder(local(enginePort,"/internal/plan")).timeout(Duration.ofMillis(8800))
+        long engineDeadline="GEMINI".equals(input.get("provider"))?12800:8800;
+        var request=HttpRequest.newBuilder(local(enginePort,"/internal/plan")).timeout(Duration.ofMillis(engineDeadline))
                 .header("Authorization","Bearer "+internalToken).header("Content-Type","application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(input))).build();
         var response=send(request,"ENGINE");

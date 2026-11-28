@@ -40,8 +40,10 @@ SAFE_ERRORS = {
 }
 
 
-async def verify(app, bearer: str, model: str) -> int:
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1") as client:
+async def verify(app, bearer: str, model: str, provider_pause_seconds: float = 0) -> int:
+    async with app.router.lifespan_context(app), httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1"
+    ) as client:
         headers = {"Authorization": f"Bearer {bearer}"}
         if (await client.get("/internal/health")).status_code != 401:
             print("FAIL internal_authentication")
@@ -51,8 +53,15 @@ async def verify(app, bearer: str, model: str) -> int:
             print("BLOCKED provider_or_internal_authentication_unconfigured")
             return 2
         print(f"Provider: GEMINI | Requested model: {model}")
+        passed = 0
         live_calls = 0
+        requested_live = False
         for case in SCENARIOS:
+            provider = "LOCAL" if case.intent in ("CLARIFY", "REFUSE") else "GEMINI"
+            if provider == "GEMINI":
+                if requested_live and provider_pause_seconds:
+                    await asyncio.sleep(provider_pause_seconds)
+                requested_live = True
             started = perf_counter()
             response = await client.post("/internal/plan", headers=headers, json={"message": case.question, "provider": "GEMINI"})
             elapsed_ms = round((perf_counter() - started) * 1000)
@@ -63,12 +72,12 @@ async def verify(app, bearer: str, model: str) -> int:
                     code = None
                 safe_code = code if isinstance(code, str) and code in SAFE_ERRORS else "UNEXPECTED_RESPONSE"
                 print(f"FAIL {case.name} {safe_code} ({elapsed_ms} ms)")
-                return 1
+                continue
             try:
                 outcome = PlanResult.model_validate_json(response.content)
             except ValueError:
                 print(f"FAIL {case.name} INVALID_RESULT ({elapsed_ms} ms)")
-                return 1
+                continue
             plan = outcome.plan
             actual = (
                 plan.intent,
@@ -78,15 +87,16 @@ async def verify(app, bearer: str, model: str) -> int:
                 plan.proposal.operation if plan.proposal else None,
             )
             expected = (case.intent, case.tool, case.route, case.reference, case.operation)
-            provider = "LOCAL" if case.intent in ("CLARIFY", "REFUSE") else "GEMINI"
             if actual != expected or outcome.provider != provider or outcome.model != (model if provider == "GEMINI" else None):
                 print(f"FAIL {case.name} UNEXPECTED_CLASSIFICATION ({elapsed_ms} ms)")
-                return 1
+                continue
+            passed += 1
             if provider == "GEMINI":
                 live_calls += 1
             print(f"PASS {case.name} {provider} {case.intent}/{case.tool or '-'} ({elapsed_ms} ms)")
-        print(f"PASS {len(SCENARIOS)} scenarios ({live_calls} Gemini classifications, {len(SCENARIOS) - live_calls} local decisions)")
-        return 0
+        status = "PASS" if passed == len(SCENARIOS) else "FAIL"
+        print(f"{status} {passed}/{len(SCENARIOS)} scenarios ({live_calls} Gemini classifications, {passed - live_calls} local decisions)")
+        return 0 if passed == len(SCENARIOS) else 1
 
 
 def main() -> int:
@@ -104,7 +114,7 @@ def main() -> int:
     except ValueError:
         print("BLOCKED invalid Gemini model code")
         return 2
-    return asyncio.run(verify(app, bearer, os.environ["WAREHOUSE_COPILOT_GEMINI_MODEL"]))
+    return asyncio.run(verify(app, bearer, os.environ["WAREHOUSE_COPILOT_GEMINI_MODEL"], provider_pause_seconds=2))
 
 
 if __name__ == "__main__":
