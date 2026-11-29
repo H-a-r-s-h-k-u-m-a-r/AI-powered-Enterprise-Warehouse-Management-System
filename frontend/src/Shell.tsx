@@ -18,6 +18,7 @@ import { shippingViews } from './shippingViews'
 import { consoleViews, integrationViews } from './operationsViews'
 import { Copilot, KnowledgePage } from './Copilot'
 import { Workbench } from './Workbench'
+import { Support } from './Support'
 
 type LoginState =
   | { status: 'loading' }
@@ -87,11 +88,12 @@ export function Shell() {
   const copilot = session && hasPermission(session, 'ai.copilot.use') && hasPermission(session, 'ai.conversation.manage')
   const knowledge = session && hasPermission(session, 'ai.knowledge.read')
   const workbench = session && hasPermission(session, 'ai.sql.read')
+  const support = session && hasPermission(session, 'support.read')
   const start = catalog ? '/catalog' : master ? '/master' : inventory ? '/inventory'
     : inbound ? '/inbound' : outbound ? '/outbound' : waves ? '/outbound/waves/planner'
       : execution ? '/execution' : shipping ? '/shipping' : console ? '/console' : integration ? '/integrator'
         : iam ? '/access/users' : audit ? '/audit' : knowledge ? '/copilot/knowledge'
-          : workbench ? '/copilot/sql' : '/access-unavailable'
+          : workbench ? '/copilot/sql' : support ? '/support' : '/access-unavailable'
 
   return <>
     <header className="topbar">
@@ -111,6 +113,7 @@ export function Shell() {
         {audit && <NavLink to="/audit">Audit history</NavLink>}
         {knowledge && <NavLink to="/copilot/knowledge">Knowledge Center</NavLink>}
         {workbench && <NavLink to="/copilot/sql">SQL Workbench</NavLink>}
+        {support && <NavLink to="/support">AI Support Engineer</NavLink>}
       </nav>}
       <BackendStatus />
       {copilot && <Copilot key={session.id} session={session} />}
@@ -182,6 +185,12 @@ export function Shell() {
       {workbench && <>
         <Route path="/copilot/sql" element={<Workbench session={session} />} />
         <Route path="/copilot/sql/explorer" element={<Workbench session={session} explorer />} />
+      </>}
+      {support && <>
+        <Route path="/support" element={<Support session={session} />} />
+        <Route path="/support/new" element={<Support session={session} />} />
+        <Route path="/support/investigate" element={<Support session={session} />} />
+        <Route path="/support/knowledge" element={<Support session={session} />} />
       </>}
       <Route path="*" element={<main><h1>Access unavailable</h1>
         <p>Your account has no permission for this page.</p></main>} />

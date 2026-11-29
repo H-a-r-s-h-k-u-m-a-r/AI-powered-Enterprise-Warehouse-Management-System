@@ -1,6 +1,7 @@
 import asyncio
 import hmac
 import json
+import logging
 import os
 import re
 from contextlib import asynccontextmanager
@@ -16,6 +17,7 @@ from pydantic import ValidationError
 
 from .contracts import Plan, PlanInput, PlanResult, ProviderDecision
 from .routing import classify
+from .support import Assessment, AssessmentInput, ASSESSMENT_PROMPT, validate_assessment
 from .sqlworkbench import (
     Draft, EXPLANATION_PROMPT, Explanation, ExplanationInput, ProposalInput,
     SqlInput, UnsupportedSql, parse_select, proposal_instructions,
@@ -230,7 +232,11 @@ def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
     async def explain_sql(request: Request):
         return await sql_provider(request, ExplanationInput, Explanation, lambda _: EXPLANATION_PROMPT)
 
-    async def sql_provider(request: Request, input_contract, output_contract, instructions):
+    @app.post("/internal/support/assess")
+    async def assess_incident(request: Request):
+        return await sql_provider(request, AssessmentInput, Assessment, lambda _: ASSESSMENT_PROMPT, validate_assessment)
+
+    async def sql_provider(request: Request, input_contract, output_contract, instructions, validate=None):
         try:
             item = await parse_request(request, input_contract)
             if not isinstance(provider, Gemini):
@@ -239,12 +245,20 @@ def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
                 async with asyncio.timeout(12):
                     text, _, _ = await provider.structured(instructions(item), item.model_dump_json(), output_contract, max_tokens=512)
                     draft = output_contract.model_validate_json(text)
+                    if validate is not None:
+                        draft = validate(item, draft)
                     return {"draft": draft.model_dump(mode="json"), "model": provider.model}
         except TimeoutError:
             return JSONResponse({"code": "PROVIDER_TIMEOUT"}, status_code=504)
         except ProviderError as failure:
             return JSONResponse({"code": failure.code}, status_code=failure.status)
         except ValidationError:
+            if validate is not None:
+                logging.getLogger("uvicorn.error").warning("Support assessment rejected a provider payload that failed schema validation.")
+            return JSONResponse({"code": "PROVIDER_INVALID_OUTPUT"}, status_code=502)
+        except ValueError:
+            if validate is not None:
+                logging.getLogger("uvicorn.error").warning("Support assessment rejected a provider payload that failed evidence validation.")
             return JSONResponse({"code": "PROVIDER_INVALID_OUTPUT"}, status_code=502)
 
     return app

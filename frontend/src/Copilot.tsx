@@ -23,6 +23,10 @@ const routes = {
   '/copilot/knowledge': ['KNOWLEDGE_CENTER', 'ai.knowledge.read'],
   '/copilot/sql': ['AI_SQL_WORKBENCH', 'ai.sql.read'],
   '/copilot/sql/explorer': ['DATABASE_EXPLORER', 'ai.sql.read'],
+  '/support': ['AI_SUPPORT_ENGINEER', 'support.read', true],
+  '/support/new': ['SUPPORT_INCIDENT_CREATE', 'support.create'],
+  '/support/investigate': ['SUPPORT_INVESTIGATE', 'support.investigate', true],
+  '/support/knowledge': ['SUPPORT_KNOWLEDGE', 'support.read'],
 } as const
 type Route = readonly [string, string, boolean?, boolean?]
 type ApiPage<T> = { items: T[]; totalElements: number }
@@ -43,7 +47,7 @@ const failure = (error: unknown) => error instanceof Error ? error.message : 'Th
 const scoped = (warehouse: Warehouse) => '/api/v1/copilot/tenants/' + warehouse.tenantId + '/warehouses/' + warehouse.id
 const match = (version: string) => ({ 'If-Match': '"' + version + '"' })
 
-export function useScope(session: Session, permissions: string[], enabled = true) {
+export function useScope(session: Session, permissions: string[], enabled = true, area = 'copilot') {
   const location = useLocation()
   const query = new URLSearchParams(location.search)
   const [override, setOverride] = useState('')
@@ -53,11 +57,11 @@ export function useScope(session: Session, permissions: string[], enabled = true
   useEffect(() => {
     if (!enabled) return
     const abort = new AbortController()
-    read<ApiPage<Warehouse>>('/api/v1/copilot/warehouses?size=50&q=' + encodeURIComponent(search), abort.signal)
+    read<ApiPage<Warehouse>>('/api/v1/' + area + '/warehouses?size=50&q=' + encodeURIComponent(search), abort.signal)
       .then(data => { setChoices(data.items); setError('') })
       .catch(error => { if (!abort.signal.aborted) setError(failure(error)) })
     return () => abort.abort()
-  }, [enabled, search])
+  }, [enabled, search, area])
   const authorized = choices?.filter(wh => permissions.every(permission => permits(session, permission, wh.tenantId, wh.id))) ?? []
   const page = authorized.find(wh => wh.tenantId === query.get('tenant') && wh.id === query.get('warehouse'))
   return { warehouse: authorized.find(wh => wh.id === override) ?? page ?? authorized[0], authorized, setOverride, error, choices, setSearch }

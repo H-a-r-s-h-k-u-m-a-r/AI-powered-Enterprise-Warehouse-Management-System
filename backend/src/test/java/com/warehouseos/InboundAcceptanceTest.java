@@ -34,6 +34,7 @@ class InboundAcceptanceTest {
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         PostgresTestDatabase.require(registry);
+        registry.add("WAREHOUSE_ENDPOINT_SUPPORT_FIXTURE", () -> "http://127.0.0.1:65534/fixture");
     }
 
     @LocalServerPort
@@ -328,11 +329,12 @@ class InboundAcceptanceTest {
         long line = first(fixture, "purchase-order-lines").getLong("id");
         var overdue = new java.util.HashMap<String, Object>(asn(po, line, product.supplier, "LATE", "LATE_EXT", "2"));
         overdue.put("expectedDate", java.time.LocalDate.now().minusDays(2).toString());
-        json(call("POST", fixture.path + "/asns", overdue, null, null), 201);
+        long overdueAsn = json(call("POST", fixture.path + "/asns", overdue, null, null), 201).getLong("id");
         String receipt = openReceipt(fixture, po, null, receiving, "DIAG");
         long rowId = Long.parseLong(receipt.substring(receipt.lastIndexOf('/') + 1));
         jdbc.update("UPDATE inbound.receipt SET created_at = created_at - interval '3 minutes' WHERE id = ?", rowId);
         assertThat(diagnostics(fixture)).contains("MISSING_ASN_RECEIPT", "STUCK_RECEIVING");
+        supportScenario(fixture, "INBOUND", "ASN", overdueAsn, "MISSING_ASN_RECEIPT");
         var received = json(call("POST", receipt + "/scan", scan(line, "1", "EA", false), null, "diag"), 200);
         assertThat(diagnostics(fixture)).contains("QUARANTINED_INVENTORY").doesNotContain("STUCK_RECEIVING");
         long inspection = first(fixture, "inspections").getLong("id");
@@ -446,11 +448,13 @@ class InboundAcceptanceTest {
         assertThat(replenishment.getString("reserve_quantity")).isEqualTo("5");
         assertThat(json(call("GET",root+"/diagnostics?waveId="+wave,null,null,null),200).toString()).contains("REPLENISHMENT_REQUIRED");
         assertThat(json(call("GET",root+"/tasks?waveId="+wave,null,null,null),200).getLong("totalElements")).isZero();
+        String incident=supportScenario(stored.fixture(), "WAVE", "WAVE", wave, "ALLOCATION_SHORTAGE");
         json(call("PUT",root+"/pick-locations/"+stored.storage(),Map.of("pickFace",true,"strategyPriority",2),"\"0\"",null),200);
         var ready=json(call("POST",root+"/waves/"+wave+"/plan",null,"\"2\"",null),200);
         assertThat(ready.getString("status")).isEqualTo("PLANNED");
         assertThat(ready.getString("planned_quantity")).isEqualTo("5");
         assertThat(ready.getString("plan_version")).isEqualTo("2");
+        verifySupport(incident);
     }
 
     HttpResponse<String> releaseWave(String root,long wave,String key,String version) throws Exception {
@@ -892,6 +896,7 @@ class InboundAcceptanceTest {
                 .statusCode()).isEqualTo(409);
         var request = json(call("POST", replenish, Map.of("pickTaskId", task, "destinationLocationId", face), "\"0\"", "move-to-face"), 200);
         assertThat(call("POST", execution + "/tasks/" + task + "/claim", null, "\"1\"", null).statusCode()).isEqualTo(409);
+        String incident=supportScenario(fixture, "REPLENISHMENT", "WAVE", wave, "PICK_BLOCKED_BY_REPLENISHMENT");
         String prerequisite = execution + "/tasks/" + request.getLong("task_id");
         json(call("POST", prerequisite + "/claim", null, "\"0\"", null), 200);
         json(call("POST", prerequisite + "/start", null, "\"1\"", null), 200);
@@ -906,6 +911,7 @@ class InboundAcceptanceTest {
         assertThat(ready.getString("status")).isEqualTo("READY");
         assertThat(ready.getString("source_lpn")).isEqualTo("FACE-1");
         assertThat(ready.getLong("reservation_id")).isEqualTo(reservation);
+        verifySupport(incident);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.reservation WHERE tenant_id=?", Long.class, fixture.tenant())).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT sum(quantity) FROM inventory.inventory_balance WHERE tenant_id=?",
                 java.math.BigDecimal.class, fixture.tenant())).isEqualByComparingTo("8");
@@ -1135,6 +1141,7 @@ class InboundAcceptanceTest {
         assertThat(missing.getBoolean("passed")).isFalse();
         assertThat(call("POST",batch + "/close",Map.of("verificationId",missing.getLong("id"),"seal","TR-SEAL"),
                 revision(batch),"missing").statusCode()).isEqualTo(409);
+        String loadingIncident=supportScenario(fixture, "LOADING", "LOAD", load, "CLOSURE_VERIFICATION_FAILED");
         assertThat(call("POST",batch + "/rf/load", Map.of("trailer","WRONG","dock",active.dock(),"carton","C-" + first),
                 revision(batch),"wrong-trailer").statusCode()).isEqualTo(400);
         assertThat(call("POST",batch + "/rf/load", Map.of("trailer",active.trailer(),"dock",active.dock(),"carton","WRONG"),
@@ -1167,6 +1174,7 @@ class InboundAcceptanceTest {
                 "reason","Trailer is closed"),revision(batch),"closed-unload").statusCode()).isEqualTo(409);
         json(call("POST",batch + "/reopen",Map.of("reason","Supervisor inspected the closure"),revision(batch),"reopen"),200);
         closeForDispatch(batch,"TR-SEAL","first");
+        verifySupport(loadingIncident);
         assertThat(call("POST",batch + "/dispatch",Map.of("gateId",gate,"seal","TR-SEAL"),revision(batch),"too-early")
                 .statusCode()).isEqualTo(409);
         assertThat(as(System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN"),"POST",shipment + "/confirm",Map.of("confirmed",true),
@@ -1202,6 +1210,7 @@ class InboundAcceptanceTest {
         }
         assertThat(call("POST",shipment + "/confirm",Map.of("confirmed",true),shipRevision,"different-key").statusCode()).isEqualTo(412);
         assertStock(fixture,"6");
+        if (System.getenv("WAREHOUSE_COPILOT_ENGINE_PORT") != null) shipmentDeliveryIncident(fixture, ship);
         assertThat(json(call("GET",root + "/order-progress/" + order,null,null,null),200).getString("status")).isEqualTo("PARTIALLY_SHIPPED");
         assertThat(jdbc.queryForObject("SELECT status FROM wave.wave_header WHERE id=?",String.class,wave)).isEqualTo("RELEASED");
         assertThat(call("POST",batch + "/reopen",Map.of("reason","Already shipped"),revision(batch),"reopen-shipped").statusCode()).isEqualTo(409);
@@ -1977,6 +1986,7 @@ class InboundAcceptanceTest {
                 .getJSONArray("items").getJSONObject(0);
         assertThat(issue.getString("external_quantity")).isEqualTo("6");
         assertThat(issue.getString("wms_quantity")).isEqualTo("12");
+        String incident=supportScenario(stored.fixture(), "INVENTORY", "RECONCILIATION", session.getLong("id"), "QUANTITY_DIFFERENCE");
         assertThat(json(call("GET", issuesPath + "&status=PENDING_CONFIRMATION", null, null, null), 200)
                 .getLong("totalElements")).isEqualTo(1);
         var atEarlier = java.time.OffsetDateTime.parse(at).minusHours(2).toInstant().toString();
@@ -1997,6 +2007,7 @@ class InboundAcceptanceTest {
                 Map.of("note", "External reporting delay"), "\"9\"", null).statusCode()).isEqualTo(412);
         json(call("POST", root + "/reconciliations/" + session.getString("id") + "/resolve",
                 Map.of("note", "External reporting delay"), "\"0\"", null), 200);
+        verifySupport(incident);
         assertThat(json(call("GET", root + "/details/" + stored.balance, null, null, null), 200)
                 .getString("quantity")).isEqualTo("12");
     }
@@ -2264,12 +2275,103 @@ class InboundAcceptanceTest {
         }
     }
 
+    private String supportScenario(Fixture fixture, String category, String entity, long reference, String wanted) throws Exception {
+        if (System.getenv("WAREHOUSE_COPILOT_ENGINE_PORT") == null) return null;
+        String base="/api/v1/support/tenants/"+fixture.tenant()+"/warehouses/"+fixture.warehouse()+"/incidents";
+        var incident=json(call("POST",base,Map.of("category",category,"severity","HIGH","title","Investigate "+category,
+                "description","Synthetic operational incident", "origin","MANUAL", "affectedType",entity,"affectedId",reference),null,null),201);
+        String path=base+"/"+incident.getString("id");
+        var plan=json(call("POST",path+"/investigations",null,"\"0\"",null),201);
+        boolean model=System.getenv("WAREHOUSE_TEST_SUPPORT_GEMINI_MODEL")!=null && List.of("WAVE","INVENTORY","LOADING","SHIPPING").contains(category);
+        if (model) requestSupportModel(fixture);
+        var evidence=runSupport(path+"/investigations/"+plan.getString("id"),model);
+        assertThat(evidence.toString()).as("actual %s evidence",category).contains(wanted);
+        if (model) {
+            var hypotheses=evidence.getJSONArray("assessments");
+            var interpretations=new java.util.ArrayList<JSONObject>();
+            for (int index=0;index<hypotheses.length();index++) {
+                var item=hypotheses.getJSONObject(index);
+                if ("MODEL".equals(item.getString("basis"))) interpretations.add(item);
+            }
+            assertThat(interpretations).isNotEmpty();
+            assertThat(interpretations.getFirst().getString("provider")).isEqualTo(System.getenv("WAREHOUSE_TEST_SUPPORT_GEMINI_MODEL"));
+            System.out.printf("Support live Gemini %s assessed evidence in %d ms%n",category,interpretations.getFirst().getInt("model_latency_ms"));
+        }
+        return path;
+    }
+
+    private void shipmentDeliveryIncident(Fixture fixture, long shipment) throws Exception {
+        String integration="/api/v1/integration/tenants/"+fixture.tenant()+"/warehouses/"+fixture.warehouse();
+        long external=json(call("POST",integration+"/systems",Map.of("code","SUPPORT-TRANSPORT","name","Synthetic failed receiver"),null,null),200).getLong("id");
+        long endpoint=json(call("POST",integration+"/endpoints",Map.of("code","FIXTURE","systemId",external,
+                "destinationRef","SUPPORT_FIXTURE"),null,null),200).getLong("id");
+        long definition=json(call("PUT",integration+"/interfaces",Map.ofEntries(Map.entry("code","SUPPORT-OUTBOX"),Map.entry("systemId",external),
+                Map.entry("direction","OUTBOUND"),Map.entry("transactionType","BUSINESS_EVENT"),Map.entry("transport","HTTP"),Map.entry("schemaVersion",1),
+                Map.entry("endpointId",endpoint),Map.entry("acknowledgement","EVENT_ID"),Map.entry("timeoutSeconds",3),Map.entry("maxAttempts",2),
+                Map.entry("initialRetrySeconds",1)),"\"0\"",null),200).getLong("id");
+        long subscription=json(call("POST",integration+"/subscriptions",Map.of("interfaceId",definition,"eventType","shipment.confirmed","afterEventId",0),null,null),200).getLong("id");
+        long delivery=jdbc.queryForObject("""
+                INSERT INTO event.outbox_delivery(tenant_id,warehouse_id,subscription_id,event_id,status,attempt_count,last_error_code)
+                SELECT tenant_id,warehouse_id,?,id,'DEAD_LETTER',1,'ACK_MISSING' FROM event.outbox_event
+                WHERE tenant_id=? AND warehouse_id=? AND event_type='shipment.confirmed' AND aggregate_type='shipment' AND aggregate_id=?
+                RETURNING id
+                """,Long.class,subscription,fixture.tenant(),fixture.warehouse(),shipment);
+        jdbc.update("""
+                INSERT INTO event.delivery_attempt(tenant_id,warehouse_id,delivery_id,attempt_number,status,finished_at,error_code,correlation_id)
+                VALUES (?,?,?,1,'FAILED',clock_timestamp(),'ACK_MISSING',?)
+                """,fixture.tenant(),fixture.warehouse(),delivery,UUID.randomUUID());
+        supportScenario(fixture,"SHIPPING","SHIPMENT",shipment,"DELIVERY_RECORDED_FAILURE");
+        assertThat(jdbc.queryForObject("SELECT status FROM event.outbox_delivery WHERE id=?",String.class,delivery)).isEqualTo("DEAD_LETTER");
+    }
+
+    private void requestSupportModel(Fixture fixture) throws Exception {
+        String endpoint="/api/v1/copilot/tenants/"+fixture.tenant()+"/warehouses/"+fixture.warehouse()+"/model";
+        var current=json(call("GET",endpoint,null,null,null),200);
+        if (!current.optBoolean("allow_external_classification")) {
+            json(call("PUT",endpoint,Map.of("provider","GEMINI","allowExternalClassification",true),"\"0\"",null),200);
+        }
+    }
+
+    private org.json.JSONObject runSupport(String path, boolean model) throws Exception {
+        return runSupport(path, model, model);
+    }
+
+    private org.json.JSONObject runSupport(String path, boolean model, boolean mayRetry) throws Exception {
+        var plan=json(call("GET",path,null,null,null),200);
+        for (int round=0; round<8 && "READY".equals(plan.getString("status")); round++) {
+            plan=json(call("POST",path+"/advance",Map.of("sequence",plan.getInt("active_step"),"useModel",model),null,null),200);
+        }
+        assertThat(plan.toString()).contains("REPORT_READY");
+        var failure = java.util.regex.Pattern.compile("PROVIDER_(?:TIMEOUT|INVALID_OUTPUT|UNAVAILABLE|RATE_LIMIT)|ENGINE_(?:TIMEOUT|UNAVAILABLE)").matcher(plan.toString());
+        if (mayRetry && "PARTIAL".equals(plan.getString("status")) && failure.find()) {
+            System.out.printf("Support live Gemini acceptance retried a reviewed plan after %s%n",failure.group());
+            String incident=path.substring(0,path.lastIndexOf("/investigations/"));
+            String revision=json(call("GET",incident,null,null,null),200).getString("version");
+            var retry=json(call("POST",incident+"/investigations",null,"\""+revision+"\"",null),201);
+            return runSupport(incident+"/investigations/"+retry.getString("id"),true,false);
+        }
+        assertThat(plan.getString("status")).as("persisted plan %s",plan).isEqualTo("COMPLETE");
+        return json(call("GET",path+"/evidence",null,null,null),200);
+    }
+
+    private void verifySupport(String incident) throws Exception {
+        if (incident==null) return;
+        json(call("POST",incident+"/status",Map.of("action","RECORD_MANUAL_RESOLUTION","note","Existing workflow completed by operator"),"\"1\"",null),200);
+        var plan=json(call("POST",incident+"/investigations?verify=true",null,"\"2\"",null),201);
+        assertThat(runSupport(incident+"/investigations/"+plan.getString("id"),false).getJSONObject("report").getString("verification"))
+                .isEqualTo("RESOLVED");
+    }
+
     private void purge(Connection owner, long tenant) throws Exception {
         try (var clear = owner.prepareStatement("UPDATE wave.wave_header SET active_plan_id=NULL WHERE tenant_id=?")) {
             clear.setLong(1,tenant);
             clear.executeUpdate();
         }
-        for (String table : new String[] {"event.operation_key", "event.outbox_event",
+        for (String table : new String[] {"support.feedback","support.assessment_evidence","support.assessment","support.evidence",
+                "support.investigation_report","support.investigation_step","support.investigation","support.timeline","support.incident",
+                "support.article","workbench.query_history","workbench.validation","workbench.scope_lease","ai.model_configuration",
+                "event.delivery_acknowledgement","event.delivery_attempt","event.delivery_checkpoint","event.outbox_delivery","event.delivery_subscription",
+                "integration.interface_definition","integration.endpoint","integration.external_system","event.operation_key", "event.outbox_event",
                 "transport.dispatch", "transport.document", "shipping.confirmation_failure",
                 "shipping.confirmation_line", "shipping.confirmation", "shipping.exception",
                 "loading.reopening", "loading.closure", "yard.trailer_seal",

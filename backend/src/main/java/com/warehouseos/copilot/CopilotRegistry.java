@@ -30,7 +30,11 @@ final class CopilotRegistry {
         EXECUTION_FINDINGS("execution","short-picks","execution.read",false,"DIAGNOSTIC","task_id,wave_id,reason,quantity,status,correlation_id"),
         SHIPPING_FINDINGS("shipping","diagnostics","shipping.diagnostics",false,"DIAGNOSTIC","code,entity_type,reference_id,observed_at,correlation_id"),
         WORKBENCH_METADATA(null,null,"ai.sql.read",false,"DIAGNOSTIC","relation,description,columns"),
-        WORKBENCH_TEMPLATES(null,null,"ai.sql.read",false,"DIAGNOSTIC","relation,code,purpose");
+        WORKBENCH_TEMPLATES(null,null,"ai.sql.read",false,"DIAGNOSTIC","relation,code,purpose"),
+        SUPPORT_INCIDENTS("support","incidents","support.read",true,"BUSINESS","title,status,severity,category,updated_at"),
+        SUPPORT_FINDINGS("support","incidents","support.evidence",true,"DIAGNOSTIC","finding_code,conclusion,basis,description"),
+        SUPPORT_RUNBOOKS("support","articles/summaries","support.read",false,"KNOWLEDGE","code,title,revision,category"),
+        SUPPORT_KNOWN_ERRORS("support","articles/summaries","support.read",false,"KNOWLEDGE","code,title,revision,category");
 
         final String area,resource,permission,classification;
         final boolean detail;
@@ -45,6 +49,14 @@ final class CopilotRegistry {
                 if (call.query()==null || call.code()!=null || call.reference()!=null || call.today()) throw invalid("Invalid knowledge arguments.");
                 return;
             }
+            if (this==SUPPORT_FINDINGS) {
+                if (call.reference()==null || call.code()!=null || call.query()!=null || call.today()) throw invalid("Select an incident for findings.");
+                return;
+            }
+            if (this==SUPPORT_INCIDENTS || this==SUPPORT_RUNBOOKS || this==SUPPORT_KNOWN_ERRORS) {
+                if (call.code()!=null || call.today() || call.reference()!=null && (!detail || call.query()!=null)) throw invalid("Invalid support arguments.");
+                return;
+            }
             if (call.query()!=null || call.today() && this!=FAILED_JOBS && this!=INTEGRATION_TRANSACTIONS) {
                 throw invalid("The selected tool does not accept those arguments.");
             }
@@ -57,7 +69,12 @@ final class CopilotRegistry {
 
         String path(Scope scope,CopilotContract.ToolCall call,LocalDate date,ZoneId zone) {
             var uri=UriComponentsBuilder.fromPath("/api/v1").pathSegment(area,"tenants",scope.tenantId().toString(),
-                    "warehouses",scope.warehouseId().toString(),resource);
+                    "warehouses",scope.warehouseId().toString()).pathSegment(resource.split("/"));
+            if (this==SUPPORT_FINDINGS) return uri.pathSegment(call.reference().toString(),"findings").build().encode().toUriString();
+            if (this==SUPPORT_RUNBOOKS || this==SUPPORT_KNOWN_ERRORS) {
+                uri.queryParam("kind",this==SUPPORT_RUNBOOKS?"RUNBOOK":"KNOWN_ERROR");
+            }
+            if (call.query()!=null) uri.queryParam("q",call.query());
             if (detail && call.reference()!=null) return uri.pathSegment(call.reference().toString()).build().encode().toUriString();
             uri.queryParam("size",5);
             if (call.reference()!=null) uri.queryParam("parent",call.reference());
@@ -91,7 +108,11 @@ final class CopilotRegistry {
         RF_LOADING("/shipping/rf-loading","RF Loading Terminal","shipping.read",true,"q"),
         KNOWLEDGE_CENTER("/copilot/knowledge","Knowledge Center","ai.knowledge.read",false,null),
         AI_SQL_WORKBENCH("/copilot/sql","SQL Workbench","ai.sql.read",false,null),
-        DATABASE_EXPLORER("/copilot/sql/explorer","Database Explorer","ai.sql.read",false,null);
+        DATABASE_EXPLORER("/copilot/sql/explorer","Database Explorer","ai.sql.read",false,null),
+        AI_SUPPORT_ENGINEER("/support","AI Support Engineer","support.read",true,null),
+        SUPPORT_INCIDENT_CREATE("/support/new","Review new incident","support.create",false,null),
+        SUPPORT_INVESTIGATE("/support/investigate","Review and start investigation","support.investigate",true,null),
+        SUPPORT_KNOWLEDGE("/support/knowledge","Known errors and runbooks","support.read",false,null);
 
         final String path,label,permission,codeParameter;
         final boolean record;
@@ -105,6 +126,7 @@ final class CopilotRegistry {
                 throw invalid("The navigation target does not accept those parameters.");
             }
             var uri=UriComponentsBuilder.fromPath(path).queryParam("tenant",scope.tenantId()).queryParam("warehouse",scope.warehouseId());
+            if (this==SUPPORT_INCIDENT_CREATE) uri.queryParam("source","COPILOT");
             if (navigation.reference()!=null) uri.queryParam("record",navigation.reference());
             boolean failedJobs=this==CONSOLE_EXECUTIONS && "FAILED".equals(navigation.code());
             if (navigation.code()!=null && !failedJobs) uri.queryParam(codeParameter,navigation.code());

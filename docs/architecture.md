@@ -46,6 +46,8 @@ PostgreSQL stores chat and evidence in `ai` and versioned, access-controlled doc
 
 ## Database-aware incident resolution
 
+Phase 15 adds a persisted support workflow. Spring leases one finite investigation step at a time and rechecks the current operator's grants before each registered read. PostgreSQL retains revisions, evidence references and review-only recommendations. Gemini receives bounded signal labels and temporary references and can provide qualified interpretations. The incident service uses the Workbench's independent query validation and scope enforcement. [Support architecture and API](support.md)
+
 Phase 14 introduces the SQL Workbench and Database Explorer. Gemini can propose restricted SQL and interpret a result-presence observation. The Python engine parses proposals with SQLGlot. Spring compiles a bounded typed plan and uses a separate PostgreSQL login to read approved projections after explicit user authorization. The security-barrier views verify a short-lived warehouse scope lease bound to the executing database connection. This design keeps diagnostic grants off operational base tables and avoids extending row-level policies across the existing operational schemas. Security-invoker views would require more underlying grants for this login. [SQL Workbench contract](workbench.md)
 
 Maintain a versioned data dictionary of table relationships, operational statuses, and allowed diagnostic views. Scope diagnostic access to the operator's tenant and warehouse. Use a dedicated read-only identity with allowlisted queries or views, timeouts, row limits, sensitive column controls, and query auditing.

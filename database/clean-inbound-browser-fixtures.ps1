@@ -25,6 +25,23 @@ END
 $guard$;
 CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
 SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$';
+DO $support$
+DECLARE
+    fixture_table regclass;
+BEGIN
+    IF to_regclass('support.feedback') IS NOT NULL THEN
+        DELETE FROM support.feedback WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+    IF to_regclass('support.incident') IS NOT NULL THEN
+        FOREACH fixture_table IN ARRAY ARRAY['support.assessment_evidence','support.assessment','support.evidence',
+            'support.investigation_report','support.investigation_step','support.investigation','support.timeline',
+            'support.incident','support.article']::regclass[]
+        LOOP
+            EXECUTE format('DELETE FROM %s WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant)',fixture_table);
+        END LOOP;
+    END IF;
+END
+$support$;
 DO $workbench$
 BEGIN
     IF to_regclass('workbench.query_history') IS NOT NULL THEN

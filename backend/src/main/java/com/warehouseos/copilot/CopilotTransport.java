@@ -77,6 +77,10 @@ class CopilotTransport {
         return sqlEngine(input,"/internal/sql/explain",12800);
     }
 
+    JsonNode assessIncident(Map<String,Object> input) {
+        return sqlEngine(input,"/internal/support/assess",12800);
+    }
+
     private JsonNode sqlEngine(Map<String,Object> input,String path,long deadline) {
         if (!internalToken.matches("[A-Za-z0-9_.~-]{32,180}") || app.getWebServer().getPort()==enginePort) {
             throw new Failure("ENGINE_UNCONFIGURED");

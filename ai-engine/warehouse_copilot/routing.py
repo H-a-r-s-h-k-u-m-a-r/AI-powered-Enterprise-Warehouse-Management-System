@@ -62,6 +62,25 @@ def classify(request: PlanInput) -> Plan:
     reference_match = REFERENCE.search(text)
     reference = reference_match.group(1) if reference_match else None
     navigate = bool(re.match(r"^(?:open|go to|take me to|navigate to)\b", text, re.I))
+    if re.search(r"\b(?:create|report|new) (?:an? )?incident\b", text, re.I):
+        return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.SUPPORT_INCIDENT_CREATE))
+    if re.search(r"\b(?:investigate|start investigation for) (?:an? )?incident\b", text, re.I):
+        return (Plan(intent="NAVIGATE", navigation=Navigation(route=Route.SUPPORT_INVESTIGATE, reference=reference))
+                if reference else Plan(intent="CLARIFY", clarification="TARGET"))
+    if re.search(r"\b(?:investigation findings|incident findings)\b", text, re.I):
+        return (Plan(intent="LOOKUP", tool=ToolCall(tool=Tool.SUPPORT_FINDINGS, reference=reference),
+                     navigation=Navigation(route=Route.AI_SUPPORT_ENGINEER, reference=reference))
+                if reference else Plan(intent="CLARIFY", clarification="TARGET"))
+    if re.search(r"\b(?:runbooks?|known errors?)\b", text, re.I):
+        tool = Tool.SUPPORT_RUNBOOKS if re.search(r"\brunbooks?\b", text, re.I) else Tool.SUPPORT_KNOWN_ERRORS
+        return Plan(intent="LOOKUP", tool=ToolCall(tool=tool), navigation=Navigation(route=Route.SUPPORT_KNOWLEDGE))
+    if re.search(r"\b(?:ai support engineer|incident dashboard)\b", text, re.I):
+        return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.AI_SUPPORT_ENGINEER))
+    if re.search(r"\bincidents?\b", text, re.I):
+        tail = re.search(r"\bincidents?\s+(?:about|for|matching)\s+([a-z0-9 ._-]{1,80})$", text, re.I)
+        return Plan(intent="LOOKUP", tool=ToolCall(tool=Tool.SUPPORT_INCIDENTS, reference=reference,
+                    query=tail.group(1).strip() if tail and not reference else None),
+                    navigation=Navigation(route=Route.AI_SUPPORT_ENGINEER, reference=reference))
     if re.search(r"\b(?:sql workbench|sql proposal|sql results)\b", text, re.I):
         return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.AI_SQL_WORKBENCH))
     if re.search(r"\bdatabase explorer\b", text, re.I):

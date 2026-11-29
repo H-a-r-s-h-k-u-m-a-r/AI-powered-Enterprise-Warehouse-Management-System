@@ -366,6 +366,7 @@ class CopilotStore {
     private CopilotContract.Reply authorizeHistory(Scope scope,CopilotContract.Reply item) {
         boolean evidenceLost=item.evidence().stream().anyMatch(row->{
             var tool=CopilotRegistry.Tool.valueOf(row.source());
+            if (tool==CopilotRegistry.Tool.SUPPORT_FINDINGS) return true;
             if (tool.workbench() && !workbench.visible(scope,row.values().get("relation"))) return true;
             return !db.can(scope,tool.permission) || (tool==CopilotRegistry.Tool.KNOWLEDGE_SEARCH
                     ?row.reference()==null || !knowledge.canReadChunk(scope,Long.parseLong(row.reference())):!db.can(scope,TOOLS));

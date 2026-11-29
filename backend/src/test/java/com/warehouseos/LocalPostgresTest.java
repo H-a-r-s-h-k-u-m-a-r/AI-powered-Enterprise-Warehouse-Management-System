@@ -69,6 +69,20 @@ class LocalPostgresTest {
     }
 
     @Test
+    void protectsScopedSupportTablesFromTheDiagnosticLoginAndHistoryEdits() {
+        assertThat(jdbc.queryForObject("""
+                SELECT NOT has_schema_privilege('warehouse_diagnostics','support','USAGE')
+                   AND NOT has_schema_privilege(current_user,'support','CREATE')
+                   AND has_table_privilege(current_user,'support.timeline','INSERT')
+                   AND NOT has_table_privilege(current_user,'support.timeline','DELETE')
+                   AND NOT has_table_privilege(current_user,'support.evidence','UPDATE')
+                   AND NOT has_table_privilege(current_user,'support.article','UPDATE')
+                   AND NOT has_column_privilege(current_user,'support.incident','tenant_id','UPDATE')
+                """, Boolean.class)).isTrue();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM support.category",Long.class)).isEqualTo(17);
+    }
+
+    @Test
     void rejectsAnonymousAndMalformedBearerRequestsAndRecordsCorrelations() throws Exception {
         try (HttpClient client = HttpClient.newHttpClient()) {
             for (String path : new String[] {"/api/v1/tenants", "/api/v1/tenants/1/companies",

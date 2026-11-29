@@ -890,6 +890,29 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await expect(page.getByText('Both records must belong to the same tenant and warehouse.')).toBeVisible()
   }
 
+  if (process.env.WAREHOUSE_E2E_SUPPORT === 'true') {
+    await page.goto('/support/new' + scope)
+    await expect(page.getByRole('heading', {name:'AI Support Engineer'})).toBeVisible()
+    await page.getByLabel('Incident title').fill('Review shipment evidence')
+    await page.getByLabel('Reported symptoms').fill('Synthetic report after confirmed dispatch')
+    await page.getByLabel('Incident category').selectOption('SHIPPING')
+    await page.getByLabel('Affected record type').selectOption('SHIPMENT')
+    await page.getByLabel('Affected record ID').fill(shipment.id)
+    await page.getByRole('button', {name:'Submit incident'}).click()
+    await expect(page.getByRole('heading', {name:'Review shipment evidence'})).toBeVisible()
+    await page.getByLabel('Engineer comment').fill('Confirm the posted event and shipment state')
+    await page.getByRole('button', {name:'Add comment'}).click()
+    await expect(page.getByText('Confirm the posted event and shipment state')).toBeVisible()
+    await page.getByRole('button', {name:'Plan investigation'}).click()
+    for (let step=0; step<5; step++) await page.getByRole('button', {name:'Run next check'}).click()
+    await expect(page.getByRole('heading', {name:'Review-only resolution plan'})).toBeVisible()
+    await expect(page.getByLabel('Investigation evidence')).toContainText(/Deterministic|Unknown/)
+    await expect(page.getByRole('button', {name:'Close after verification'})).toHaveCount(0)
+    expect((await command('GET', shipping + '/shipments/' + shipment.id)).status).toBe('CONFIRMED')
+    await page.getByRole('link', {name:'Known errors and runbooks'}).click()
+    await expect(page.getByRole('heading', {name:'Known errors and runbooks'})).toBeVisible()
+  }
+
   if (process.env.WAREHOUSE_E2E_OPERATIONS === 'true') {
     const integration = '/api/v1/integration/tenants/' + tenant + '/warehouses/' + warehouse
     const scheduler = '/api/v1/console/tenants/' + tenant + '/warehouses/' + warehouse

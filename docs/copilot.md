@@ -22,6 +22,8 @@ The route registry covers WBA, Console, Integrator and RF. Links contain server-
 
 ## API and permissions
 
+Use **Open AI Support Engineer**, **Search incidents**, **Incident findings #123**, **Find runbooks**, or **Report an incident**. Support permissions gate these routes and tools separately. Creating an incident or starting an investigation requires an explicit submission in the support workspace. [AI Support Engineer](support.md)
+
 All inventory and execution reads use existing domain authorization. A valid Keycloak token and persisted IAM scope are required. Warehouse routes below use `/api/v1/copilot/tenants/{tenant}/warehouses/{warehouse}`. `GET /api/v1/copilot/warehouses` lists warehouses visible through AI grants.
 
 | Route and method | Permission or behavior |
