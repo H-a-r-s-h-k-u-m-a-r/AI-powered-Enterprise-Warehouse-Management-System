@@ -1,10 +1,33 @@
 # WarehouseOS Development Status
 
-**Last checked:** 2026-11-29, IST
+**Last checked:** 2026-11-30, IST
 
 **Checkout:** `main`. Local commits `c048e00` and `cda486d` record the Phase 3 and Phase 4 baselines. No remote is configured.
 
-Phase 18 Warehouse Automation Gateway passed local simulator acceptance. Phase 17 commit `9c4fb53` is the baseline for this milestone. Verified coverage remains **21 of 24 capabilities (87.5%)**.
+Phase 18 Warehouse Automation Gateway passed local simulator acceptance at `554f6b1`. Verified coverage remains **21 of 24 capabilities (87.5%)**.
+
+### Phase 19 in progress
+
+The three-part brief contains all 19 sections, including the restored synthetic-demo requirements. Work on Part B started from Phase 18 commit `554f6b1`. The development stack was already running on backend port 8082 with another listener on 8080. Migration and workload verification use isolated PostgreSQL and separately built application artifacts.
+
+| Checkpoint | Status | Evidence |
+| --- | --- | --- |
+| 19C Security review | Partially verified | On 2026-11-29 IST, signed live Keycloak checks confirmed authorization for the instance API, denial to a viewer and no cross-origin grant. The npm production audit found zero known advisories. OSV found zero matches across 91 identified Maven libraries and advisories in three of 49 pinned Python dependencies. One embedded Maven artifact was unmapped. See the [security findings](docs/production-operations.md#dependency-findings). |
+| 19D and 19E Database health and observability | Partially verified | V71 added a global instance diagnostics grant. The seeded V2–V72 upgrade and bounded aggregate reads passed. A first combined metrics query timed out, so database size is sampled independently. The scheduler baseline used the existing queue index across 12,000 synthetic executions. V72 narrowed the template after reproducing a statement timeout. All 31 Workbench templates and the real replenishment workflow passed in the focused run with the original deadlines. The broader intermittent timeout remains under investigation. |
+| 19F Backup and restore | Verified locally | On 2026-11-30 IST, the final V72 `database/verify-postgres-backup.ps1 -CheckIndex` drill backed up 9,447,285 bytes in 25,662 ms and restored it in 76,000 ms. It retained scoped catalog relationships, the synthetic scheduler result and its correlation ID, and ordered successful Flyway entries and checksums. `amcheck` passed on one restored B-tree index. The script removed its disposable databases and archive. |
+| Part B retention preview | Verified locally | Authorized preview found the seeded 120-day fixture at a 90-day cutoff and excluded it at 150 days. An out-of-range cutoff and a viewer were rejected. The source row remained present and the archive remained empty. |
+| Part B operations and governance | Documented with existing checks | The [operations runbook](docs/production-operations.md) covers readiness, shutdown, migration recovery, rotation, incident handling, retention and export. Scheduler tests verified that maintenance blocks new claims. A planned shutdown drill, policy approval and data lifecycle controls beyond the documented boundaries remain open. |
+| 19G and 19H Administration and acceptance | Pending | Full Part B performance and governance, Part A configuration and provisioning, the administration UI, AI integration and complete milestone regression are pending. Capabilities 10 and 23 have no ledger change. |
+
+Part B regression used Java 21, PostgreSQL 18.4 and live Keycloak. On 2026-11-29 IST, `mvnw.cmd verify` from an isolated source copy packaged the backend and passed 91 tests with zero failures or skips. This included signed concurrent inventory reservations and idempotent shipment confirmation. `python -m pytest -q` passed 121 tests, `python -m pip check` passed, and `npm.cmd run build` wrote the production frontend to an ignored directory.
+
+On 2026-11-30 IST, `npm.cmd run test:e2e -- --timeout=240000` passed all eight authenticated Edge scenarios in 4.5 minutes on port 5174 with zero failures or skips. Earlier runs exposed test timing around purchase-order navigation, a committed recovery submission and the acknowledged shipment delivery. The test now bounds initial navigation separately from rendering, waits for persisted submission before opening the approval queue and checks the acknowledged delivery by its status filter.
+
+The isolated backend, frontend and verification workers exited before fixture cleanup. Read-only reconciliation found zero matching synthetic tenants, roles or scoped workflow records and zero backup and upgrade databases. It confirmed V70 in development and V72 in the isolated test database.
+
+The staged changes and 85 verification logs and reports returned zero matches for eight configured credential values and signed bearer tokens.
+
+An initial shared-target Maven run wrote a non-executable JAR before Windows rejected Boot repackaging. The executable rebuilt from `554f6b1` was restored to the original path and its checksum was verified. The original development JVM on port 8082 still resets health requests. A restart requires separate permission. PostgreSQL read-only checks independently found V70 in `warehouse_os` and V72 in `warehouse_os_test`.
 
 ### Phase 18 checkpoints
 
@@ -237,7 +260,7 @@ The browser fixture cleanup scripts ran successfully. Read-only database checks 
 | --- | --- | --- | --- |
 | 01 | Windows workspace and build setup | Completed | Git, Java 21, Maven Wrapper, Node, and local builds verified. |
 | 02 | Spring Boot startup and health | Completed | Standalone and PostgreSQL profiles passed health checks. |
-| 03 | PostgreSQL and Flyway setup | Completed | The seeded upgrade through V70 and separate owner, runtime and diagnostics grants are verified on isolated PostgreSQL. The final read-only check found V70 in the development database following a separate post-verification migration. |
+| 03 | PostgreSQL and Flyway setup | Completed | The seeded upgrade through V72 and separate owner, runtime and diagnostics grants are verified on isolated PostgreSQL. The development database remains at V70. |
 | 04 | Tenant and company catalog | Completed | Signed-token CRUD, conditional writes, and audit snapshots passed on PostgreSQL. |
 | 05 | Warehouse, zone, and location catalog | Completed | Authenticated CRUD, warehouse-scoped filtering, selection, and cross-scope denial passed. |
 | 06 | Catalog API contract | Completed | Signed bearer authentication, paging, validation, restricted deletes, and stale-update rejection passed. |
@@ -257,7 +280,7 @@ The browser fixture cleanup scripts ran successfully. Read-only database checks 
 | 20 | AI Copilot | Completed | Chat, registered reads, navigation, Knowledge Center and contextual analysis passed local regression. Live Gemini smoke, signed gateway checks and the authenticated browser proposal passed with synthetic fixtures. |
 | 21 | Database-aware incident investigation | Completed | Signed PostgreSQL, authenticated Edge and live Gemini samples verified scoped incident management, resumable plans, evidence provenance, qualified findings, impact, review-only resolution, and read-only post-resolution verification. |
 | 22 | Approved incident recovery | Completed | Signed scope and role denials, immutable approval, four real domain actions, replay safety, incident verification, live Gemini proposals and the Edge recovery workflow passed local acceptance. |
-| 23 | Production operations | Pending | Monitoring, logs, backup and restore, and operational runbooks. |
+| 23 | Production operations | Pending | Instance metrics, retention preview, a scheduler query baseline and an isolated backup/restore are verified locally. Representative workloads, operational security remediation and full acceptance are pending. |
 | 24 | CI/CD and deployment | Pending | Shared build pipeline, deployment configuration, and managed runtime environments. |
 
 ## Repository Structure
@@ -290,7 +313,7 @@ WarehouseOS/
 │       │   ├── recovery/     recovery policies, immutable approvals, execution and verification
 │       │   ├── prediction/   scoped history, model lifecycle, risks and optimization
 │       │   └── automation/   controller registry, simulator transport and durable evidence
-│       ├── main/resources/  profile configuration and db/migration (V1–V70)
+│       ├── main/resources/  profile configuration and db/migration (V1–V72)
 │       └── test/java/com/warehouseos/
 │           ├── CatalogPolicyPostgresTest.java, EnterpriseFoundationTest.java
 │           ├── HealthEndpointTest.java, LocalPostgresTest.java, PostgresTestDatabase.java
@@ -359,8 +382,11 @@ Generated and local directories are excluded from source control. Ignore checks 
 - V63 adds the recovery action registry, scoped policies and requests, typed plan steps, approvals, attempts, receipts, verification and append-only history. V64 registers the two read-only Recovery Copilot tools. [Recovery contract](docs/recovery.md)
 - V65–V67 add scoped historical snapshots, algorithm definitions, model candidates and state history, evaluations, predictions, forecast points, labor scenarios, feedback, observation telemetry, incident evidence and seven Copilot read tools. [Intelligence contract](docs/intelligence.md)
 - V68–V70 add scoped controllers, stations, mapped addresses, versioned adapter policies, session and heartbeat evidence, durable commands, handoffs, acknowledgements, PTL application receipts, print requests, routing, diagnostics, five Copilot reads and the automation scheduler handler. [Automation contract](docs/automation.md)
+- V71 grants global access to the protected instance diagnostics. V72 adds the scoped replenishment diagnostics view and switches the approved template to it. Both were applied on isolated PostgreSQL. [Production operations](docs/production-operations.md)
 
 ## REST APIs and Frontend
+
+`GET /api/v1/operations/instance` returns protected aggregate instance diagnostics in the local profile. `GET /api/v1/console/tenants/{tenant}/warehouses/{warehouse}/retention-preview` reports the next scoped archive batch. The signed Java acceptance tests verify both endpoints. The new reads await Enterprise Administration frontend integration. [Production operations APIs](docs/production-operations.md)
 
 The [Copilot API](docs/copilot.md#api-and-permissions) covers scoped warehouse choice, owner conversations, chat and feedback, registered tools, model policy, audit, retention and knowledge publication and retrieval. The React sidebar and Knowledge Center use these endpoints directly.
 
@@ -623,7 +649,7 @@ Phase 4 keeps the Spring Boot modular monolith, schema ownership, and React Type
 
 **Phase 17 acceptance:** Complete for local development and the authorized Gemini sandbox. The existing 24-capability ledger has no separate predictive intelligence group. Representative production history, calibrated staffing and physical travel distances remain unavailable for production model evaluation. [Intelligence API and limitations](docs/intelligence.md)
 
-**Next milestone** is production operations, capability ID 23. Production monitoring, backup and restore, and operational runbooks remain pending.
+**Current milestone** is Phase 19. Complete the remaining Part B workload and reliability verification, then finish configuration and provisioning, Enterprise Administration, and AI operations integration. Capability IDs 10, 23 and 24 retain their current statuses. [Production operations checkpoint](docs/production-operations.md)
 
 ## Milestone Maintenance
 

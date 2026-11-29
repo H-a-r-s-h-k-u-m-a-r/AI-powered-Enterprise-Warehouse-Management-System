@@ -405,7 +405,7 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
 
   const nav = page.getByRole('navigation', { name: 'Inbound', exact: true })
   const scope = '?tenant=' + tenant + '&warehouse=' + warehouse
-  await page.goto('/inbound/purchase-orders' + scope)
+  await page.goto('/inbound/purchase-orders' + scope, { waitUntil: 'commit', timeout: 30_000 })
   await expect(page.getByRole('heading', { name: 'Purchase Orders' })).toBeVisible()
 
   async function edit(label, submit, fill) {
@@ -661,6 +661,11 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await expect(page.getByRole('button', { name: 'Execute approved step' })).toHaveCount(0)
     await page.getByLabel('Decision or revision reason').fill('Submit the exact wave revision')
     await page.getByRole('button', { name: 'Submit for approval' }).click()
+    const recoveryEndpoint = '/api/v1/recovery/tenants/' + tenant + '/warehouses/' + warehouse
+    await expect.poll(async () => {
+      const detail = await command('GET', recoveryEndpoint + '/requests/' + recoveryRecord)
+      return detail.request.status
+    }).toBe('SUBMITTED')
     await page.getByRole('link', { name: 'Pending approvals' }).click()
     await page.getByRole('link', { name: new RegExp('^Request #' + recoveryRecord + '\\b') }).click()
     await page.getByLabel('Decision or revision reason').fill('Review current unreleased demand')
@@ -1055,7 +1060,7 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await page.goto('/integrator/deliveries' + scope)
     await expect.poll(async () => (await command('GET', integration + '/deliveries?type=shipment.confirmed')).items[0]?.status,
       { timeout: 35_000 }).toBe('ACKNOWLEDGED')
-    await page.reload()
+    await page.getByLabel('Status', { exact: true }).selectOption('ACKNOWLEDGED')
     await expect(row(page, 'SIMULATED-TMS')).toContainText('ACKNOWLEDGED')
     expect((await command('GET', root + '/inventory-balances')).items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(0)
   }

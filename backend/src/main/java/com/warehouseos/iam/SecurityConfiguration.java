@@ -26,6 +26,7 @@ import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 
 import com.warehouseos.audit.AuditLog;
 
@@ -47,6 +48,9 @@ class SecurityConfiguration {
         return http.csrf(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
                 .sessionManagement(sessions -> sessions.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .headers(headers -> headers
+                        .referrerPolicy(policy -> policy.policy(ReferrerPolicy.NO_REFERRER))
+                        .contentSecurityPolicy(policy -> policy.policyDirectives("default-src 'none'; frame-ancestors 'none'; base-uri 'none'")))
                 .authorizeHttpRequests(requests -> requests.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/api/v1/me", "/api/v1/me/warehouses", "/api/v1/tenants/**",
@@ -54,7 +58,8 @@ class SecurityConfiguration {
                                 "/api/v1/audit/**", "/api/v1/master/**", "/api/v1/inbound/**", "/api/v1/inventory/**",
                                 "/api/v1/outbound/**", "/api/v1/waves/**", "/api/v1/execution/**",
                                 "/api/v1/shipping/**", "/api/v1/console/**", "/api/v1/integration/**", "/api/v1/copilot/**", "/api/v1/support/**",
-                                "/api/v1/recovery/**", "/api/v1/prediction/**", "/api/v1/automation/**").authenticated()
+                                "/api/v1/recovery/**", "/api/v1/prediction/**", "/api/v1/automation/**",
+                                "/api/v1/operations/instance").authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> reject(audit, response, 401))

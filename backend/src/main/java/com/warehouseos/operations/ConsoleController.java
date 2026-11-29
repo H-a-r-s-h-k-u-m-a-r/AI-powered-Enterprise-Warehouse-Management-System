@@ -3,6 +3,8 @@ package com.warehouseos.operations;
 import java.util.Map;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
 import org.springframework.context.annotation.Profile;
 import org.springframework.web.bind.annotation.*;
 import tools.jackson.databind.JsonNode;
@@ -14,9 +16,10 @@ class ConsoleController {
     private final JobCatalog jobs;
     private final WarehouseHealth health;
     private final OperationalAlerts alerts;
+    private final OperationalRetention retention;
 
-    ConsoleController(JobCatalog jobs,WarehouseHealth health,OperationalAlerts alerts) {
-        this.jobs=jobs;this.health=health;this.alerts=alerts;
+    ConsoleController(JobCatalog jobs,WarehouseHealth health,OperationalAlerts alerts,OperationalRetention retention) {
+        this.jobs=jobs;this.health=health;this.alerts=alerts;this.retention=retention;
     }
 
     @PostMapping("/groups")
@@ -81,6 +84,10 @@ class ConsoleController {
     Map<String,Object> healthCheck(@PathVariable @Positive long tenant,@PathVariable @Positive long warehouse,
             @RequestHeader(value="If-Match",required=false) String expected,
             @RequestBody @Valid WarehouseHealth.Definition definition) { return health.define(tenant,warehouse,expected,definition); }
+
+    @GetMapping("/retention-preview")
+    Map<String,Object> retentionPreview(@PathVariable @Positive long tenant,@PathVariable @Positive long warehouse,
+            @RequestParam(defaultValue="90") @Min(30) @Max(3650) int days) { return retention.preview(tenant,warehouse,days); }
 
     @PostMapping("/alerts/{id}/{action:acknowledge|resolve}")
     Map<String,Object> alert(@PathVariable @Positive long tenant,@PathVariable @Positive long warehouse,

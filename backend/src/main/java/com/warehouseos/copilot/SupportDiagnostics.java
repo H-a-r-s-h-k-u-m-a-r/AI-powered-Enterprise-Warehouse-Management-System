@@ -24,7 +24,7 @@ public class SupportDiagnostics {
             Map.entry("ORDER_ELIGIBILITY:ORDER", new Target("outbound_findings", "order_id")),
             Map.entry("WAVE_SHORTAGE:WAVE", new Target("wave_findings", "wave_id")),
             Map.entry("MISSING_PICK_TASK:WAVE", new Target("execution_findings", "wave_id")),
-            Map.entry("REPLENISHMENT_DEPENDENCY:WAVE", new Target("execution_findings", "wave_id")),
+            Map.entry("REPLENISHMENT_DEPENDENCY:WAVE", new Target("replenishment_dependency", "wave_id")),
             Map.entry("CARTON_CLOSURE:WAVE", new Target("execution_findings", "wave_id")),
             Map.entry("INCOMPLETE_LOAD_VERIFICATION:LOAD", new Target("shipping_findings", "load_id")),
             Map.entry("SHIPMENT_CONFIRMATION:SHIPMENT", new Target("shipping_findings", "shipment_id")),

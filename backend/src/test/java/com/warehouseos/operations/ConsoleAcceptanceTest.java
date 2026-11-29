@@ -642,6 +642,57 @@ class ConsoleAcceptanceTest {
     }
 
     @Test
+    void protectsInstanceMetricsAndReportsOnlyAggregateEvidence() throws Exception {
+        String endpoint="/api/v1/operations/instance";
+        assertThat(call("GET",endpoint,null,null,null,"").statusCode()).isEqualTo(401);
+        assertThat(call("GET",endpoint,null,null,null,"not-a-signed-token").statusCode()).isEqualTo(401);
+        assertThat(call("GET",endpoint,null,null,null,System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN")).statusCode()).isEqualTo(403);
+        var response=call("GET",endpoint,null,null,null,System.getenv("WAREHOUSE_TEST_ADMIN_TOKEN"));
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        var evidence=json.readTree(response.body());
+        assertThat(evidence.path("correlation_id").asString()).isEqualTo(response.headers().firstValue("X-Correlation-ID").orElseThrow());
+        assertThat(evidence.path("index_check").asString()).isEqualTo("CATALOG_VALIDITY");
+        assertThat(evidence.path("database").path("replica_recovery").isBoolean()).isTrue();
+        var size=evidence.path("database_size");
+        if (size.has("database_bytes")) {
+            assertThat(size.path("database_bytes").asLong()).isPositive();
+        } else {
+            assertThat(size.path("status").asString()).isEqualTo("TIMED_OUT");
+        }
+        assertThat(evidence.path("database").path("visible_lock_waits").asLong()).isNotNegative();
+        assertThat(evidence.path("http").path("requests").asLong()).isPositive();
+        assertThat(evidence.path("recent_operations").valueStream().map(sample -> sample.path("signal").asString()).toList())
+                .contains("SCHEDULER_ATTEMPTS","AUTOMATION_COMMANDS","WORKBENCH_TIMEOUTS","PREDICTION_AVAILABILITY");
+        assertThat(response.headers().firstValue("Content-Security-Policy")).hasValueSatisfying(value -> assertThat(value).contains("frame-ancestors 'none'"));
+        assertThat(response.headers().firstValue("Referrer-Policy")).contains("no-referrer");
+        assertThat(evidence.toString()).doesNotContain("pg_stat_activity", "client_addr", "jdbc:postgresql", "warehouse_runtime");
+        var untrustedOrigin=HttpRequest.newBuilder(URI.create("http://127.0.0.1:"+port+endpoint))
+                .header("Origin","https://untrusted.example")
+                .header("Authorization","Bearer "+System.getenv("WAREHOUSE_TEST_ADMIN_TOKEN"))
+                .GET().build();
+        assertThat(http.send(untrustedOrigin,HttpResponse.BodyHandlers.discarding()).headers()
+                .firstValue("Access-Control-Allow-Origin")).isEmpty();
+    }
+
+    @Test
+    void previewsScopedLogRetentionWithoutMovingAnyRows() throws Exception {
+        fixture();
+        post(base("console")+"/groups",Map.of("code","RETENTION","name","Retention preview"),200);
+        long id=sql.queryForObject("""
+                INSERT INTO monitoring.operational_log(tenant_id,warehouse_id,service,severity,code,correlation_id,created_at)
+                VALUES (?,?,'scheduler','INFO','RETENTION_PREVIEW_FIXTURE',?,statement_timestamp()-interval '120 days')
+                RETURNING id
+                """,Long.class,tenant,warehouse,UUID.randomUUID());
+        String route=base("console")+"/retention-preview";
+        assertThat(request("GET",route+"?days=90",null,null,null,200).path("eligible_in_next_batch").asLong()).isEqualTo(1);
+        assertThat(request("GET",route+"?days=150",null,null,null,200).path("eligible_in_next_batch").asLong()).isZero();
+        request("GET",route+"?days=29",null,null,null,400);
+        assertThat(call("GET",route,null,null,null,System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN")).statusCode()).isEqualTo(403);
+        assertThat(sql.queryForObject("SELECT count(*) FROM monitoring.operational_log WHERE id=?",Long.class,id)).isEqualTo(1);
+        assertThat(sql.queryForObject("SELECT count(*) FROM monitoring.operational_log_archive WHERE id=?",Long.class,id)).isZero();
+    }
+
+    @Test
     @EnabledIfEnvironmentVariable(named="WAREHOUSE_COPILOT_ENGINE_PORT",matches="[0-9]+")
     @EnabledIfEnvironmentVariable(named="WAREHOUSE_DIAGNOSTICS_PASSWORD",matches=".+")
     void isolatesTheWorkbenchAndExecutesOnlyValidatedReads() throws Exception {
@@ -662,6 +713,9 @@ class ConsoleAcceptanceTest {
         assertThat(templates.size()).isEqualTo(31);
         assertThat(templates.toString()).contains("AUTOMATION_MISSING_ACK","AUTOMATION_STALE_HEARTBEAT",
                 "AUTOMATION_ROUTING_REJECTION","AUTOMATION_PRINT_FAILURE");
+        var replenishment = templates.valueStream().filter(template -> "REPLENISHMENT_DEPENDENCY".equals(template.path("code").asString()))
+                .findFirst().orElseThrow();
+        assertThat(replenishment.path("sql").asString()).contains("FROM diagnostics.replenishment_dependency");
         for (var template:templates) {
             var params=new java.util.LinkedHashMap<String,String>();
             template.path("parameters").properties().forEach(field->params.put(field.getKey(),field.getValue().asString()));

@@ -8,6 +8,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
@@ -25,6 +26,8 @@ public class CorrelationFilter extends OncePerRequestFilter {
         UUID correlation = UUID.randomUUID();
         request.setAttribute(HEADER, correlation);
         response.setHeader(HEADER, correlation.toString());
-        chain.doFilter(request, response);
+        try (var ignored = MDC.putCloseable("correlationId", correlation.toString())) {
+            chain.doFilter(request, response);
+        }
     }
 }
