@@ -957,6 +957,27 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await expect(page.getByRole('heading', {name:'Known errors and runbooks'})).toBeVisible()
   }
 
+  if (process.env.WAREHOUSE_E2E_PREDICTION === 'true') {
+    await page.goto('/intelligence/datasets'+scope)
+    await expect(page.getByRole('heading',{name:'AI Intelligence'})).toBeVisible()
+    await page.getByLabel('First business date').fill('2025-07-01')
+    await page.getByLabel('Last business date').fill('2025-10-28')
+    await page.getByRole('button',{name:'Capture dataset'}).click()
+    await expect(page.getByText('Dataset captured',{exact:true})).toBeVisible()
+    await expect(page.getByText('Synthetic demonstration data',{exact:true})).toBeVisible()
+    await page.getByRole('button',{name:'Evaluate demand forecast'}).click()
+    await page.getByRole('link',{name:/^Inspect forecast #/}).click()
+    await expect(page.getByRole('heading',{name:/^Prediction #/})).toBeVisible()
+    await expect(page.getByText('Synthetic demonstration data',{exact:true})).toBeVisible()
+    await expect(page.getByRole('cell',{name:'2025-10-29'})).toBeVisible()
+    await page.getByRole('button',{name:'Record feedback'}).click()
+    await expect(page.getByText('Feedback recorded',{exact:true})).toBeVisible()
+    await page.getByRole('button',{name:'Open support incident'}).click()
+    await expect(page.getByRole('link',{name:/^Incident #/})).toBeVisible()
+    await page.getByRole('link',{name:/^Incident #/}).click()
+    await expect(page.getByRole('heading',{name:/^Synthetic intelligence review/})).toBeVisible()
+  }
+
   if (process.env.WAREHOUSE_E2E_OPERATIONS === 'true') {
     const integration = '/api/v1/integration/tenants/' + tenant + '/warehouses/' + warehouse
     const scheduler = '/api/v1/console/tenants/' + tenant + '/warehouses/' + warehouse

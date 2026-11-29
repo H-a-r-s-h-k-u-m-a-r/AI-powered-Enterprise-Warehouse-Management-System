@@ -438,11 +438,15 @@ class EnterpriseFoundationTest {
             viewerId = json(call("POST", API + "/iam/users", new JSONObject(
                     Map.of("subject", subject, "displayName", "Integration viewer")).toString()), 201).getString("id");
         }
-        var roles = json(call("GET", API + "/iam/roles?size=100", null), 200).getJSONArray("items");
         String viewerRole = null;
-        for (int index = 0; index < roles.length(); index++) {
-            var role = roles.getJSONObject(index);
-            if ("WAREHOUSE_VIEWER".equals(role.getString("code"))) viewerRole = role.getString("id");
+        for (int page = 0; viewerRole == null; page++) {
+            var response = json(call("GET", API + "/iam/roles?size=100&page=" + page, null), 200);
+            var roles = response.getJSONArray("items");
+            for (int index = 0; index < roles.length(); index++) {
+                var role = roles.getJSONObject(index);
+                if ("WAREHOUSE_VIEWER".equals(role.getString("code"))) viewerRole = role.getString("id");
+            }
+            if ((page+1L)*response.getInt("size") >= response.getLong("totalElements")) break;
         }
         assertThat(viewerRole).isNotNull();
         String tenant = create(TENANTS, prefix, "Viewer tenant");

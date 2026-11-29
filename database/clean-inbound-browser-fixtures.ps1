@@ -1,4 +1,4 @@
-# Removes only the dedicated inbound-through-dispatch and Console browser tenants.
+# Removes dedicated inbound-through-dispatch and Console browser tenants and unassigned generated browser roles.
 param(
     [string]$PostgresBin = (Join-Path $env:ProgramFiles 'PostgreSQL\18\bin')
 )
@@ -26,6 +26,24 @@ $guard$;
 CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
 SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$'
     AND name IN ('Inbound verification tenant','Console verification tenant');
+DELETE FROM iam.role_master r WHERE r.code ~ '^E2E_[A-F0-9]{8}$'
+    AND r.name IN ('Browser operator','Browser auditor') AND NOT r.system_role AND r.scope='WAREHOUSE'
+    AND NOT EXISTS (SELECT 1 FROM iam.user_role grant_record WHERE grant_record.role_id=r.id);
+DO $prediction$
+DECLARE
+    fixture_table regclass;
+BEGIN
+    IF to_regclass('prediction.incident_evidence') IS NOT NULL THEN
+        FOREACH fixture_table IN ARRAY ARRAY['prediction.incident_evidence','prediction.feedback','prediction.serving_observation',
+            'prediction.optimization_result','prediction.optimization_scenario','prediction.forecast','prediction.prediction',
+            'prediction.model_state','prediction.model_candidate','prediction.evaluation_result','prediction.training_run',
+            'prediction.feature_snapshot','prediction.dataset']::regclass[]
+        LOOP
+            EXECUTE format('DELETE FROM %s WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant)',fixture_table);
+        END LOOP;
+    END IF;
+END
+$prediction$;
 DO $recovery$
 DECLARE
     fixture_table regclass;

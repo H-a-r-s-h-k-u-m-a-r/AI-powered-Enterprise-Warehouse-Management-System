@@ -972,6 +972,9 @@ class InboundAcceptanceTest {
         long order = openDemand(buyer, "PICK-DEMAND", "5"), wave = manualWave(waves, "PICK", strategy, policy, order);
         readyWave(waves, wave);
         json(releaseWave(waves, wave, "release-pick", "\"2\""), 200);
+        if (System.getenv("WAREHOUSE_COPILOT_ENGINE_PORT") != null || System.getenv("WAREHOUSE_TEST_PREDICTION_FALLBACK")!=null) {
+            verifyPredictiveWork(fixture,stored.product().item(),wave);
+        }
         json(call("POST", execution + "/pick-containers", Map.of("code", "TOTE-1", "orderId", order, "locationId", buffer),
                 null, "tote"), 200);
         var ready = json(call("GET", execution + "/tasks?parent=" + wave, null, null, null), 200).getJSONArray("items").getJSONObject(0);
@@ -1249,7 +1252,11 @@ class InboundAcceptanceTest {
         }
         assertThat(call("POST",shipment + "/confirm",Map.of("confirmed",true),shipRevision,"different-key").statusCode()).isEqualTo(412);
         assertStock(fixture,"6");
-        if (System.getenv("WAREHOUSE_COPILOT_ENGINE_PORT") != null) shipmentDeliveryIncident(fixture, ship);
+        if (System.getenv("WAREHOUSE_COPILOT_ENGINE_PORT") != null) {
+            var observed=json(call("POST",prediction(fixture)+"/shipments/"+ship,Map.of("workers",2,"unitsPerHour",45,"tasksPerHour",28),null,null),200);
+            assertThat(observed.getJSONObject("evidence").getJSONObject("result").getString("risk")).isEqualTo("CONFIRMED_SHIPPED");
+            shipmentDeliveryIncident(fixture, ship);
+        }
         assertThat(json(call("GET",root + "/order-progress/" + order,null,null,null),200).getString("status")).isEqualTo("PARTIALLY_SHIPPED");
         assertThat(jdbc.queryForObject("SELECT status FROM wave.wave_header WHERE id=?",String.class,wave)).isEqualTo("RELEASED");
         assertThat(call("POST",batch + "/reopen",Map.of("reason","Already shipped"),revision(batch),"reopen-shipped").statusCode()).isEqualTo(409);
@@ -2434,6 +2441,38 @@ class InboundAcceptanceTest {
         }
     }
 
+    private static String prediction(Fixture fixture) {
+        return "/api/v1/prediction/tenants/"+fixture.tenant()+"/warehouses/"+fixture.warehouse();
+    }
+
+    private void verifyPredictiveWork(Fixture fixture,long item,long wave) throws Exception {
+        String root=prediction(fixture);
+        var stock=json(call("POST",root+"/inventory",Map.of("itemId",item,"days",7,"scenarioDemand",11,"agingDays",90),null,null),200)
+                .getJSONObject("evidence");
+        assertThat(stock.getJSONObject("features").getDouble("physical")).isEqualTo(8.0);
+        assertThat(stock.getJSONObject("features").getDouble("available")).isEqualTo(3.0);
+        assertThat(stock.getJSONObject("result").getDouble("shortage")).isEqualTo(8.0);
+        var estimate=json(call("POST",root+"/waves/"+wave,Map.of("workers",1,"unitsPerHour",60,"tasksPerHour",30),null,null),200)
+                .getJSONObject("evidence").getJSONObject("result");
+        assertThat(estimate.getDouble("minutes")).isEqualTo(5.0);
+        if (System.getenv("WAREHOUSE_TEST_PREDICTION_FALLBACK")!=null) {
+            assertThat(estimate.getString("kind")).isEqualTo("DETERMINISTIC_FALLBACK");
+            return;
+        }
+        assertThat(estimate.getString("kind")).isEqualTo("DETERMINISTIC");
+        var me=json(call("GET","/api/v1/me",null,null,null),200).getLong("id");
+        var proposal=json(call("POST",root+"/scenarios",Map.of("waveId",wave,"unitsPerHour",60,
+                "pickers",List.of(Map.of("id",me,"minutes",60,"zones",List.of(fixture.zone())))),null,null),200);
+        assertThat(proposal.getString("status")).as(proposal.toString()).isEqualTo("FEASIBLE");
+        assertThat(proposal.getJSONObject("result").getJSONArray("recommendations").length()).isEqualTo(1);
+        var constrained=json(call("POST",root+"/scenarios",Map.of("waveId",wave,"unitsPerHour",60,
+                "pickers",List.of(Map.of("id",me,"minutes",1,"zones",List.of(fixture.zone())))),null,null),200);
+        assertThat(constrained.getString("status")).isEqualTo("INFEASIBLE");
+        assertThat(constrained.getJSONObject("result").getJSONArray("recommendations").length()).isZero();
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM task.work_task WHERE tenant_id=? AND task_type='PICK' AND assigned_actor_id IS NOT NULL",
+                Long.class,fixture.tenant())).isZero();
+    }
+
     private org.json.JSONObject runSupport(String path, boolean model) throws Exception {
         return runSupport(path, model, model);
     }
@@ -2469,7 +2508,10 @@ class InboundAcceptanceTest {
             clear.setLong(1,tenant);
             clear.executeUpdate();
         }
-        for (String table : new String[] {"recovery.verification","recovery.receipt","recovery.attempt","recovery.approval","recovery.history",
+        for (String table : new String[] {"prediction.incident_evidence","prediction.feedback","prediction.serving_observation","prediction.optimization_result",
+                "prediction.optimization_scenario","prediction.forecast","prediction.prediction","prediction.model_state",
+                "prediction.model_candidate","prediction.evaluation_result","prediction.training_run","prediction.feature_snapshot","prediction.dataset",
+                "recovery.verification","recovery.receipt","recovery.attempt","recovery.approval","recovery.history",
                 "recovery.plan_step","recovery.plan","recovery.suggestion","recovery.request","recovery.policy",
                 "support.feedback","support.assessment_evidence","support.assessment","support.evidence",
                 "support.investigation_report","support.investigation_step","support.investigation","support.timeline","support.incident",

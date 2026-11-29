@@ -19,6 +19,7 @@ from .contracts import Plan, PlanInput, PlanResult, ProviderDecision
 from .routing import classify
 from .support import Assessment, AssessmentInput, ASSESSMENT_PROMPT, validate_assessment
 from .recovery import RecoveryInput, RecoveryProposal, PROMPT as RECOVERY_PROMPT, validate_proposal
+from . import prediction, optimization
 from .sqlworkbench import (
     Draft, EXPLANATION_PROMPT, Explanation, ExplanationInput, ProposalInput,
     SqlInput, UnsupportedSql, parse_select, proposal_instructions,
@@ -173,13 +174,13 @@ def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
         authorization = request.headers.get("authorization", "")
         return configured and authorization.isascii() and hmac.compare_digest(authorization, f"Bearer {secret}")
 
-    async def parse_request(request: Request, contract):
+    async def parse_request(request: Request, contract, body_limit=8192):
         if not can_access(request):
             raise ProviderError("INTERNAL_AUTH_REQUIRED", 401)
         data = bytearray()
         async for chunk in request.stream():
             data.extend(chunk)
-            if len(data) > 8192:
+            if len(data) > body_limit:
                 raise ProviderError("BODY_LIMIT", 413)
         return contract.model_validate_json(data)
 
@@ -240,6 +241,37 @@ def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
     @app.post("/internal/recovery/suggest")
     async def suggest_recovery(request: Request):
         return await sql_provider(request, RecoveryInput, RecoveryProposal, lambda _: RECOVERY_PROMPT, validate_proposal)
+
+    analytics = {
+        "synthetic": (prediction.SyntheticInput, prediction.synthetic),
+        "forecast": (prediction.ForecastInput, prediction.forecast),
+        "train-wave": (optimization.WaveTraining, optimization.train_wave),
+        "wave": (optimization.WaveInput, optimization.wave),
+        "inventory": (optimization.InventoryInput, optimization.inventory),
+        "shipment": (optimization.ShipmentInput, optimization.shipment),
+        "monitor": (optimization.MonitorInput, optimization.anomalies),
+        "labor": (optimization.LaborInput, optimization.optimize),
+    }
+
+    @app.post("/internal/prediction/explain")
+    async def explain_prediction(request: Request):
+        return await sql_provider(request, prediction.ExplanationInput, prediction.Explanation,
+                                  lambda _: prediction.EXPLANATION_PROMPT, prediction.validate_explanation)
+
+    @app.post("/internal/prediction/{operation}")
+    async def run_analytics(operation: str, request: Request):
+        if not can_access(request):
+            return JSONResponse({"code": "INTERNAL_AUTH_REQUIRED"}, status_code=401)
+        if operation not in analytics:
+            return JSONResponse({"code": "UNKNOWN_ANALYTICS_OPERATION"}, status_code=404)
+        contract, execute = analytics[operation]
+        try:
+            item = await parse_request(request, contract, body_limit=196608 if operation == "train-wave" else 32768)
+            return execute(item)
+        except ProviderError as failure:
+            return JSONResponse({"code": failure.code}, status_code=failure.status)
+        except (ValidationError, OverflowError):
+            return JSONResponse({"code": "INVALID_PREDICTION_INPUT"}, status_code=422)
 
     async def sql_provider(request: Request, input_contract, output_contract, instructions, validate=None):
         try:

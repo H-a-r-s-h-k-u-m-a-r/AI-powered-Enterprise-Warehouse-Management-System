@@ -36,7 +36,14 @@ final class CopilotRegistry {
         SUPPORT_RUNBOOKS("support","articles/summaries","support.read",false,"KNOWLEDGE","code,title,revision,category"),
         SUPPORT_KNOWN_ERRORS("support","articles/summaries","support.read",false,"KNOWLEDGE","code,title,revision,category"),
         RECOVERY_STATUS("recovery","summaries/status","recovery.read",true,"BUSINESS","status,incident_id,revision,next_step,risk,approval_expires_at"),
-        RECOVERY_REQUIREMENTS("recovery","summaries/requirements","recovery.read",false,"BUSINESS","code,risk,approval,approvalSeconds,verification");
+        RECOVERY_REQUIREMENTS("recovery","summaries/requirements","recovery.read",false,"BUSINESS","code,risk,approval,approvalSeconds,verification"),
+        DEMAND_FORECASTS("prediction","summaries/FORECASTS","prediction.read",true,"BUSINESS","status,origin,model,model_revision,first_date,first_expected,as_of"),
+        INVENTORY_RISKS("prediction","summaries/INVENTORY","prediction.read",true,"BUSINESS","status,kind,model,shortage,as_of"),
+        WAVE_ESTIMATES("prediction","summaries/WAVES","prediction.read",true,"BUSINESS","status,kind,model,minutes,baseline_minutes,deadline_risk,as_of"),
+        SHIPMENT_RISKS("prediction","summaries/SHIPPING","prediction.read",true,"BUSINESS","status,kind,model,risk,minutes,uncertainty,as_of"),
+        OPERATIONAL_ANOMALIES("prediction","summaries/ANOMALIES","prediction.read",true,"DIAGNOSTIC","status,model,anomaly_count,as_of"),
+        OPTIMIZATION_SCENARIOS("prediction","scenarios","prediction.read",true,"BUSINESS","status,model,makespan_minutes,baseline_makespan_minutes,labor_hours,wave_id"),
+        MODEL_LIMITATIONS("prediction","limitations","prediction.read",false,"KNOWLEDGE","code,description");
 
         final String area,resource,permission,classification;
         final boolean detail;
@@ -47,6 +54,12 @@ final class CopilotRegistry {
         }
 
         void validate(CopilotContract.ToolCall call) {
+            if ("prediction".equals(area)) {
+                if (call.query()!=null || call.code()!=null || call.today() || (!detail && call.reference()!=null)) {
+                    throw invalid("Invalid intelligence read arguments.");
+                }
+                return;
+            }
             if (this==RECOVERY_STATUS || this==RECOVERY_REQUIREMENTS) {
                 if (call.code()!=null || call.query()!=null || call.today()
                         || (this==RECOVERY_STATUS)!=(call.reference()!=null)) throw invalid("Invalid recovery read arguments.");
@@ -121,7 +134,10 @@ final class CopilotRegistry {
         SUPPORT_INVESTIGATE("/support/investigate","Review and start investigation","support.investigate",true,null),
         SUPPORT_KNOWLEDGE("/support/knowledge","Known errors and runbooks","support.read",false,null),
         RECOVERY_CONTROL_CENTER("/support/recovery","Recovery Control Center","recovery.read",true,null),
-        RECOVERY_APPROVALS("/support/recovery/approvals","Recovery approval workspace","recovery.approve",false,null);
+        RECOVERY_APPROVALS("/support/recovery/approvals","Recovery approval workspace","recovery.approve",false,null),
+        AI_INTELLIGENCE("/intelligence","AI Intelligence","prediction.read",true,null),
+        INTELLIGENCE_LABOR("/intelligence/labor","Labor capacity and optimization","prediction.read",true,null),
+        INTELLIGENCE_MODELS("/intelligence/models","Intelligence model registry","prediction.read",false,null);
 
         final String path,label,permission,codeParameter;
         final boolean record;

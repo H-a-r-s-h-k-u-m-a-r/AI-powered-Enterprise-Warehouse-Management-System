@@ -97,6 +97,18 @@ class LocalPostgresTest {
     }
 
     @Test
+    void protectsPredictiveHistoryAndModelRegistry() {
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM prediction.model_version",Long.class)).isEqualTo(9);
+        assertThat(jdbc.queryForObject("""
+                SELECT NOT has_schema_privilege('warehouse_diagnostics','prediction','USAGE')
+                   AND NOT has_table_privilege(current_user,'prediction.model_registry','INSERT')
+                   AND has_table_privilege(current_user,'prediction.dataset','INSERT')
+                   AND NOT has_table_privilege(current_user,'prediction.feature_snapshot','UPDATE')
+                   AND NOT has_table_privilege(current_user,'prediction.training_run','DELETE')
+                """,Boolean.class)).isTrue();
+    }
+
+    @Test
     void rejectsAnonymousAndMalformedBearerRequestsAndRecordsCorrelations() throws Exception {
         try (HttpClient client = HttpClient.newHttpClient()) {
             for (String path : new String[] {"/api/v1/tenants", "/api/v1/tenants/1/companies",

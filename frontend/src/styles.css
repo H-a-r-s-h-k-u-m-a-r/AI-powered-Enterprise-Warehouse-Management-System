@@ -235,3 +235,17 @@ th:last-child { text-align: right; }
 .sql-results { overflow: auto; }
 .sql-results th { white-space: nowrap; }
 @media (max-width: 54rem) { .sql-layout { grid-template-columns: minmax(0, 1fr); } }
+.intelligence-chart {
+  align-items: end;
+  display: flex;
+  gap: .25rem;
+  height: 6rem;
+  padding: .5rem 0;
+}
+.intelligence-chart span {
+  background: #256a86;
+  border-radius: .2rem .2rem 0 0;
+  flex: 1;
+  height: var(--forecast-value);
+  min-width: .25rem;
+}

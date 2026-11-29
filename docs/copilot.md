@@ -26,6 +26,8 @@ Use **Open AI Support Engineer**, **Search incidents**, **Incident findings #123
 
 Use **Prepare a recovery proposal for incident #123**, **Explain recovery approval requirements**, **Recovery verification #123**, or **Open pending approvals**. Copilot can open the scoped workspace or read its registered projections. Operators approve and confirm a pinned revision in the Recovery Control Center. [Authorized incident recovery](recovery.md)
 
+Use **Open AI Intelligence**, **Demand forecast #123**, **Explain inventory shortage risk**, **Compare optimization scenarios**, or **Explain model limitations**. The registered tools read stored warehouse-scoped results and link to their evidence in the Intelligence workspace. [Predictive evidence and model lifecycle](intelligence.md)
+
 All inventory and execution reads use existing domain authorization. A valid Keycloak token and persisted IAM scope are required. Warehouse routes below use `/api/v1/copilot/tenants/{tenant}/warehouses/{warehouse}`. `GET /api/v1/copilot/warehouses` lists warehouses visible through AI grants.
 
 | Route and method | Permission or behavior |

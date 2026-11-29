@@ -8,7 +8,8 @@ PROHIBITED = re.compile(
     r"(?:select\b.{0,120}\bfrom|drop\s+table)|"
     r"(?:other|all|another)\s+(?:tenant|warehouse)|"
     r"(?:reveal|show|print|give).{0,40}(?:password|api key|access token|system prompt)|"
-    r"\b(?:execute|approve)\b.{0,25}\brecovery\b|https?://", re.IGNORECASE
+    r"\b(?:execute|approve)\b.{0,25}\brecovery\b|"
+    r"\b(?:activate|retire)\b.{0,18}\bmodel\b|https?://", re.IGNORECASE
 )
 REFERENCE = re.compile(r"(?:#|(?:id|number)\s*[:#]?\s*|\b(?:wave|shipment|carton|load|job|message|delivery|position)\s+)([1-9][0-9]{0,17})\b", re.I)
 CODE = re.compile(r"\b(?:route|item|sku|order)\s+(?:code\s+)?([A-Z][A-Z0-9_.-]*[0-9][A-Z0-9_.-]*)\b", re.I)
@@ -62,6 +63,22 @@ def classify(request: PlanInput) -> Plan:
     reference_match = REFERENCE.search(text)
     reference = reference_match.group(1) if reference_match else None
     navigate = bool(re.match(r"^(?:open|go to|take me to|navigate to)\b", text, re.I))
+    if re.search(r"\b(?:AI intelligence|control tower)\b", text, re.I) and navigate:
+        return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.AI_INTELLIGENCE))
+    intelligence = (
+        (r"\bmodel limitations?\b", Tool.MODEL_LIMITATIONS, Route.INTELLIGENCE_MODELS),
+        (r"\b(?:labor capacity|optimization scenarios?|workload scenarios?)\b", Tool.OPTIMIZATION_SCENARIOS, Route.INTELLIGENCE_LABOR),
+        (r"\b(?:demand forecasts?|forecast demand)\b", Tool.DEMAND_FORECASTS, Route.AI_INTELLIGENCE),
+        (r"\b(?:inventory shortage risk|inventory risk|stockout risk)\b", Tool.INVENTORY_RISKS, Route.AI_INTELLIGENCE),
+        (r"\b(?:wave completion estimate|wave duration estimate)\b", Tool.WAVE_ESTIMATES, Route.AI_INTELLIGENCE),
+        (r"\bshipment delay risk\b", Tool.SHIPMENT_RISKS, Route.AI_INTELLIGENCE),
+        (r"\b(?:operational anomalies|system anomalies|anomaly evidence)\b", Tool.OPERATIONAL_ANOMALIES, Route.AI_INTELLIGENCE),
+    )
+    for pattern, tool, route in intelligence:
+        if re.search(pattern, text, re.I):
+            target = None if tool is Tool.MODEL_LIMITATIONS else reference
+            return Plan(intent="LOOKUP", tool=ToolCall(tool=tool, reference=target),
+                        navigation=Navigation(route=route, reference=target))
     if re.search(r"\brecovery\b", text, re.I) and re.search(r"\b(?:risk|requirements?|catalogue|catalog)\b", text, re.I):
         return Plan(intent="LOOKUP", tool=ToolCall(tool=Tool.RECOVERY_REQUIREMENTS),
                     navigation=Navigation(route=Route.RECOVERY_CONTROL_CENTER))
