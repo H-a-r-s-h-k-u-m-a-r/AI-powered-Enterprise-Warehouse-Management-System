@@ -35,6 +35,17 @@ class IncidentFacts {
     public List<Fact> read(Scope scope, SupportSource.Entity entity, long id) {
         db.scope(scope.tenantId(), scope.warehouseId(), entity.permission);
         var args = v("id", id);
+        if (entity == SupportSource.Entity.AUTOMATION_FINDING) {
+            var rows = new ArrayList<Fact>();
+            add(rows, scope, "AUTOMATION_FINDING", entity.permission, "OBSERVED", """
+                    SELECT id,code,controller_code,command_id,command_status,command_kind,device_event_id,event_status,
+                           acknowledgement_id,attempted_session_id,session_id,connection_status,last_heartbeat_at,
+                           heartbeat_seconds,lease_until,created_at,correlation_id
+                    FROM automation.diagnostic_evidence
+                    WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id AND id=:id
+                    """, args);
+            return rows.isEmpty() ? List.of(Fact.missing(entity.name(), entity.permission, "NO_MATCH")) : List.copyOf(rows);
+        }
         var source = db.optional("SELECT id,status,created_at" + switch (entity) {
             case TASK, ASN, DELIVERY -> "";
             default -> ",correlation_id";

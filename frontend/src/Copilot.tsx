@@ -32,6 +32,8 @@ const routes = {
   '/intelligence': ['AI_INTELLIGENCE', 'prediction.read', true],
   '/intelligence/labor': ['INTELLIGENCE_LABOR', 'prediction.read', true],
   '/intelligence/models': ['INTELLIGENCE_MODELS', 'prediction.read'],
+  '/automation': ['AUTOMATION_CONSOLE', 'automation.read'],
+  '/automation/exceptions': ['AUTOMATION_EXCEPTIONS', 'automation.diagnose'],
 } as const
 type Route = readonly [string, string, boolean?, boolean?]
 type ApiPage<T> = { items: T[]; totalElements: number }

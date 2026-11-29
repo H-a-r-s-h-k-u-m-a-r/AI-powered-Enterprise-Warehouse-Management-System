@@ -22,6 +22,7 @@ const Workbench = lazy(() => import('./Workbench').then(module => ({default:modu
 const Support = lazy(() => import('./Support').then(module => ({default:module.Support})))
 const Recovery = lazy(() => import('./Recovery').then(module => ({default:module.Recovery})))
 const Intelligence = lazy(() => import('./Intelligence').then(module => ({default:module.Intelligence})))
+const Automation = lazy(() => import('./Automation').then(module => ({default:module.Automation})))
 
 type LoginState =
   | { status: 'loading' }
@@ -94,11 +95,12 @@ export function Shell() {
   const support = session && hasPermission(session, 'support.read')
   const recovery = support && hasPermission(session, 'recovery.read')
   const intelligence = session && hasPermission(session, 'prediction.read')
+  const automation = session && hasPermission(session, 'automation.read')
   const start = catalog ? '/catalog' : master ? '/master' : inventory ? '/inventory'
     : inbound ? '/inbound' : outbound ? '/outbound' : waves ? '/outbound/waves/planner'
       : execution ? '/execution' : shipping ? '/shipping' : console ? '/console' : integration ? '/integrator'
         : iam ? '/access/users' : audit ? '/audit' : knowledge ? '/copilot/knowledge'
-          : workbench ? '/copilot/sql' : support ? '/support' : intelligence ? '/intelligence' : '/access-unavailable'
+          : workbench ? '/copilot/sql' : support ? '/support' : intelligence ? '/intelligence' : automation ? '/automation' : '/access-unavailable'
 
   return <>
     <header className="topbar">
@@ -121,6 +123,7 @@ export function Shell() {
         {support && <NavLink to="/support">AI Support Engineer</NavLink>}
         {recovery && <NavLink to="/support/recovery">Recovery</NavLink>}
         {intelligence && <NavLink to="/intelligence">AI Intelligence</NavLink>}
+        {automation && <NavLink to="/automation">Automation</NavLink>}
       </nav>}
       <BackendStatus />
       {copilot && <Copilot key={session.id} session={session} />}
@@ -207,6 +210,7 @@ export function Shell() {
         <Route path="/intelligence" element={<Intelligence session={session} />} />
         <Route path="/intelligence/:view" element={<Intelligence session={session} />} />
       </>}
+      {automation && <Route path="/automation/*" element={<Automation session={session} />} />}
       <Route path="*" element={<main><h1>Access unavailable</h1>
         <p>Your account has no permission for this page.</p></main>} />
     </Routes></Suspense>}

@@ -23,7 +23,7 @@ type Article = {id: string; code: string; kind: string; category: string; revisi
 
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']
 const STATES = ['OPEN','INVESTIGATING','ESCALATED','WAITING_VERIFICATION','RESOLVED','CLOSED']
-const ENTITIES = ['ASN','TASK','RECONCILIATION','ORDER','WAVE','SHIPMENT','LOAD','TRAILER_VISIT','JOB_EXECUTION','INTEGRATION_MESSAGE','DELIVERY']
+const ENTITIES = ['ASN','TASK','RECONCILIATION','ORDER','WAVE','SHIPMENT','LOAD','TRAILER_VISIT','JOB_EXECUTION','INTEGRATION_MESSAGE','DELIVERY','AUTOMATION_FINDING']
 const label = (code: string) => code.toLowerCase().replaceAll('_',' ')
 const message = (error: unknown) => error instanceof Error ? error.message : 'The support request failed.'
 const scopeQuery = (warehouse: Warehouse) => '?tenant=' + warehouse.tenantId + '&warehouse=' + warehouse.id

@@ -7,7 +7,7 @@ from .contracts import StrictModel
 
 Domain = Literal["INBOUND", "RECEIVING", "PUTAWAY", "INVENTORY", "OUTBOUND", "WAVE", "ALLOCATION",
                  "REPLENISHMENT", "PICKING", "PACKING", "SHIPPING", "LOADING", "YARD", "SCHEDULER",
-                 "INTEGRATOR", "DATABASE", "APPLICATION"]
+                 "INTEGRATOR", "DATABASE", "APPLICATION", "AUTOMATION"]
 Identifier = Annotated[int, Field(ge=1, le=24)]
 Signal = Literal["CURRENT_FINDING", "ENTITY_OBSERVED", "RELATED_RECORD", "WORK_BLOCKED", "PROCESS_FAILED",
                  "NO_MATCH", "UNAVAILABLE", "CONFLICT", "REFERENCE_ONLY"]

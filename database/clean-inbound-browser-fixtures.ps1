@@ -29,6 +29,21 @@ SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$'
 DELETE FROM iam.role_master r WHERE r.code ~ '^E2E_[A-F0-9]{8}$'
     AND r.name IN ('Browser operator','Browser auditor') AND NOT r.system_role AND r.scope='WAREHOUSE'
     AND NOT EXISTS (SELECT 1 FROM iam.user_role grant_record WHERE grant_record.role_id=r.id);
+DO $automation$
+DECLARE
+    fixture_table regclass;
+BEGIN
+    IF to_regclass('automation.controller') IS NOT NULL THEN
+        FOREACH fixture_table IN ARRAY ARRAY['automation.exception','automation.pick_application',
+            'automation.acknowledgement','automation.device_event','automation.command_attempt','automation.command_history',
+            'automation.command','automation.connection_session','automation.routing_rule','automation.device_address',
+            'automation.station','automation.adapter_configuration','automation.controller']::regclass[]
+        LOOP
+            EXECUTE format('DELETE FROM %s WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant)',fixture_table);
+        END LOOP;
+    END IF;
+END
+$automation$;
 DO $prediction$
 DECLARE
     fixture_table regclass;

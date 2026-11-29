@@ -52,6 +52,15 @@ class BusinessJobs {
         });
     }
 
+    @Bean JobHandlers.Handler automationMonitor(OperationsHttp http,ObjectMapper json) {
+        return new BusinessJob("AUTOMATION_MONITOR",work -> {
+            var response=http.business("POST",InboundProcessing.path("automation",work.scope())+"/diagnostics/scheduled-sweep",
+                    null,http.workerToken(),null,null);
+            if (!response.success()) throw new IOException("AUTOMATION_MONITOR_REJECTED");
+            return json.readTree(response.body()).path("examined").asLong();
+        });
+    }
+
     private interface WorkCommand {
         long execute(JobHandlers.Work work) throws InterruptedException,IOException;
     }

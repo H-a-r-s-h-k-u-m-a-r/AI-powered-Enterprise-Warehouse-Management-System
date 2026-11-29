@@ -104,7 +104,7 @@ class WorkbenchCatalog {
                 .filter(row->allowed.contains(row.get("relation_name"))).map(row->{
                     var relation=snapshot.require((String)row.get("relation_name"));
                     var field=row.get("filter_column");
-                    var fields=String.join(", ",relation.columns().stream().map(Column::name).toList());
+                    var fields=String.join(", ",relation.columns().stream().limit(12).map(Column::name).toList());
                     var sql="SELECT "+fields+" FROM diagnostics."+relation.name()
                             +(field==null?"":" WHERE "+field+" = :value")+" LIMIT 25";
                     var parameters=field==null?Map.<String,String>of():Map.of("value",(String)row.get("filter_value"));

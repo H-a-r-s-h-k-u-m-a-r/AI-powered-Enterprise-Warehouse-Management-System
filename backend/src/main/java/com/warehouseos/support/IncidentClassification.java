@@ -28,7 +28,8 @@ class IncidentClassification {
             new Signal("PICKING", "pick|picking"), new Signal("PACKING", "carton|packing"), new Signal("SHIPPING", "shipment|shipping"),
             new Signal("LOADING", "load|loading"), new Signal("YARD", "trailer|yard"), new Signal("SCHEDULER", "job|worker|scheduler"),
             new Signal("INTEGRATOR", "message|integration|outbox|delivery"), new Signal("DATABASE", "index|database"),
-            new Signal("APPLICATION", "heartbeat|health"));
+            new Signal("APPLICATION", "heartbeat|health"),
+            new Signal("AUTOMATION", "automation|ptl|sorter|printer|controller"));
     private static final List<NamedEntity> ENTITIES = List.of(
             new NamedEntity(SupportSource.Entity.ASN,"asn"), new NamedEntity(SupportSource.Entity.RECONCILIATION,"reconciliation"),
             new NamedEntity(SupportSource.Entity.ORDER,"order"), new NamedEntity(SupportSource.Entity.WAVE,"wave"),
@@ -36,7 +37,8 @@ class IncidentClassification {
             new NamedEntity(SupportSource.Entity.SHIPMENT,"shipment"), new NamedEntity(SupportSource.Entity.TRAILER_VISIT,"trailer visit"),
             new NamedEntity(SupportSource.Entity.JOB_EXECUTION,"job execution|execution"),
             new NamedEntity(SupportSource.Entity.INTEGRATION_MESSAGE,"integration message|message"),
-            new NamedEntity(SupportSource.Entity.DELIVERY,"delivery"));
+            new NamedEntity(SupportSource.Entity.DELIVERY,"delivery"),
+            new NamedEntity(SupportSource.Entity.AUTOMATION_FINDING,"automation finding|automation exception"));
     private final OpsDatabase db;
     private final Clock clock = Clock.systemUTC();
 

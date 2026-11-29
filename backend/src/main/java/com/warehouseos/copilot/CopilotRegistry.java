@@ -43,7 +43,12 @@ final class CopilotRegistry {
         SHIPMENT_RISKS("prediction","summaries/SHIPPING","prediction.read",true,"BUSINESS","status,kind,model,risk,minutes,uncertainty,as_of"),
         OPERATIONAL_ANOMALIES("prediction","summaries/ANOMALIES","prediction.read",true,"DIAGNOSTIC","status,model,anomaly_count,as_of"),
         OPTIMIZATION_SCENARIOS("prediction","scenarios","prediction.read",true,"BUSINESS","status,model,makespan_minutes,baseline_makespan_minutes,labor_hours,wave_id"),
-        MODEL_LIMITATIONS("prediction","limitations","prediction.read",false,"KNOWLEDGE","code,description");
+        MODEL_LIMITATIONS("prediction","limitations","prediction.read",false,"KNOWLEDGE","code,description"),
+        AUTOMATION_STATUS("automation","summaries/status","automation.read",false,"DIAGNOSTIC","code,kind,status,connection_status"),
+        AUTOMATION_PENDING("automation","summaries/pending","automation.read",false,"DIAGNOSTIC","kind,status,controller_id,lease_until,correlation_id"),
+        AUTOMATION_HEARTBEATS("automation","summaries/heartbeats","automation.read",false,"DIAGNOSTIC","code,connection_status,created_at,heartbeat_seconds"),
+        AUTOMATION_EXCEPTIONS("automation","summaries/exceptions","automation.diagnose",false,"DIAGNOSTIC","code,controller_code,command_id,event_status,correlation_id"),
+        AUTOMATION_MISSING_ACKS("automation","summaries/missing-acks","automation.diagnose",false,"DIAGNOSTIC","code,controller_code,command_id,command_status,lease_until,correlation_id");
 
         final String area,resource,permission,classification;
         final boolean detail;
@@ -54,6 +59,12 @@ final class CopilotRegistry {
         }
 
         void validate(CopilotContract.ToolCall call) {
+            if ("automation".equals(area)) {
+                if (call.query()!=null || call.code()!=null || call.today() || call.reference()!=null) {
+                    throw invalid("Invalid automation summary arguments.");
+                }
+                return;
+            }
             if ("prediction".equals(area)) {
                 if (call.query()!=null || call.code()!=null || call.today() || (!detail && call.reference()!=null)) {
                     throw invalid("Invalid intelligence read arguments.");
@@ -137,7 +148,9 @@ final class CopilotRegistry {
         RECOVERY_APPROVALS("/support/recovery/approvals","Recovery approval workspace","recovery.approve",false,null),
         AI_INTELLIGENCE("/intelligence","AI Intelligence","prediction.read",true,null),
         INTELLIGENCE_LABOR("/intelligence/labor","Labor capacity and optimization","prediction.read",true,null),
-        INTELLIGENCE_MODELS("/intelligence/models","Intelligence model registry","prediction.read",false,null);
+        INTELLIGENCE_MODELS("/intelligence/models","Intelligence model registry","prediction.read",false,null),
+        AUTOMATION_CONSOLE("/automation","Automation Console","automation.read",false,null),
+        AUTOMATION_EXCEPTIONS("/automation/exceptions","Automation Exceptions","automation.diagnose",false,null);
 
         final String path,label,permission,codeParameter;
         final boolean record;

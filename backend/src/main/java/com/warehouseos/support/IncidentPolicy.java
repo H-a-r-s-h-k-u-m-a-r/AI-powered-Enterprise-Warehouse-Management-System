@@ -27,7 +27,8 @@ final class IncidentPolicy {
             Map.entry("SCHEDULER", template("JOB_NOT_STARTED", "console.read")),
             Map.entry("INTEGRATOR", template("FAILED_MESSAGE", "integration.read")),
             Map.entry("DATABASE", template("INDEX_VALIDITY", "console.health.read")),
-            Map.entry("APPLICATION", template("STALE_HOST", "console.health.read")));
+            Map.entry("APPLICATION", template("STALE_HOST", "console.health.read")),
+            Map.entry("AUTOMATION", template("AUTOMATION_EXCEPTIONS", "automation.diagnose")));
 
     static final Map<String,String> EXPLANATIONS = Map.ofEntries(
             Map.entry("CAUSE_UNKNOWN", "The evidence does not establish a root cause. Confirm the affected record and compare the linked lifecycle history."),
@@ -67,6 +68,7 @@ final class IncidentPolicy {
             case "SHIPPING", "PACKING", "LOADING", "YARD" -> "Inspect carton verification, load evidence and any subscribed delivery attempts in the existing workspaces.";
             case "SCHEDULER", "APPLICATION" -> "Inspect job attempts, worker heartbeat and the active job configuration in Console.";
             case "INTEGRATOR" -> "Inspect the recorded validation code and the approved interface revision in Integrator.";
+            case "AUTOMATION" -> "Compare the simulator command, acknowledgement, event and connection timeline. Escalate ambiguous outcomes for operator review.";
             default -> "Review the referenced records and escalate to the scoped domain owner when the evidence remains incomplete.";
         });
         result.put("preconditions", List.of("Confirm the affected source record and current warehouse scope", "Check for an active operator or concurrent business change"));
@@ -78,6 +80,7 @@ final class IncidentPolicy {
             case "INVENTORY" -> List.of("inventory.read");
             case "SCHEDULER", "APPLICATION" -> List.of("console.read");
             case "INTEGRATOR" -> List.of("integration.read");
+            case "AUTOMATION" -> List.of("automation.diagnose");
             case "SHIPPING", "PACKING", "LOADING", "YARD" -> List.of("shipping.read");
             case "WAVE", "ALLOCATION", "REPLENISHMENT", "PICKING" -> List.of("wave.read", "execution.read");
             case "INBOUND", "RECEIVING", "PUTAWAY" -> List.of("inbound.read");

@@ -31,7 +31,8 @@ public class SupportDiagnostics {
             Map.entry("UNDELIVERED_SHIPMENT:DELIVERY", new Target("operational_findings", "reference_id")),
             Map.entry("JOB_NOT_STARTED:JOB_EXECUTION", new Target("job_executions", "id")),
             Map.entry("FAILED_JOB:JOB_EXECUTION", new Target("job_executions", "id")),
-            Map.entry("FAILED_MESSAGE:INTEGRATION_MESSAGE", new Target("integration_messages", "id")));
+            Map.entry("FAILED_MESSAGE:INTEGRATION_MESSAGE", new Target("integration_messages", "id")),
+            Map.entry("AUTOMATION_EXCEPTIONS:AUTOMATION_FINDING", new Target("automation_findings", "id")));
 
     public record Read(String relation, boolean exactTarget, List<Map<String,Object>> facts,
                        UUID validationId, long historyId, boolean truncated) {}

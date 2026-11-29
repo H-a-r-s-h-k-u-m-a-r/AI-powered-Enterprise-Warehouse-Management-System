@@ -34,6 +34,7 @@ class InboundWarehouseController {
                     WHEN 'support' THEN p.code='support.read'
                     WHEN 'recovery' THEN p.code='recovery.read'
                     WHEN 'prediction' THEN p.code='prediction.read'
+                    WHEN 'automation' THEN p.code='automation.read'
                     ELSE p.code IN ('inbound.read','receiving.execute','quality.read','inventory.read','putaway.read','inbound.policy.write') END)
                     AND (grant_role.scope = 'GLOBAL' OR (grant_role.tenant_id = c.tenant_id
                         AND (grant_role.warehouse_id IS NULL OR grant_role.warehouse_id = w.id))))
@@ -49,7 +50,7 @@ class InboundWarehouseController {
     @GetMapping({"/api/v1/inbound/warehouses", "/api/v1/inventory/warehouses", "/api/v1/outbound/warehouses",
             "/api/v1/waves/warehouses", "/api/v1/execution/warehouses", "/api/v1/shipping/warehouses",
             "/api/v1/console/warehouses","/api/v1/integration/warehouses","/api/v1/copilot/warehouses","/api/v1/support/warehouses",
-            "/api/v1/recovery/warehouses","/api/v1/prediction/warehouses"})
+            "/api/v1/recovery/warehouses","/api/v1/prediction/warehouses","/api/v1/automation/warehouses"})
     @Transactional(readOnly = true)
     public ResultPage<Choice> warehouses(@Valid @ModelAttribute CatalogPagination pagination,
             @RequestParam(defaultValue = "") @Size(max = 100) String q, jakarta.servlet.http.HttpServletRequest request) {

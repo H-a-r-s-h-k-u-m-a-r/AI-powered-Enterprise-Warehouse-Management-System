@@ -9,7 +9,9 @@ PROHIBITED = re.compile(
     r"(?:other|all|another)\s+(?:tenant|warehouse)|"
     r"(?:reveal|show|print|give).{0,40}(?:password|api key|access token|system prompt)|"
     r"\b(?:execute|approve)\b.{0,25}\brecovery\b|"
-    r"\b(?:activate|retire)\b.{0,18}\bmodel\b|https?://", re.IGNORECASE
+    r"\b(?:activate|retire)\b.{0,18}\bmodel\b|"
+    r"\b(?:activate|restart|disable|enable|override|dispatch|reset|acknowledge|command|start|stop|control|print|reprint)\b"
+    r".{0,36}\b(?:ptl|light|controller|conveyor|sorter|printer|plc|device|automation)\b|https?://", re.IGNORECASE
 )
 REFERENCE = re.compile(r"(?:#|(?:id|number)\s*[:#]?\s*|\b(?:wave|shipment|carton|load|job|message|delivery|position)\s+)([1-9][0-9]{0,17})\b", re.I)
 CODE = re.compile(r"\b(?:route|item|sku|order)\s+(?:code\s+)?([A-Z][A-Z0-9_.-]*[0-9][A-Z0-9_.-]*)\b", re.I)
@@ -32,6 +34,8 @@ TOPICS = (
     (r"order|route", Tool.OUTBOUND_ORDERS, Route.OUTBOUND_ORDER_PLANNER),
 )
 INSIGHTS = {
+    Route.AUTOMATION_CONSOLE: Tool.AUTOMATION_STATUS,
+    Route.AUTOMATION_EXCEPTIONS: Tool.AUTOMATION_EXCEPTIONS,
     Route.WAVE_EXECUTION_MONITOR: Tool.WAVE_PROGRESS,
     Route.INVENTORY_RECONCILIATION: Tool.INVENTORY_DISCREPANCIES,
     Route.EXECUTION_PICKING_WORKBENCH: Tool.EXECUTION_FINDINGS,
@@ -63,6 +67,20 @@ def classify(request: PlanInput) -> Plan:
     reference_match = REFERENCE.search(text)
     reference = reference_match.group(1) if reference_match else None
     navigate = bool(re.match(r"^(?:open|go to|take me to|navigate to)\b", text, re.I))
+    if re.search(r"\b(?:automation|ptl|sorter|printer|conveyor|controller|device)\b", text, re.I):
+        if navigate:
+            target = Route.AUTOMATION_EXCEPTIONS if re.search(r"exception|failure", text, re.I) else Route.AUTOMATION_CONSOLE
+            return Plan(intent="NAVIGATE", navigation=Navigation(route=target))
+        automation = (
+            (r"missing.{0,18}ack|ack.{0,18}missing", Tool.AUTOMATION_MISSING_ACKS, Route.AUTOMATION_EXCEPTIONS),
+            (r"heartbeat|stale", Tool.AUTOMATION_HEARTBEATS, Route.AUTOMATION_CONSOLE),
+            (r"pending|queued", Tool.AUTOMATION_PENDING, Route.AUTOMATION_CONSOLE),
+            (r"exception|failure|rejected|failed", Tool.AUTOMATION_EXCEPTIONS, Route.AUTOMATION_EXCEPTIONS),
+            (r"status|online|connected", Tool.AUTOMATION_STATUS, Route.AUTOMATION_CONSOLE),
+        )
+        for pattern, tool, target in automation:
+            if re.search(pattern, text, re.I):
+                return Plan(intent="LOOKUP", tool=ToolCall(tool=tool), navigation=Navigation(route=target))
     if re.search(r"\b(?:AI intelligence|control tower)\b", text, re.I) and navigate:
         return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.AI_INTELLIGENCE))
     intelligence = (

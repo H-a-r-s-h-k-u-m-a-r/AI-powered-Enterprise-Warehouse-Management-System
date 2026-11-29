@@ -79,7 +79,7 @@ class LocalPostgresTest {
                    AND NOT has_table_privilege(current_user,'support.article','UPDATE')
                    AND NOT has_column_privilege(current_user,'support.incident','tenant_id','UPDATE')
                 """, Boolean.class)).isTrue();
-        assertThat(jdbc.queryForObject("SELECT count(*) FROM support.category",Long.class)).isEqualTo(17);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM support.category",Long.class)).isEqualTo(18);
     }
 
     @Test

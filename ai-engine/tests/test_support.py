@@ -65,6 +65,28 @@ def test_assessment_endpoint_times_out_safely_and_transmits_only_signals():
         assert response.json() == {"code": "PROVIDER_TIMEOUT"}
 
 
+def test_automation_provider_cannot_dispatch_or_invent_evidence():
+    def unsupported(request):
+        raise httpx.ReadTimeout("intentional automation provider timeout", request=request)
+
+    secret = "test-internal-automation-token-for-local-fixture"
+    headers = {"Authorization": f"Bearer {secret}"}
+    provider = Gemini("synthetic-test-key", FLASH_LITE, httpx.MockTransport(unsupported))
+    data = {"category": "AUTOMATION", "evidence": [{"id": 1, "signal": "CURRENT_FINDING"}]}
+    with TestClient(create_app(secret, provider)) as client:
+        refused = client.post("/internal/plan", headers=headers,
+                              json={"message": "Restart the sorter controller", "provider": "GEMINI"})
+        assert refused.json()["plan"]["intent"] == "REFUSE"
+        assert refused.json()["plan"]["tool"] is None
+        response = client.post("/internal/support/assess", headers=headers, json=data)
+        assert response.status_code == 504
+        assert response.json() == {"code": "PROVIDER_TIMEOUT"}
+    with pytest.raises(ValueError):
+        validate_assessment(AssessmentInput.model_validate(data), assessment("PROCESS_BLOCKED", "POSSIBLE", [2]))
+    with pytest.raises(ValidationError):
+        assessment("RESTART_SORTER", "POSSIBLE", [1])
+
+
 def test_support_copilot_uses_fixed_reads_and_operator_navigation():
     search = classify(PlanInput(message="Search incidents about scheduled work"))
     assert search.tool.tool == Tool.SUPPORT_INCIDENTS

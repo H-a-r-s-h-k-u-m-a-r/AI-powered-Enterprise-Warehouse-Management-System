@@ -292,6 +292,7 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
     const navigation = viewer.getByRole('navigation', { name: 'Application', exact: true })
     await expect(navigation.getByRole('link', { name: 'Identity and access' })).toHaveCount(0)
     await expect(navigation.getByRole('link', { name: 'Audit history' })).toHaveCount(0)
+    await expect(navigation.getByRole('link', { name: 'Automation', exact: true })).toHaveCount(0)
     await navigation.getByRole('link', { name: 'Warehouses', exact: true }).click()
     await expect(viewer.getByText('Assigned warehouse')).toBeVisible()
     await expect(viewer.getByText('Restricted warehouse')).toHaveCount(0)
@@ -635,13 +636,21 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
       description: 'Synthetic planning review', origin: 'MANUAL', affectedType: 'WAVE', affectedId: executionWave.id,
     })
     const incidentPath = support + '/incidents/' + incident.id
-    const investigation = await command('POST', incidentPath + '/investigations', undefined, { 'If-Match': '"0"' })
-    const investigationPath = incidentPath + '/investigations/' + investigation.id
-    let current = investigation
-    for (let step = 0; step < 8 && current.status === 'READY'; step++) {
-      current = await command('POST', investigationPath + '/advance', { sequence: current.active_step, useModel: false })
+    async function investigate(revision) {
+      let current = await command('POST', incidentPath + '/investigations', undefined, { 'If-Match': '"' + revision + '"' })
+      const investigationPath = incidentPath + '/investigations/' + current.id
+      for (let step = 0; step < 8 && current.status === 'READY'; step++) {
+        current = await command('POST', investigationPath + '/advance', { sequence: current.active_step, useModel: false })
+      }
+      return current
     }
-    expect(current.status).toBe('COMPLETE')
+    let investigation = await investigate(incident.version)
+    const timeout = investigation.steps?.find(step => ['ENGINE_TIMEOUT', 'STATEMENT_TIMEOUT'].includes(step.outcome_code))
+    if (investigation.status === 'PARTIAL' && timeout) {
+      console.info('Retrying the read-only investigation after ' + timeout.outcome_code)
+      investigation = await investigate((await command('GET', incidentPath)).version)
+    }
+    expect(investigation.status, JSON.stringify(investigation.steps?.map(step => [step.code, step.outcome_code]))).toBe('COMPLETE')
     await page.goto('/support/recovery' + scope + '&incident=' + incident.id + '&run=' + investigation.id)
     await expect(page.getByRole('heading', { name: 'Recovery Control Center' })).toBeVisible()
     await page.getByText(/^Replan wave · Target #/).click()
@@ -697,17 +706,61 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
   await expect(page.locator('[data-navigation-id="EXECUTION_RF_PICKING"]')).toBeVisible()
   await edit('Claim pick', 'Save changes')
   await edit('Start pick', 'Save changes')
-  await edit('RF confirm pick', 'Save scan', async form => {
-    const location = form.getByLabel('Scan source location')
-    await expect(location).toBeFocused()
-    await location.fill('SECOND')
-    await location.press('Enter')
-    await expect(form.getByLabel('Scan source LPN')).toBeFocused()
-    await form.getByLabel('Scan source LPN').fill('RF-LPN-01')
-    await form.getByLabel('Scan SKU or barcode').fill('LIVE-SKU')
-    await form.getByLabel('Scan destination tote').fill('BROWSER-TOTE')
-    await form.getByLabel('Base quantity').fill('1')
-  })
+  if (process.env.WAREHOUSE_E2E_AUTOMATION === 'true') {
+    const automation = '/api/v1/automation/tenants/' + tenant + '/warehouses/' + warehouse
+    await page.goto('/automation/controllers' + scope)
+    await expect(page.getByRole('heading', {name:'Automation Console'})).toBeVisible()
+    await expect(page.getByRole('combobox', {name:'Automation warehouse'})).toHaveValue(warehouse)
+    const automationStatus = page.locator('main[data-navigation-id="AUTOMATION_CONSOLE"]').getByRole('status')
+    await page.getByLabel('Controller code', {exact:true}).fill('BROWSER-PTL')
+    await page.getByLabel('Heartbeat seconds', {exact:true}).fill('60')
+    await page.getByLabel('Acknowledgement seconds', {exact:true}).fill('120')
+    await page.getByRole('button', {name:'Save controller'}).click()
+    await expect(row(page, 'BROWSER-PTL')).toContainText('DISCONNECTED')
+    const [controller] = await command('GET', automation + '/controllers')
+    const ptlStation = await command('POST', automation + '/stations',
+      {controllerId:controller.id, code:'BROWSER-STATION', zoneId:zone, locationId:second})
+    const address = await command('POST', automation + '/addresses', {stationId:ptlStation.id, address:'LIGHT-01'})
+    await page.getByRole('link', {name:'PTL operator'}).click()
+    await page.getByLabel('Started pick task ID').fill(picking.id)
+    await page.getByLabel('Light address ID').fill(address.id)
+    await page.getByLabel('Current task revision').fill('2')
+    await page.getByRole('button', {name:'Activate picking light'}).click()
+    await expect(page.getByRole('heading', {name:/^Assignment #/})).toBeVisible()
+    await page.getByRole('link', {name:'Simulator', exact:true}).click()
+    await page.getByLabel('Controller ID', {exact:true}).fill(controller.id)
+    await page.getByRole('button', {name:'Connect simulator'}).click()
+    await page.getByRole('button', {name:'Heartbeat', exact:true}).click()
+    await page.getByRole('button', {name:'Poll for command'}).click()
+    await expect(page.getByText('Light LIGHT-01 · display quantity 1')).toBeVisible()
+    await page.getByRole('button', {name:'Acknowledge command'}).click()
+    await expect(automationStatus).toContainText('Device acknowledgement recorded.')
+    await page.getByLabel('Confirmed quantity').fill('1')
+    await page.getByRole('button', {name:'Send pick evidence'}).click()
+    await expect(automationStatus).toContainText('Send pick evidence completed.')
+    await page.getByRole('button', {name:'Repeat last event'}).click()
+    await expect(automationStatus).toContainText('Event replay received.')
+    await page.getByRole('link', {name:'Review PTL assignment'}).click()
+    await page.getByLabel('Source location scan').fill('SECOND')
+    await page.getByLabel('Source LPN scan').fill('RF-LPN-01')
+    await page.getByLabel('Item scan').fill('LIVE-SKU')
+    await page.getByLabel('Tote scan').fill('BROWSER-TOTE')
+    await page.getByRole('button', {name:'Apply verified pick'}).click()
+    await expect(page.getByText('BUSINESS_CONFIRMED', {exact:true})).toBeVisible()
+    await page.goto('/execution/rf-picking' + scope)
+  } else {
+    await edit('RF confirm pick', 'Save scan', async form => {
+      const location = form.getByLabel('Scan source location')
+      await expect(location).toBeFocused()
+      await location.fill('SECOND')
+      await location.press('Enter')
+      await expect(form.getByLabel('Scan source LPN')).toBeFocused()
+      await form.getByLabel('Scan source LPN').fill('RF-LPN-01')
+      await form.getByLabel('Scan SKU or barcode').fill('LIVE-SKU')
+      await form.getByLabel('Scan destination tote').fill('BROWSER-TOTE')
+      await form.getByLabel('Base quantity').fill('1')
+    })
+  }
   await expect(row(page, picking.id)).toContainText('COMPLETED')
   const { items: [confirmedPick] } = await command('GET', execution + '/pick-confirmations?parent=' + picking.id)
 
@@ -1027,6 +1080,9 @@ test('administers a durable health job through the authenticated Console', async
   await page.getByRole('button', { name: 'Create job', exact: true }).click()
   const create = page.getByRole('region', { name: 'Create job', exact: true })
   await create.getByLabel('Job code').fill('BROWSER-HEALTH')
+  if (process.env.WAREHOUSE_E2E_AUTOMATION === 'true') {
+    await expect(create.getByLabel('Installed handler', { exact: true }).locator('option[value="AUTOMATION_MONITOR"]')).toHaveCount(1)
+  }
   await create.getByLabel('Installed handler', { exact: true }).selectOption('HEALTH_CHECK')
   await create.getByLabel('Assigned host', { exact: true }).selectOption((await host.json()).id)
   await create.getByRole('button', { name: 'Save changes' }).click()

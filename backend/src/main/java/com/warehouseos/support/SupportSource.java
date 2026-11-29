@@ -24,7 +24,8 @@ final class SupportSource {
         TRAILER_VISIT("yard.trailer_visit", "shipping.read"),
         JOB_EXECUTION("scheduler.job_execution", "console.read"),
         INTEGRATION_MESSAGE("integration.message", "integration.read"),
-        DELIVERY("event.outbox_delivery", "integration.read");
+        DELIVERY("event.outbox_delivery", "integration.read"),
+        AUTOMATION_FINDING("automation.exception", "automation.diagnose");
 
         final String table;
         final String permission;

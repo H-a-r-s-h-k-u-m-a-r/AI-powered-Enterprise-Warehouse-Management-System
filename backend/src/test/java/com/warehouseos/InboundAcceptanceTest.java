@@ -1020,10 +1020,132 @@ class InboundAcceptanceTest {
         json(call("POST", task + "/claim", null, "\"5\"", null), 200);
         json(call("POST", task + "/start", null, "\"6\"", null), 200);
         assertThat(json(call("POST", task + "/pick", scan, "\"7\"", "repick"), 200).getString("picked_quantity")).isEqualTo("5");
-        verifyPack(fixture, stored.product(), execution, order, first.getLong("id"));
+        verifyPack(fixture, stored.product(), execution, order, first.getLong("id"), false);
     }
 
-    void verifyPack(Fixture fixture, Product product, String execution, long order, long confirmedPick) throws Exception {
+    @Test
+    void automationPicksAndRoutesThroughExistingScopedBusinessWorkflows() throws Exception {
+        var stored = storeStock("8");
+        var fixture = stored.fixture();
+        var buyer = buyer(fixture, stored.product());
+        String waves = wave(fixture);
+        String execution = "/api/v1/execution/tenants/" + fixture.tenant() + "/warehouses/" + fixture.warehouse();
+        String automation = automation(fixture);
+        long buffer = catalog("/api/v1/warehouses/" + fixture.warehouse() + "/zones/" + fixture.zone() + "/locations", "BUFFER");
+        json(call("PUT", execution + "/locations/" + buffer, Map.of("kind", "PICK_BUFFER", "capacity", "10",
+                "hazmatAllowed", false, "active", true), "\"0\"", null), 200);
+        master("/api/v1/master/tenants/" + fixture.tenant() + "/items/" + stored.product().item() + "/barcodes",
+                Map.of("kind", "OTHER", "value", "SKU-BARCODE"));
+        long strategy = strategy(waves, "PICK", "FIFO", "EACH"), policy = releasePolicy(waves, "PICK", false, true);
+        long order = openDemand(buyer, "PICK-DEMAND", "5"), wave = manualWave(waves, "PICK", strategy, policy, order);
+        readyWave(waves, wave);
+        json(releaseWave(waves, wave, "release-pick", "\"2\""), 200);
+        json(call("POST", execution + "/pick-containers", Map.of("code", "TOTE-1", "orderId", order, "locationId", buffer), null, "tote"), 200);
+        var ready = json(call("GET", execution + "/tasks?parent=" + wave, null, null, null), 200).getJSONArray("items").getJSONObject(0);
+        long taskId = ready.getLong("id");
+        String task = execution + "/tasks/" + taskId;
+        json(call("POST", task + "/claim", null, "\"0\"", null), 200);
+        json(call("POST", task + "/start", null, "\"1\"", null), 200);
+        var ptl = simulator(automation, "PTL-ONE", "PTL", fixture.zone(), stored.storage(), 120);
+        var other = simulator(automation, "PTL-TWO", "PTL", fixture.zone(), stored.storage(), 120);
+        assertThat(call("POST", automation + "/stations",
+                Map.of("controllerId", ptl.controller(), "code", "INVALID", "zoneId", fixture.zone(), "locationId", Long.MAX_VALUE),
+                null, null).statusCode()).isEqualTo(400);
+        assertThat(call("POST", automation + "/addresses", Map.of("stationId", ptl.station(), "address", "ADDR"), null, null).statusCode())
+                .isEqualTo(409);
+        var fields = Map.of("taskId", taskId, "addressId", ptl.address());
+        var assignment = json(call("POST", automation + "/ptl", fields, "\"2\"", "ptl-task"), 200);
+        assertThat(json(call("POST", automation + "/ptl", fields, "\"2\"", "ptl-task"), 200).getLong("id"))
+                .isEqualTo(assignment.getLong("id"));
+        assertThat(json(call("GET", automation + "/ptl/" + assignment.getLong("id"), null, null, null), 200).getString("location_code"))
+                .isEqualTo("STORAGE");
+        var delivery = json(call("POST", ptl.url() + "/poll", Map.of("session", ptl.session()), null, null), 200).getJSONObject("command");
+        assertThat(delivery.getString("quantity")).isEqualTo("5");
+        var premature = deviceMessage(ptl, "PICK", delivery);
+        premature.put("quantity", "2");
+        assertThat(deviceEvent(ptl, premature, 422).getString("reason_code")).isEqualTo("UNEXPECTED_COMMAND_STATE");
+        assertThat(deviceEvent(other, deviceMessage(other, "ACK", delivery), 422).getString("reason_code")).isEqualTo("COMMAND_NOT_ASSIGNED");
+        deviceEvent(ptl, deviceMessage(ptl, "ACK", delivery), 200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM picking.confirmation WHERE tenant_id=?", Long.class, fixture.tenant()))
+                .isZero();
+        var over = deviceMessage(ptl, "PICK", delivery);
+        over.put("quantity", "6");
+        assertThat(deviceEvent(ptl, over, 422).getString("reason_code")).isEqualTo("PICK_QUANTITY_EXCEEDS_ASSIGNMENT");
+        var valid = deviceMessage(ptl, "PICK", delivery);
+        valid.put("quantity", "2");
+        long event = deviceEvent(ptl, valid, 200).getLong("id");
+        assertThat(deviceEvent(ptl, valid, 200).getBoolean("duplicate")).isTrue();
+        var scan = new java.util.HashMap<String,Object>(Map.of("sourceLocation", "STORAGE", "sourceLpn", "INVENTORY-1",
+                "tote", "TOTE-1", "item", "SKU-BARCODE"));
+        String apply = automation + "/events/" + event + "/apply-pick";
+        var applied = json(call("POST", apply, scan, null, null), 200);
+        assertThat(json(call("POST", apply, scan, null, null), 200).getLong("id")).isEqualTo(applied.getLong("id"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM picking.confirmation WHERE tenant_id=?", Long.class, fixture.tenant())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT remaining_quantity FROM inventory.reservation WHERE id=?",
+                java.math.BigDecimal.class, ready.getLong("reservation_id"))).isEqualByComparingTo("3");
+        var noAck = simulator(automation, "PTL-NOACK", "PTL", fixture.zone(), stored.storage(), 120, 2);
+        var noAckCommand = json(call("POST", automation + "/ptl", Map.of("taskId", taskId, "addressId", noAck.address()),
+                "\"3\"", "no-ack"), 200);
+        var missingDelivery = json(call("POST", noAck.url() + "/poll", Map.of("session", noAck.session()), null, null), 200)
+                .getJSONObject("command");
+        // Wait for the configured real deadline without simulating warehouse business data or command transitions.
+        Thread.sleep(2200);
+        json(call("POST", automation + "/diagnostics/sweep", null, null, null), 200);
+        assertThat(deviceEvent(noAck, deviceMessage(noAck, "ACK", missingDelivery), 422).getString("reason_code"))
+                .isEqualTo("UNEXPECTED_COMMAND_STATE");
+        assertThat(json(call("POST", noAck.url() + "/poll", Map.of("session", noAck.session()), null, null), 200).isNull("command")).isTrue();
+        assertThat(call("POST", automation + "/commands/" + noAckCommand.getLong("id") + "/cancel",
+                null, "\"2\"", null).statusCode()).isEqualTo(409);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM automation.command_attempt WHERE command_id=?",
+                Long.class, noAckCommand.getLong("id"))).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT status FROM automation.command WHERE id=?",
+                String.class, noAckCommand.getLong("id"))).isEqualTo("OUTCOME_UNKNOWN");
+        verifyAutomationIncident(fixture, "MISSING_ACK");
+        scan.put("quantity", "3");
+        json(call("POST", task + "/pick", scan, "\"3\"", "direct-pick"), 200);
+        verifyPack(fixture, stored.product(), execution, order, applied.getLong("business_record_id"), true);
+    }
+
+    private record Sim(long controller, long station, long address, String url, String session) {}
+
+    private static String automation(Fixture fixture) {
+        return "/api/v1/automation/tenants/" + fixture.tenant() + "/warehouses/" + fixture.warehouse();
+    }
+
+    private Sim simulator(String base, String code, String kind, Long zone, Long location, int heartbeat) throws Exception {
+        return simulator(base, code, kind, zone, location, heartbeat, 120);
+    }
+
+    private Sim simulator(String base, String code, String kind, Long zone, Long location, int heartbeat, int ack) throws Exception {
+        long controller = json(call("POST", base + "/controllers", Map.of("code", code, "kind", kind, "status", "ENABLED",
+                "heartbeatSeconds", heartbeat, "acknowledgementSeconds", ack, "queueSeconds", 120), null, null), 200).getLong("id");
+        var mapping = new java.util.HashMap<String,Object>(Map.of("code", code, "controllerId", controller));
+        if (zone != null) mapping.put("zoneId", zone);
+        if (location != null) mapping.put("locationId", location);
+        long station = json(call("POST", base + "/stations", mapping, null, null), 200).getLong("id");
+        long address = json(call("POST", base + "/addresses", Map.of("stationId", station, "address", "ADDR"), null, null), 200).getLong("id");
+        String url = base + "/simulator/" + controller;
+        String session = java.util.UUID.randomUUID().toString();
+        json(call("POST", url + "/connect", Map.of("session", session), null, null), 200);
+        return new Sim(controller, station, address, url, session);
+    }
+
+    private Map<String,Object> deviceMessage(Sim simulator, String type, JSONObject delivery) throws Exception {
+        var message = new java.util.HashMap<String,Object>(Map.of("messageId", java.util.UUID.randomUUID().toString(),
+                "session", simulator.session(), "type", type));
+        if (delivery != null) {
+            message.put("commandId", delivery.getString("id"));
+            message.put("addressId", delivery.getString("address_id"));
+            message.put("correlationId", delivery.getString("correlation_id"));
+        }
+        return message;
+    }
+
+    private JSONObject deviceEvent(Sim simulator, Map<String,Object> message, int status) throws Exception {
+        return json(call("POST", simulator.url() + "/events", message, null, null), status);
+    }
+
+    void verifyPack(Fixture fixture, Product product, String execution, long order, long confirmedPick, boolean automationRun) throws Exception {
         long station = catalog("/api/v1/warehouses/" + fixture.warehouse() + "/zones/" + fixture.zone() + "/locations", "STATION");
         json(call("PUT", execution + "/locations/" + station, Map.of("kind", "PACK_STATION", "capacity", "10",
                 "hazmatAllowed", false, "active", true), "\"0\"", null), 200);
@@ -1080,6 +1202,7 @@ class InboundAcceptanceTest {
         assertThat(monitor.getString("staged_quantity")).isEqualTo("2");
         assertThat(monitor.getString("picked_quantity")).isEqualTo("5");
         assertThat(monitor.getString("packed_quantity")).isEqualTo("2");
+        if (automationRun) verifyAutomationCarton(fixture, carton, label.getLong("id"));
         assertThat(jdbc.queryForObject("SELECT sum(shipped_quantity) FROM outbound.order_fulfillment WHERE tenant_id=?",
                 java.math.BigDecimal.class, fixture.tenant())).isEqualByComparingTo("0");
         assertThat(jdbc.queryForObject("SELECT sum(quantity) FROM inventory.inventory_balance WHERE tenant_id=?",
@@ -1116,6 +1239,136 @@ class InboundAcceptanceTest {
         json(call("POST", execution + "/staging/" + nextStage + "/confirm", Map.of("carton","C-" + next,"destination","STAGE2"),
                 "\"0\"", "next-stage-confirm"), 200);
         verifyDispatch(fixture, order, monitor.getLong("id"), carton, next);
+    }
+
+    private void verifyAutomationCarton(Fixture fixture, long carton, long label) throws Exception {
+        String base = automation(fixture);
+        var scanner = simulator(base, "SCANNER", "CONVEYOR", null, null, 120);
+        var sorter = simulator(base, "SORTER", "SORTER", null, null, 120);
+        var printer = simulator(base, "PRINTER", "PRINTER", null, null, 120);
+        var scan = deviceMessage(scanner, "CARTON_SCAN", null);
+        scan.put("addressId", Long.toString(scanner.address()));
+        scan.put("barcode", "UNKNOWN");
+        assertThat(deviceEvent(scanner, scan, 422).getString("reason_code")).isEqualTo("UNKNOWN_CARTON");
+        scan.put("messageId", java.util.UUID.randomUUID().toString());
+        scan.put("barcode", "C-" + carton);
+        assertThat(deviceEvent(scanner, scan, 422).getString("reason_code")).isEqualTo("INVALID_DESTINATION");
+        verifyAutomationIncident(fixture, "INVALID_DESTINATION");
+        json(call("POST", base + "/routes", Map.of("addressId", sorter.address(), "destinationCode", "STAGE"), null, null), 200);
+        scan.put("messageId", java.util.UUID.randomUUID().toString());
+        deviceEvent(scanner, scan, 200);
+        assertThat(deviceEvent(scanner, scan, 200).getBoolean("duplicate")).isTrue();
+        scan.put("messageId", java.util.UUID.randomUUID().toString());
+        deviceEvent(scanner, scan, 200);
+        var dispatched = json(call("POST", sorter.url() + "/poll", Map.of("session", sorter.session()), null, null), 200).getJSONObject("command");
+        assertThat(dispatched.getString("destination")).isEqualTo("STAGE");
+        deviceEvent(sorter, deviceMessage(sorter, "ACK", dispatched), 200);
+        deviceEvent(sorter, deviceMessage(sorter, "SORTED", dispatched), 200);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM automation.command WHERE tenant_id=? AND kind='SORT'",
+                Long.class, fixture.tenant())).isEqualTo(1);
+        var print = Map.of("labelId", label, "addressId", printer.address());
+        long original = json(call("POST", base + "/prints", print, null, "initial-label"), 200).getLong("id");
+        var printDelivery = json(call("POST", printer.url() + "/poll", Map.of("session", printer.session()), null, null), 200).getJSONObject("command");
+        assertThat(printDelivery.getString("label_barcode")).isEqualTo("C-" + carton);
+        deviceEvent(printer, deviceMessage(printer, "ACK", printDelivery), 200);
+        deviceEvent(printer, deviceMessage(printer, "PRINT_FAILED", printDelivery), 200);
+        verifyAutomationIncident(fixture, "PRINT_FAILED");
+        long reprint = json(call("POST", base + "/prints", Map.of("labelId", label,
+                "addressId", printer.address(), "reprintOf", original), null, "reprint"), 200).getLong("id");
+        assertThat(reprint).isNotEqualTo(original);
+        var replacement = json(call("POST", printer.url() + "/poll", Map.of("session", printer.session()), null, null), 200).getJSONObject("command");
+        deviceEvent(printer, deviceMessage(printer, "ACK", replacement), 200);
+        assertThat(jdbc.queryForObject("SELECT status FROM automation.command WHERE id=?", String.class, reprint)).isEqualTo("ACKNOWLEDGED");
+    }
+
+    @Test
+    void automationDetectsStaleSessionsAndRejectsMalformedOrUnscopedMessages() throws Exception {
+        var fixture = fixture();
+        var unrelated = fixture();
+        String base = automation(fixture);
+        var simulator = simulator(base, "HEARTBEAT", "GENERIC", null, null, 2);
+        assertThat(as(System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN"), "GET", base + "/controllers", null, null, null).statusCode()).isEqualTo(403);
+        assertThat(call("POST", automation(unrelated) + "/simulator/" + simulator.controller() + "/poll",
+                Map.of("session", simulator.session()), null, null).statusCode()).isEqualTo(404);
+        var malformed = deviceMessage(simulator, "HEARTBEAT", null);
+        malformed.put("unexpected", "arbitrary untrusted field");
+        assertThat(deviceEvent(simulator, malformed, 422).getString("reason_code")).isEqualTo("MALFORMED_MESSAGE");
+        deviceEvent(simulator, deviceMessage(simulator, "HEARTBEAT", null), 200);
+        Thread.sleep(4200);
+        assertThat(json(call("POST", simulator.url() + "/poll", Map.of("session", simulator.session()), null, null), 200)
+                .getString("status")).isEqualTo("HEARTBEAT_REQUIRED");
+        verifyAutomationIncident(fixture, "STALE_HEARTBEAT");
+        String fresh = UUID.randomUUID().toString();
+        json(call("POST", simulator.url() + "/connect", Map.of("session", fresh), null, null), 200);
+        assertThat(deviceEvent(simulator, deviceMessage(simulator, "HEARTBEAT", null), 422).getString("reason_code")).isEqualTo("UNKNOWN_SESSION");
+        var recovered = new Sim(simulator.controller(), simulator.station(), simulator.address(), simulator.url(), fresh);
+        deviceEvent(recovered, deviceMessage(recovered, "HEARTBEAT", null), 200);
+        assertThat(jdbc.queryForObject("SELECT connection_status FROM automation.controller_status WHERE id=?",
+                String.class, recovered.controller())).isEqualTo("CONNECTED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM automation.heartbeat_history WHERE controller_id=?",
+                Long.class, recovered.controller())).isEqualTo(2);
+        assertThat(jdbc.queryForObject("""
+                SELECT has_table_privilege(current_user,'automation.device_event','UPDATE')
+                    OR has_table_privilege(current_user,'automation.command_history','DELETE')
+                """, Boolean.class)).isFalse();
+    }
+
+    private void verifyAutomationIncident(Fixture fixture, String code) throws Exception {
+        long id = jdbc.queryForObject("SELECT id FROM automation.exception WHERE tenant_id=? AND code=? ORDER BY id DESC LIMIT 1",
+                Long.class, fixture.tenant(), code);
+        supportScenario(fixture, "AUTOMATION", "AUTOMATION_FINDING", id, code);
+    }
+
+    @Test
+    void automationRecoversAnOutstandingDeliveryAfterGatewayRestart() throws Exception {
+        var stored = storeStock("3");
+        var fixture = stored.fixture();
+        var buyer = buyer(fixture, stored.product());
+        String waves = wave(fixture);
+        long strategy = strategy(waves, "RESTART", "FIFO", "EACH");
+        long policy = releasePolicy(waves, "RESTART", false, true);
+        long wave = manualWave(waves, "RESTART", strategy, policy, openDemand(buyer, "RESTART-DEMAND", "2"));
+        readyWave(waves, wave);
+        json(releaseWave(waves, wave, "release-restart", "\"2\""), 200);
+        String execution = "/api/v1/execution/tenants/" + fixture.tenant() + "/warehouses/" + fixture.warehouse();
+        long task = json(call("GET", execution + "/tasks?parent=" + wave, null, null, null), 200)
+                .getJSONArray("items").getJSONObject(0).getLong("id");
+        long label = json(call("POST", execution + "/labels", Map.of("taskId", task), null, "restart-label"), 200).getLong("id");
+        String automation = automation(fixture);
+        var printer = simulator(automation, "RESTART-PRINTER", "PRINTER", null, null, 300);
+        long id = json(call("POST", automation + "/prints", Map.of("labelId", label, "addressId", printer.address()),
+                null, "restart-print"), 200).getLong("id");
+        int original = port;
+        try {
+            JSONObject pending;
+            try (var before = freshGateway()) {
+                port = before.getWebServer().getPort();
+                pending = json(call("POST", printer.url() + "/poll", Map.of("session", printer.session()), null, null), 200)
+                        .getJSONObject("command");
+                assertThat(pending.getLong("id")).isEqualTo(id);
+                assertThat(jdbc.queryForObject("SELECT status FROM automation.command WHERE id=?", String.class,id))
+                        .isEqualTo("DISPATCHED");
+            }
+            try (var after = freshGateway()) {
+                port = after.getWebServer().getPort();
+                assertThat(json(call("POST", printer.url() + "/poll", Map.of("session", printer.session()), null, null), 200)
+                        .isNull("command")).isTrue();
+                deviceEvent(printer, deviceMessage(printer, "ACK", pending), 200);
+                assertThat(jdbc.queryForObject("SELECT status FROM automation.command WHERE id=?", String.class,id))
+                        .isEqualTo("ACKNOWLEDGED");
+                assertThat(jdbc.queryForObject("SELECT count(*) FROM automation.command_attempt WHERE command_id=?", Long.class,id))
+                        .isEqualTo(1);
+            }
+        } finally {
+            port = original;
+        }
+    }
+
+    private org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext freshGateway() {
+        return (org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext)
+                new org.springframework.boot.builder.SpringApplicationBuilder(WarehouseOsApplication.class).profiles("local")
+                    .run("--server.port=0", "--spring.flyway.enabled=false", "--warehouse.operations.worker-enabled=false",
+                            "--spring.datasource.hikari.minimum-idle=0", "--spring.datasource.hikari.maximum-pool-size=2");
     }
 
     private record LoadingSlot(long id, String trailer, String dock) {}
@@ -2334,7 +2587,9 @@ class InboundAcceptanceTest {
                 "description","Synthetic operational incident", "origin","MANUAL", "affectedType",entity,"affectedId",reference),null,null),201);
         String path=base+"/"+incident.getString("id");
         var plan=json(call("POST",path+"/investigations",null,"\"0\"",null),201);
-        boolean model=System.getenv("WAREHOUSE_TEST_SUPPORT_GEMINI_MODEL")!=null && List.of("WAVE","INVENTORY","LOADING","SHIPPING").contains(category);
+        String selectedModel = "AUTOMATION".equals(category) ? System.getenv("WAREHOUSE_TEST_AUTOMATION_GEMINI_MODEL")
+                : List.of("WAVE","INVENTORY","LOADING","SHIPPING").contains(category) ? System.getenv("WAREHOUSE_TEST_SUPPORT_GEMINI_MODEL") : null;
+        boolean model=selectedModel!=null;
         if (model) requestSupportModel(fixture);
         var evidence=runSupport(path+"/investigations/"+plan.getString("id"),model);
         assertThat(evidence.toString()).as("actual %s evidence",category).contains(wanted);
@@ -2346,8 +2601,14 @@ class InboundAcceptanceTest {
                 if ("MODEL".equals(item.getString("basis"))) interpretations.add(item);
             }
             assertThat(interpretations).isNotEmpty();
-            assertThat(interpretations.getFirst().getString("provider")).isEqualTo(System.getenv("WAREHOUSE_TEST_SUPPORT_GEMINI_MODEL"));
-            System.out.printf("Support live Gemini %s assessed evidence in %d ms%n",category,interpretations.getFirst().getInt("model_latency_ms"));
+            assertThat(interpretations.getFirst().getString("provider")).isEqualTo(selectedModel);
+            if ("AUTOMATION".equals(category)) {
+                for (var interpretation : interpretations) {
+                    assertThat(interpretation.getString("conclusion")).isIn("POSSIBLE","PROBABLE","UNKNOWN","REJECTED");
+                }
+            }
+            System.out.printf("Support live Gemini %s %s model=%s assessed evidence in %d ms%n",category,wanted,selectedModel,
+                    interpretations.getFirst().getInt("model_latency_ms"));
         }
         return path;
     }
@@ -2508,7 +2769,11 @@ class InboundAcceptanceTest {
             clear.setLong(1,tenant);
             clear.executeUpdate();
         }
-        for (String table : new String[] {"prediction.incident_evidence","prediction.feedback","prediction.serving_observation","prediction.optimization_result",
+        for (String table : new String[] {"automation.exception","automation.pick_application","automation.acknowledgement",
+                "automation.device_event","automation.command_attempt","automation.command_history","automation.command",
+                "automation.connection_session","automation.routing_rule","automation.device_address","automation.station",
+                "automation.adapter_configuration","automation.controller",
+                "prediction.incident_evidence","prediction.feedback","prediction.serving_observation","prediction.optimization_result",
                 "prediction.optimization_scenario","prediction.forecast","prediction.prediction","prediction.model_state",
                 "prediction.model_candidate","prediction.evaluation_result","prediction.training_run","prediction.feature_snapshot","prediction.dataset",
                 "recovery.verification","recovery.receipt","recovery.attempt","recovery.approval","recovery.history",
