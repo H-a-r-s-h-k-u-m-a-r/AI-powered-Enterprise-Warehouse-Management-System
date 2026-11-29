@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from .contracts import Plan, PlanInput, PlanResult, ProviderDecision
 from .routing import classify
 from .support import Assessment, AssessmentInput, ASSESSMENT_PROMPT, validate_assessment
+from .recovery import RecoveryInput, RecoveryProposal, PROMPT as RECOVERY_PROMPT, validate_proposal
 from .sqlworkbench import (
     Draft, EXPLANATION_PROMPT, Explanation, ExplanationInput, ProposalInput,
     SqlInput, UnsupportedSql, parse_select, proposal_instructions,
@@ -236,6 +237,10 @@ def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
     async def assess_incident(request: Request):
         return await sql_provider(request, AssessmentInput, Assessment, lambda _: ASSESSMENT_PROMPT, validate_assessment)
 
+    @app.post("/internal/recovery/suggest")
+    async def suggest_recovery(request: Request):
+        return await sql_provider(request, RecoveryInput, RecoveryProposal, lambda _: RECOVERY_PROMPT, validate_proposal)
+
     async def sql_provider(request: Request, input_contract, output_contract, instructions, validate=None):
         try:
             item = await parse_request(request, input_contract)
@@ -254,11 +259,11 @@ def create_app(secret: str = "", provider: Provider | None = None) -> FastAPI:
             return JSONResponse({"code": failure.code}, status_code=failure.status)
         except ValidationError:
             if validate is not None:
-                logging.getLogger("uvicorn.error").warning("Support assessment rejected a provider payload that failed schema validation.")
+                logging.getLogger("uvicorn.error").warning("Structured provider response failed schema validation.")
             return JSONResponse({"code": "PROVIDER_INVALID_OUTPUT"}, status_code=502)
         except ValueError:
             if validate is not None:
-                logging.getLogger("uvicorn.error").warning("Support assessment rejected a provider payload that failed evidence validation.")
+                logging.getLogger("uvicorn.error").warning("Structured provider response failed evidence validation.")
             return JSONResponse({"code": "PROVIDER_INVALID_OUTPUT"}, status_code=502)
 
     return app

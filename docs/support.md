@@ -1,5 +1,7 @@
 # AI Support Engineer
 
+Completed investigations can open the Recovery Control Center when the signed operator has recovery grants. The recovery record carries its own immutable plan and approval. Investigators use the separate incident verification and closure flow for the original symptom. [Recovery Control Center](recovery.md)
+
 Open **AI Support Engineer** and select an authorized warehouse. Incidents can come from a user report, a Copilot link, a Console alert, a Console operational finding or a failed Integrator transaction. The operator reviews and submits the record. Alert, finding and message references are scoped to the requester and deduplicated by warehouse and source. A typed affected record requires the source domain's current grant. Free-text classification offers candidates and asks for a typed reference when the available identifiers are ambiguous. `today` and `yesterday` use the warehouse policy time zone.
 
 ## Workflow and execution model

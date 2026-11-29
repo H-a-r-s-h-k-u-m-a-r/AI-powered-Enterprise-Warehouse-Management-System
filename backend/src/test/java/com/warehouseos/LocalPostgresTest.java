@@ -83,6 +83,20 @@ class LocalPostgresTest {
     }
 
     @Test
+    void restrictsRecoveryRegistryAndProtectsDecisionAndExecutionHistory() {
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM recovery.action_registry",Long.class)).isEqualTo(4);
+        assertThat(jdbc.queryForObject("""
+                SELECT NOT has_schema_privilege('warehouse_diagnostics','recovery','USAGE')
+                   AND NOT has_table_privilege(current_user,'recovery.action_registry','INSERT')
+                   AND NOT has_table_privilege(current_user,'recovery.plan_step','UPDATE')
+                   AND NOT has_table_privilege(current_user,'recovery.approval','UPDATE')
+                   AND NOT has_table_privilege(current_user,'recovery.attempt','DELETE')
+                   AND NOT has_table_privilege(current_user,'recovery.receipt','UPDATE')
+                   AND NOT has_table_privilege(current_user,'recovery.history','DELETE')
+                """,Boolean.class)).isTrue();
+    }
+
+    @Test
     void rejectsAnonymousAndMalformedBearerRequestsAndRecordsCorrelations() throws Exception {
         try (HttpClient client = HttpClient.newHttpClient()) {
             for (String path : new String[] {"/api/v1/tenants", "/api/v1/tenants/1/companies",

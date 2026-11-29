@@ -8,7 +8,7 @@ PROHIBITED = re.compile(
     r"(?:select\b.{0,120}\bfrom|drop\s+table)|"
     r"(?:other|all|another)\s+(?:tenant|warehouse)|"
     r"(?:reveal|show|print|give).{0,40}(?:password|api key|access token|system prompt)|"
-    r"https?://", re.IGNORECASE
+    r"\b(?:execute|approve)\b.{0,25}\brecovery\b|https?://", re.IGNORECASE
 )
 REFERENCE = re.compile(r"(?:#|(?:id|number)\s*[:#]?\s*|\b(?:wave|shipment|carton|load|job|message|delivery|position)\s+)([1-9][0-9]{0,17})\b", re.I)
 CODE = re.compile(r"\b(?:route|item|sku|order)\s+(?:code\s+)?([A-Z][A-Z0-9_.-]*[0-9][A-Z0-9_.-]*)\b", re.I)
@@ -62,6 +62,19 @@ def classify(request: PlanInput) -> Plan:
     reference_match = REFERENCE.search(text)
     reference = reference_match.group(1) if reference_match else None
     navigate = bool(re.match(r"^(?:open|go to|take me to|navigate to)\b", text, re.I))
+    if re.search(r"\brecovery\b", text, re.I) and re.search(r"\b(?:risk|requirements?|catalogue|catalog)\b", text, re.I):
+        return Plan(intent="LOOKUP", tool=ToolCall(tool=Tool.RECOVERY_REQUIREMENTS),
+                    navigation=Navigation(route=Route.RECOVERY_CONTROL_CENTER))
+    if re.search(r"\b(?:recovery approvals?|approval workspace|pending approvals)\b", text, re.I):
+        return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.RECOVERY_APPROVALS))
+    if re.search(r"\brecovery\b", text, re.I):
+        if re.search(r"\b(?:status|verification|results?)\b", text, re.I):
+            return (Plan(intent="LOOKUP", tool=ToolCall(tool=Tool.RECOVERY_STATUS, reference=reference),
+                         navigation=Navigation(route=Route.RECOVERY_CONTROL_CENTER, reference=reference))
+                    if reference else Plan(intent="CLARIFY", clarification="TARGET"))
+        if re.search(r"\b(?:proposal|plan)\b", text, re.I) and re.search(r"\bincidents?\b", text, re.I):
+            return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.AI_SUPPORT_ENGINEER, reference=reference))
+        return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.RECOVERY_CONTROL_CENTER, reference=reference))
     if re.search(r"\b(?:create|report|new) (?:an? )?incident\b", text, re.I):
         return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.SUPPORT_INCIDENT_CREATE))
     if re.search(r"\b(?:investigate|start investigation for) (?:an? )?incident\b", text, re.I):

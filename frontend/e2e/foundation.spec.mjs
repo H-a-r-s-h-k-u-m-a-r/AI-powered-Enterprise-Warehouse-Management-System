@@ -627,7 +627,51 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
   const executionWave = await command('POST', wave + '/waves', {
     code: 'BROWSER-EXECUTION', strategyId: strategy.id, policyId: releasePolicy.id, selection: { orderIds: [order.id] },
   }, { 'Idempotency-Key': randomUUID() })
-  const plan = await command('POST', wave + '/waves/' + executionWave.id + '/plan', undefined, { 'If-Match': '"0"' })
+  let plan = await command('POST', wave + '/waves/' + executionWave.id + '/plan', undefined, { 'If-Match': '"0"' })
+  if (process.env.WAREHOUSE_E2E_RECOVERY === 'true') {
+    const support = '/api/v1/support/tenants/' + tenant + '/warehouses/' + warehouse
+    const incident = await command('POST', support + '/incidents', {
+      category: 'WAVE', severity: 'MEDIUM', title: 'Review a fresh wave plan',
+      description: 'Synthetic planning review', origin: 'MANUAL', affectedType: 'WAVE', affectedId: executionWave.id,
+    })
+    const incidentPath = support + '/incidents/' + incident.id
+    const investigation = await command('POST', incidentPath + '/investigations', undefined, { 'If-Match': '"0"' })
+    const investigationPath = incidentPath + '/investigations/' + investigation.id
+    let current = investigation
+    for (let step = 0; step < 8 && current.status === 'READY'; step++) {
+      current = await command('POST', investigationPath + '/advance', { sequence: current.active_step, useModel: false })
+    }
+    expect(current.status).toBe('COMPLETE')
+    await page.goto('/support/recovery' + scope + '&incident=' + incident.id + '&run=' + investigation.id)
+    await expect(page.getByRole('heading', { name: 'Recovery Control Center' })).toBeVisible()
+    await page.getByText(/^Replan wave · Target #/).click()
+    await page.getByLabel('Plan reason').fill('Review approved browser replan')
+    await page.getByRole('button', { name: 'Save recovery draft' }).click()
+    await expect(page.getByRole('heading', { name: /^Request #/ })).toBeVisible()
+    const recoveryRecord = new URL(page.url()).searchParams.get('record')
+    await expect(page.getByRole('button', { name: 'Execute approved step' })).toHaveCount(0)
+    await page.getByLabel('Decision or revision reason').fill('Submit the exact wave revision')
+    await page.getByRole('button', { name: 'Submit for approval' }).click()
+    await page.getByRole('link', { name: 'Pending approvals' }).click()
+    await page.getByRole('link', { name: new RegExp('^Request #' + recoveryRecord + '\\b') }).click()
+    await page.getByLabel('Decision or revision reason').fill('Review current unreleased demand')
+    await page.getByRole('button', { name: 'Approve revision' }).click()
+    const execute = page.getByRole('button', { name: 'Execute approved step' })
+    await expect(execute).toBeDisabled()
+    const recoveryApi = '/api/v1/recovery/tenants/' + tenant + '/warehouses/' + warehouse + '/requests/' + recoveryRecord
+    const altered = await request.post(recoveryApi + '/execute', {
+      data: { revision: 1, sequence: 1, confirmed: true, targetId: Number(executionWave.id) + 1 },
+    })
+    expect(altered.status()).toBe(400)
+    await page.getByLabel('Confirm revision 1, step 1').check()
+    await execute.click()
+    await expect(page.getByText('Step 1 receipt and after evidence')).toBeVisible()
+    await page.getByRole('button', { name: 'Record verification' }).click()
+    await expect(page.getByText('Step 1 verification · Insufficient evidence')).toBeVisible()
+    expect((await command('GET', incidentPath)).status).toBe('INVESTIGATING')
+    const newVersion = await command('GET', wave + '/waves/' + executionWave.id)
+    plan = { ...newVersion, plan_version: String(Number(plan.plan_version) + 1) }
+  }
   await command('POST', wave + '/waves/' + executionWave.id + '/release', { planVersion: plan.plan_version, confirmed: true },
     { 'If-Match': '"' + plan.version + '"', 'Idempotency-Key': randomUUID() })
   const { items: [picking] } = await command('GET', execution + '/tasks?parent=' + executionWave.id)

@@ -181,6 +181,8 @@ function SupportWorkspace({warehouse,session,record,articles,createMode}: {wareh
             <ul>{history.map(item=><li key={item.id}><button disabled={Boolean(busy)} onClick={()=>void run('Loading investigation',()=>loadPlan(item.id))}>
               {label(item.purpose)} revision {item.revision} · {label(item.status)}</button></li>)}</ul>
             {plan && <><h3>Investigation progress</h3><p>{label(plan.status)} · {plan.budget_ms/1000} second budget</p>
+              {plan.purpose==='INVESTIGATE' && ['COMPLETE','PARTIAL'].includes(plan.status) && can('recovery.read') && can('recovery.create') &&
+                <Link to={'/support/recovery'+suffix+'&incident='+incident.id+'&run='+plan.id}>Prepare recovery plan</Link>}
               <ol>{plan.steps?.map(step=><li key={step.sequence}><strong>{label(step.code)}</strong> · {label(step.status)}
                 {step.outcome_code && ' · '+label(step.outcome_code)}{step.duration_ms!==undefined && step.duration_ms!==null && ' · '+step.duration_ms+' ms'}</li>)}</ol>
               {active && canAdvance && mayReadEvidence && <div className="sql-actions">

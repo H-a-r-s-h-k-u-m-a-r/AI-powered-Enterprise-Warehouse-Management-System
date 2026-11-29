@@ -34,7 +34,9 @@ final class CopilotRegistry {
         SUPPORT_INCIDENTS("support","incidents","support.read",true,"BUSINESS","title,status,severity,category,updated_at"),
         SUPPORT_FINDINGS("support","incidents","support.evidence",true,"DIAGNOSTIC","finding_code,conclusion,basis,description"),
         SUPPORT_RUNBOOKS("support","articles/summaries","support.read",false,"KNOWLEDGE","code,title,revision,category"),
-        SUPPORT_KNOWN_ERRORS("support","articles/summaries","support.read",false,"KNOWLEDGE","code,title,revision,category");
+        SUPPORT_KNOWN_ERRORS("support","articles/summaries","support.read",false,"KNOWLEDGE","code,title,revision,category"),
+        RECOVERY_STATUS("recovery","summaries/status","recovery.read",true,"BUSINESS","status,incident_id,revision,next_step,risk,approval_expires_at"),
+        RECOVERY_REQUIREMENTS("recovery","summaries/requirements","recovery.read",false,"BUSINESS","code,risk,approval,approvalSeconds,verification");
 
         final String area,resource,permission,classification;
         final boolean detail;
@@ -45,6 +47,11 @@ final class CopilotRegistry {
         }
 
         void validate(CopilotContract.ToolCall call) {
+            if (this==RECOVERY_STATUS || this==RECOVERY_REQUIREMENTS) {
+                if (call.code()!=null || call.query()!=null || call.today()
+                        || (this==RECOVERY_STATUS)!=(call.reference()!=null)) throw invalid("Invalid recovery read arguments.");
+                return;
+            }
             if (this==KNOWLEDGE_SEARCH) {
                 if (call.query()==null || call.code()!=null || call.reference()!=null || call.today()) throw invalid("Invalid knowledge arguments.");
                 return;
@@ -112,7 +119,9 @@ final class CopilotRegistry {
         AI_SUPPORT_ENGINEER("/support","AI Support Engineer","support.read",true,null),
         SUPPORT_INCIDENT_CREATE("/support/new","Review new incident","support.create",false,null),
         SUPPORT_INVESTIGATE("/support/investigate","Review and start investigation","support.investigate",true,null),
-        SUPPORT_KNOWLEDGE("/support/knowledge","Known errors and runbooks","support.read",false,null);
+        SUPPORT_KNOWLEDGE("/support/knowledge","Known errors and runbooks","support.read",false,null),
+        RECOVERY_CONTROL_CENTER("/support/recovery","Recovery Control Center","recovery.read",true,null),
+        RECOVERY_APPROVALS("/support/recovery/approvals","Recovery approval workspace","recovery.approve",false,null);
 
         final String path,label,permission,codeParameter;
         final boolean record;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
 import { BackendStatus, CatalogWorkspace } from './App'
 import { initializeLogin, hasPermission, oidc, permits, signIn, signOut } from './auth'
@@ -17,8 +17,10 @@ import { executionViews } from './executionViews'
 import { shippingViews } from './shippingViews'
 import { consoleViews, integrationViews } from './operationsViews'
 import { Copilot, KnowledgePage } from './Copilot'
-import { Workbench } from './Workbench'
-import { Support } from './Support'
+
+const Workbench = lazy(() => import('./Workbench').then(module => ({default:module.Workbench})))
+const Support = lazy(() => import('./Support').then(module => ({default:module.Support})))
+const Recovery = lazy(() => import('./Recovery').then(module => ({default:module.Recovery})))
 
 type LoginState =
   | { status: 'loading' }
@@ -89,6 +91,7 @@ export function Shell() {
   const knowledge = session && hasPermission(session, 'ai.knowledge.read')
   const workbench = session && hasPermission(session, 'ai.sql.read')
   const support = session && hasPermission(session, 'support.read')
+  const recovery = support && hasPermission(session, 'recovery.read')
   const start = catalog ? '/catalog' : master ? '/master' : inventory ? '/inventory'
     : inbound ? '/inbound' : outbound ? '/outbound' : waves ? '/outbound/waves/planner'
       : execution ? '/execution' : shipping ? '/shipping' : console ? '/console' : integration ? '/integrator'
@@ -114,6 +117,7 @@ export function Shell() {
         {knowledge && <NavLink to="/copilot/knowledge">Knowledge Center</NavLink>}
         {workbench && <NavLink to="/copilot/sql">SQL Workbench</NavLink>}
         {support && <NavLink to="/support">AI Support Engineer</NavLink>}
+        {recovery && <NavLink to="/support/recovery">Recovery</NavLink>}
       </nav>}
       <BackendStatus />
       {copilot && <Copilot key={session.id} session={session} />}
@@ -131,7 +135,7 @@ export function Shell() {
       <Route path="/login" element={<SignInPage />} />
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>}
-    {session && <Routes>
+    {session && <Suspense fallback={<main><p role="status">Loading workspace…</p></main>}><Routes>
       <Route path="/" element={<Navigate to={start} replace />} />
       <Route path="/login" element={<Navigate to={start} replace />} />
       {catalog && <>
@@ -192,8 +196,12 @@ export function Shell() {
         <Route path="/support/investigate" element={<Support session={session} />} />
         <Route path="/support/knowledge" element={<Support session={session} />} />
       </>}
+      {recovery && <>
+        <Route path="/support/recovery" element={<Recovery session={session} />} />
+        <Route path="/support/recovery/approvals" element={<Recovery session={session} />} />
+      </>}
       <Route path="*" element={<main><h1>Access unavailable</h1>
         <p>Your account has no permission for this page.</p></main>} />
-    </Routes>}
+    </Routes></Suspense>}
   </>
 }

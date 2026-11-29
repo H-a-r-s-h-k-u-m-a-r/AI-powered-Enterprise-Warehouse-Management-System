@@ -27,6 +27,8 @@ const routes = {
   '/support/new': ['SUPPORT_INCIDENT_CREATE', 'support.create'],
   '/support/investigate': ['SUPPORT_INVESTIGATE', 'support.investigate', true],
   '/support/knowledge': ['SUPPORT_KNOWLEDGE', 'support.read'],
+  '/support/recovery': ['RECOVERY_CONTROL_CENTER', 'recovery.read', true],
+  '/support/recovery/approvals': ['RECOVERY_APPROVALS', 'recovery.approve'],
 } as const
 type Route = readonly [string, string, boolean?, boolean?]
 type ApiPage<T> = { items: T[]; totalElements: number }

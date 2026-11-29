@@ -13,7 +13,7 @@ import static com.warehouseos.wave.WaveData.*;
 
 @Service
 @Profile("local")
-class WavePlanning {
+public class WavePlanning {
     private final WaveData data;
     private final AllocationPreview preview;
 

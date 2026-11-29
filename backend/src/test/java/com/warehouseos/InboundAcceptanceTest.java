@@ -15,6 +15,8 @@ import java.util.UUID;
 
 import org.json.JSONObject;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,10 +33,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("local")
 class InboundAcceptanceTest {
+    private static com.sun.net.httpserver.HttpServer recoveryReceiver;
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
         PostgresTestDatabase.require(registry);
-        registry.add("WAREHOUSE_ENDPOINT_SUPPORT_FIXTURE", () -> "http://127.0.0.1:65534/fixture");
+        registry.add("WAREHOUSE_ENDPOINT_SUPPORT_FIXTURE", () -> "http://127.0.0.1:"+recoveryReceiver.getAddress().getPort()+"/fixture");
     }
 
     @LocalServerPort
@@ -42,10 +45,34 @@ class InboundAcceptanceTest {
 
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired org.springframework.context.ApplicationContext context;
+
+    @BeforeAll
+    static void startRecoveryReceiver() throws Exception {
+        recoveryReceiver=com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1",0),0);
+        recoveryReceiver.createContext("/fixture",exchange->{
+            try (exchange) {
+                String id=exchange.getRequestHeaders().getFirst("X-WarehouseOS-Event-ID");
+                if (id==null || !id.equals(exchange.getRequestHeaders().getFirst("Idempotency-Key"))) {
+                    exchange.sendResponseHeaders(400,-1);
+                    return;
+                }
+                exchange.getRequestBody().readAllBytes();
+                exchange.getResponseHeaders().set("X-WarehouseOS-Acknowledgement",id);
+                exchange.sendResponseHeaders(204,-1);
+            }
+        });
+        recoveryReceiver.start();
+    }
+
+    @AfterAll
+    static void stopRecoveryReceiver() { if (recoveryReceiver!=null) recoveryReceiver.stop(0); }
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final ArrayList<String> catalog = new ArrayList<>();
     private final ArrayList<Long> tenants = new ArrayList<>();
+    private final ArrayList<String> recoveryGrants = new ArrayList<>();
+    private final ArrayList<Long> recoveryRoles = new ArrayList<>();
     private final String token = System.getenv("WAREHOUSE_TEST_ADMIN_TOKEN");
 
     record Fixture(String path, long tenant, long warehouse, long zone) {}
@@ -450,10 +477,22 @@ class InboundAcceptanceTest {
         assertThat(json(call("GET",root+"/tasks?waveId="+wave,null,null,null),200).getLong("totalElements")).isZero();
         String incident=supportScenario(stored.fixture(), "WAVE", "WAVE", wave, "ALLOCATION_SHORTAGE");
         json(call("PUT",root+"/pick-locations/"+stored.storage(),Map.of("pickFace",true,"strategyPriority",2),"\"0\"",null),200);
-        var ready=json(call("POST",root+"/waves/"+wave+"/plan",null,"\"2\"",null),200);
+        JSONObject ready;
+        if (incident!=null) {
+            String recovery=recoveryPlan(stored.fixture(),incident,"REPLAN_WAVE");
+            long physical=jdbc.queryForObject("SELECT sum(quantity) FROM inventory.inventory_balance WHERE tenant_id=?",Long.class,stored.fixture().tenant());
+            var receipt=json(call("POST",recovery+"/execute",Map.of("revision",1,"sequence",1,"confirmed",true),null,null),200);
+            assertThat(receipt.getJSONObject("after").getString("status")).isEqualTo("PLANNED");
+            assertThat(jdbc.queryForObject("SELECT sum(quantity) FROM inventory.inventory_balance WHERE tenant_id=?",Long.class,stored.fixture().tenant())).isEqualTo(physical);
+            assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.reservation WHERE tenant_id=?",Long.class,stored.fixture().tenant())).isZero();
+            ready=json(call("GET",root+"/waves/"+wave,null,null,null),200);
+            assertThat(jdbc.queryForObject("SELECT plan_version FROM wave.wave_plan WHERE id=(SELECT active_plan_id FROM wave.wave_header WHERE id=?)",Long.class,wave)).isEqualTo(2);
+        } else {
+            ready=json(call("POST",root+"/waves/"+wave+"/plan",null,"\"2\"",null),200);
+            assertThat(ready.getString("planned_quantity")).isEqualTo("5");
+            assertThat(ready.getString("plan_version")).isEqualTo("2");
+        }
         assertThat(ready.getString("status")).isEqualTo("PLANNED");
-        assertThat(ready.getString("planned_quantity")).isEqualTo("5");
-        assertThat(ready.getString("plan_version")).isEqualTo("2");
         verifySupport(incident);
     }
 
@@ -2260,11 +2299,17 @@ class InboundAcceptanceTest {
     @AfterEach
     void cleanup() throws Exception {
         try {
+            for (String grant : recoveryGrants) {
+                assertThat(call("DELETE",grant,null,null,null).statusCode()).isIn(204,404);
+            }
             try (var owner = DriverManager.getConnection(System.getenv("WAREHOUSE_DB_URL"),
                     System.getenv("WAREHOUSE_MIGRATION_USER"), System.getenv("WAREHOUSE_MIGRATION_PASSWORD"))) {
                 assertThat(owner.getCatalog()).isEqualTo("warehouse_os_test");
                 owner.setAutoCommit(false);
                 for (long tenant : tenants) purge(owner, tenant);
+                try (var delete=owner.prepareStatement("DELETE FROM iam.role_master WHERE id=?")) {
+                    for (long role:recoveryRoles) { delete.setLong(1,role);delete.executeUpdate(); }
+                }
                 owner.commit();
             }
             for (String record : catalog.reversed()) {
@@ -2320,8 +2365,65 @@ class InboundAcceptanceTest {
                 INSERT INTO event.delivery_attempt(tenant_id,warehouse_id,delivery_id,attempt_number,status,finished_at,error_code,correlation_id)
                 VALUES (?,?,?,1,'FAILED',clock_timestamp(),'ACK_MISSING',?)
                 """,fixture.tenant(),fixture.warehouse(),delivery,UUID.randomUUID());
-        supportScenario(fixture,"SHIPPING","SHIPMENT",shipment,"DELIVERY_RECORDED_FAILURE");
+        String incident=supportScenario(fixture,"SHIPPING","SHIPMENT",shipment,"DELIVERY_RECORDED_FAILURE");
         assertThat(jdbc.queryForObject("SELECT status FROM event.outbox_delivery WHERE id=?",String.class,delivery)).isEqualTo("DEAD_LETTER");
+        String path=recoveryPlan(fixture,incident,"REPLAY_SHIPMENT_DELIVERY");
+        long company=jdbc.queryForObject("SELECT company_id FROM facility.warehouse_master WHERE id=?",Long.class,fixture.warehouse());
+        long stockChanges=jdbc.queryForObject("SELECT count(*) FROM inventory.inventory_transaction WHERE tenant_id=? AND action='SHIP'",Long.class,fixture.tenant());
+        var command=Map.of("revision",1,"sequence",1,"confirmed",true);
+        var receipt=json(call("POST",path+"/execute",command,null,null),200);
+        assertThat(receipt.getJSONObject("after").getString("status")).isEqualTo("QUEUED");
+        assertThat(com.warehouseos.operations.RecoveryDeliveryFixture.deliver(context,fixture.tenant(),company,fixture.warehouse())).isEqualTo(1);
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM event.outbox_delivery d JOIN event.delivery_attempt a ON d.id=a.delivery_id
+                JOIN event.delivery_acknowledgement ack ON ack.attempt_id=a.id
+                WHERE d.id=? AND d.status='ACKNOWLEDGED' AND ack.external_event_id=d.event_id::text AND a.attempt_number=2
+                """,Long.class,delivery)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.inventory_transaction WHERE tenant_id=? AND action='SHIP'",Long.class,fixture.tenant())).isEqualTo(stockChanges);
+        assertThat(json(call("POST",path+"/execute",command,null,null),200).getString("attemptId")).isEqualTo(receipt.getString("attemptId"));
+    }
+
+    private String recoveryPlan(Fixture fixture,String incident,String action) throws Exception {
+        long id=Long.parseLong(incident.substring(incident.lastIndexOf('/')+1));
+        long run=jdbc.queryForObject("SELECT max(id) FROM support.investigation WHERE incident_id=?",Long.class,id);
+        String base="/api/v1/recovery/tenants/"+fixture.tenant()+"/warehouses/"+fixture.warehouse();
+        var response=call("GET",base+"/candidates?incident="+id+"&investigation="+run,null,null,null);
+        assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+        var candidates=new org.json.JSONArray(response.body());
+        assertThat(candidates.length()).as(response.body()).isEqualTo(1);
+        var candidate=candidates.getJSONObject(0);
+        assertThat(candidate.getString("action")).isEqualTo(action);
+        var draft=new java.util.LinkedHashMap<String,Object>(Map.of("reason","Operate on the approved evidence-backed target",
+                "steps",List.of(Map.of("action",action,"evidenceId",candidate.getLong("evidenceId")))));
+        if (System.getenv("WAREHOUSE_TEST_RECOVERY_GEMINI_MODEL")!=null) {
+            requestSupportModel(fixture);
+            var suggestion=json(call("POST",base+"/suggestions",Map.of("incidentId",id,"investigationId",run),null,null),200);
+            assertThat(suggestion.getString("status")).as(suggestion.toString()).isEqualTo("SUGGESTED");
+            assertThat(suggestion.getJSONObject("candidate").getString("evidenceId")).isEqualTo(candidate.getString("evidenceId"));
+            System.out.printf("Live recovery %s model=%s latency_ms=%d%n",action,suggestion.getString("model"),suggestion.getInt("latencyMs"));
+            draft.put("suggestionId",suggestion.getLong("id"));
+        }
+        var created=json(call("POST",base+"/requests",Map.of("incidentId",id,"investigationId",run,"draft",draft),null,null),201);
+        String path=base+"/requests/"+created.getString("id");
+        json(call("POST",path+"/decision",Map.of("decision","SUBMIT","reason","Ready for signed review"),"\"0\"",null),200);
+        var review=Map.of("decision","APPROVE","reason","Evidence and approved target checked");
+        if ("REPLAN_WAVE".equals(action)) {
+            json(call("POST",path+"/decision",review,"\"1\"",null),200);
+        } else {
+            String reviewer=System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN");
+            String subject=new JSONObject(new String(java.util.Base64.getUrlDecoder().decode(reviewer.split("\\.")[1]),java.nio.charset.StandardCharsets.UTF_8)).getString("sub");
+            var users=jdbc.queryForList("SELECT id FROM iam.user_profile WHERE subject=?",Long.class,subject);
+            long person=users.isEmpty()?json(call("POST","/api/v1/iam/users",Map.of("subject",subject,"displayName","Recovery reviewer"),null,null),201).getLong("id"):users.getFirst();
+            long role=json(call("POST","/api/v1/iam/roles",Map.of("code","SHIP_RECOVERY_"+fixture.warehouse(),"name","Shipment recovery reviewer",
+                    "scope","WAREHOUSE","permissions",List.of("recovery.read","recovery.approve","support.read","support.evidence",
+                            "integration.read","integration.replay","integration.dead_letter","shipping.read")),null,null),201).getLong("id");
+            recoveryRoles.add(role);
+            String grant="/api/v1/iam/users/"+person+"/grants";
+            long grantId=json(call("POST",grant,Map.of("roleId",role,"tenantId",fixture.tenant(),"warehouseId",fixture.warehouse()),null,null),201).getLong("id");
+            recoveryGrants.add(grant+"/"+grantId);
+            json(as(reviewer,"POST",path+"/decision",review,"\"1\"",null),200);
+        }
+        return path;
     }
 
     private void requestSupportModel(Fixture fixture) throws Exception {
@@ -2367,10 +2469,12 @@ class InboundAcceptanceTest {
             clear.setLong(1,tenant);
             clear.executeUpdate();
         }
-        for (String table : new String[] {"support.feedback","support.assessment_evidence","support.assessment","support.evidence",
+        for (String table : new String[] {"recovery.verification","recovery.receipt","recovery.attempt","recovery.approval","recovery.history",
+                "recovery.plan_step","recovery.plan","recovery.suggestion","recovery.request","recovery.policy",
+                "support.feedback","support.assessment_evidence","support.assessment","support.evidence",
                 "support.investigation_report","support.investigation_step","support.investigation","support.timeline","support.incident",
                 "support.article","workbench.query_history","workbench.validation","workbench.scope_lease","ai.model_configuration",
-                "event.delivery_acknowledgement","event.delivery_attempt","event.delivery_checkpoint","event.outbox_delivery","event.delivery_subscription",
+                "monitoring.operational_log","integration.replay_history","event.delivery_acknowledgement","event.delivery_attempt","event.delivery_checkpoint","event.outbox_delivery","event.delivery_subscription",
                 "integration.interface_definition","integration.endpoint","integration.external_system","event.operation_key", "event.outbox_event",
                 "transport.dispatch", "transport.document", "shipping.confirmation_failure",
                 "shipping.confirmation_line", "shipping.confirmation", "shipping.exception",

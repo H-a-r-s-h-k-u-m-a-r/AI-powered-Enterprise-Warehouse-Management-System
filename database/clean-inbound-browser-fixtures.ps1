@@ -24,7 +24,21 @@ BEGIN
 END
 $guard$;
 CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
-SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$';
+SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$'
+    AND name IN ('Inbound verification tenant','Console verification tenant');
+DO $recovery$
+DECLARE
+    fixture_table regclass;
+BEGIN
+    IF to_regclass('recovery.request') IS NOT NULL THEN
+        FOREACH fixture_table IN ARRAY ARRAY['recovery.verification','recovery.receipt','recovery.attempt','recovery.approval',
+            'recovery.history','recovery.plan_step','recovery.plan','recovery.suggestion','recovery.request','recovery.policy']::regclass[]
+        LOOP
+            EXECUTE format('DELETE FROM %s WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant)',fixture_table);
+        END LOOP;
+    END IF;
+END
+$recovery$;
 DO $support$
 DECLARE
     fixture_table regclass;
