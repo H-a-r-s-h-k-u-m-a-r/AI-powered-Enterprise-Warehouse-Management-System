@@ -87,7 +87,7 @@ class ConsoleController {
 
     @GetMapping("/retention-preview")
     Map<String,Object> retentionPreview(@PathVariable @Positive long tenant,@PathVariable @Positive long warehouse,
-            @RequestParam(defaultValue="90") @Min(30) @Max(3650) int days) { return retention.preview(tenant,warehouse,days); }
+            @RequestParam(required=false) @Min(30) @Max(3650) Integer days) { return retention.preview(tenant,warehouse,days); }
 
     @PostMapping("/alerts/{id}/{action:acknowledge|resolve}")
     Map<String,Object> alert(@PathVariable @Positive long tenant,@PathVariable @Positive long warehouse,

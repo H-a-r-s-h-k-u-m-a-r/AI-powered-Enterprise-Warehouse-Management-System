@@ -1,6 +1,8 @@
 package com.warehouseos.operations;
 
 import java.util.Map;
+import com.warehouseos.administration.EnterpriseSettings;
+import com.warehouseos.foundation.CatalogNotFound;
 import com.warehouseos.inbound.OpsDatabase;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
@@ -12,7 +14,8 @@ import static com.warehouseos.inbound.OpsDatabase.*;
 @Profile("local")
 class OperationalRetention implements JobHandlers.Handler {
     private final OpsDatabase db;
-    OperationalRetention(OpsDatabase db) { this.db=db; }
+    private final EnterpriseSettings settings;
+    OperationalRetention(OpsDatabase db, EnterpriseSettings settings) { this.db=db; this.settings=settings; }
 
     @Override
     public String type() { return "OPERATIONAL_RETENTION"; }
@@ -33,8 +36,10 @@ class OperationalRetention implements JobHandlers.Handler {
     }
 
     @Transactional(readOnly=true, timeout=4)
-    public Map<String,Object> preview(long tenant,long warehouse,int days) {
+    public Map<String,Object> preview(long tenant,long warehouse,Integer requestedDays) {
         var scope=db.scope(tenant,warehouse,"console.job.manage");
+        if (!settings.retentionPreviewEnabled(scope)) throw new CatalogNotFound("Retention preview");
+        int days=requestedDays==null?settings.operationalRetentionDays(scope):requestedDays;
         var eligible=db.count("""
                 SELECT count(*) FROM (
                     SELECT id FROM monitoring.operational_log

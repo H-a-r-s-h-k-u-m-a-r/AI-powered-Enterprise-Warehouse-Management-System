@@ -1,5 +1,7 @@
 package com.warehouseos.operations;
 
+import com.warehouseos.administration.EnterpriseSettings;
+
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -43,11 +45,13 @@ class JobCatalog {
     private final OpsDatabase db;
     private final JobHandlers handlers;
     private final ObjectMapper json;
+    private final EnterpriseSettings settings;
 
-    JobCatalog(OpsDatabase db, JobHandlers handlers, ObjectMapper json) {
+    JobCatalog(OpsDatabase db, JobHandlers handlers, ObjectMapper json, EnterpriseSettings settings) {
         this.db = db;
         this.handlers = handlers;
         this.json = json;
+        this.settings = settings;
     }
 
     @Transactional
@@ -85,7 +89,11 @@ class JobCatalog {
     @Transactional
     public Map<String,Object> job(long tenant,long warehouse,Job input) {
         var scope=writer(tenant,warehouse,MANAGE);
-        handlers.get(input.handler()).validate(input.parameters());
+        JsonNode parameters = input.parameters();
+        if ("OPERATIONAL_RETENTION".equals(input.handler()) && parameters.isObject() && parameters.isEmpty()) {
+            parameters = json.valueToTree(Map.of("days", settings.operationalRetentionDays(scope)));
+        }
+        handlers.get(input.handler()).validate(parameters);
         if (input.groupId()!=null) db.find(GROUP,scope,input.groupId());
         if (input.hostId()!=null && db.count("""
                 SELECT count(*) FROM scheduler.execution_host WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
@@ -100,7 +108,7 @@ class JobCatalog {
                     :priority,:timeout,:grace,:attempts)
                 RETURNING id,code,handler,group_id,host_id,priority,timeout_seconds,grace_seconds,max_attempts,enabled,held,version
                 """,scope,v("code",identifier(input.code()),"handler",input.handler(),"group",input.groupId(),"host",input.hostId(),
-                "parameters",json.writeValueAsString(input.parameters()),"priority",input.priority(),"timeout",input.timeoutSeconds(),
+                "parameters",json.writeValueAsString(parameters),"priority",input.priority(),"timeout",input.timeoutSeconds(),
                 "grace",input.graceSeconds(),"attempts",input.maxAttempts()),"Job definition");
         db.audit("CREATE","job_definition",scope,null,row);
         return present(row);

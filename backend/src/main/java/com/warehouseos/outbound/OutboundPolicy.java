@@ -13,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.warehouseos.iam.Scope;
 import com.warehouseos.inbound.OpsDatabase;
+import com.warehouseos.shipping.ActiveLoadPolicyGuard;
 import static com.warehouseos.inbound.OpsDatabase.*;
 import static com.warehouseos.outbound.OutboundData.*;
 
@@ -68,6 +69,7 @@ class OutboundPolicy {
         if (new HashSet<>(events).size()!=events.size() || events.stream().anyMatch(e -> !e.matches("[A-Z0-9][A-Z0-9._-]{0,59}"))) {
             throw invalid("Supply distinct valid seasonal event codes.");
         }
+        ActiveLoadPolicyGuard.check(db,scope);
         var after = db.insert("config.outbound_policy",scope,v("revision",revision+1,"time_zone",zone,"planning_days",input.planningDays(),
                 "require_route",input.requireRoute(),"max_priority_rank",input.maxPriorityRank(),"late_ship_action",input.lateShipAction(),
                 "allow_partial",input.allowPartial(),"shortage_action",input.shortageAction(),"allow_split",input.allowSplit(),

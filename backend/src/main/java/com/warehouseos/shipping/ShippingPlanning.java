@@ -42,6 +42,7 @@ class ShippingPlanning {
                 scope,Map.of());
         long revision=before==null?0:number(before,"revision");
         match(expected,revision);
+        ActiveLoadPolicyGuard.check(data.db,scope);
         var after=data.add("shipping.policy",scope,v("revision",revision+1,"allow_partial",input.allowPartial(),
                 "require_seal",input.requireSeal(),"require_manifest",input.requireManifest()));
         data.audit(scope,"PUBLISH","shipping_policy",before,after);

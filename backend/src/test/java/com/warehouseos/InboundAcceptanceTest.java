@@ -1394,10 +1394,11 @@ class InboundAcceptanceTest {
         long tenant=fixture.tenant(), warehouse=fixture.warehouse();
         String root="/api/v1/shipping/tenants/" + tenant + "/warehouses/" + warehouse;
         String outbound="/api/v1/outbound/tenants/" + tenant + "/warehouses/" + warehouse;
-        json(call("PUT",outbound + "/policy",Map.ofEntries(Map.entry("timeZone","UTC"),Map.entry("planningDays",7),
+        var outboundPolicy=Map.ofEntries(Map.entry("timeZone","UTC"),Map.entry("planningDays",7),
                 Map.entry("requireRoute",false),Map.entry("maxPriorityRank",4),Map.entry("lateShipAction","WARN"),
                 Map.entry("allowPartial",true),Map.entry("shortageAction","BACKORDER"),Map.entry("allowSplit",true),
-                Map.entry("allowBackorder",true),Map.entry("ageWarningDays",7)),"\"0\"",null),200);
+                Map.entry("allowBackorder",true),Map.entry("ageWarningDays",7));
+        json(call("PUT",outbound + "/policy",outboundPolicy,"\"0\"",null),200);
         json(call("PUT", root + "/policies", Map.of("allowPartial",true,"requireSeal",true,"requireManifest",true), "\"0\"", null), 200);
         long carrier=master("/api/v1/master/tenants/" + tenant + "/carriers", Map.of("code","HAUL","name","Local Hauler"));
         long gateLocation=catalog("/api/v1/warehouses/" + warehouse + "/zones/" + fixture.zone() + "/locations","SHIP-GATE");
@@ -1432,6 +1433,9 @@ class InboundAcceptanceTest {
         long load=created.getLong("id");
         String batch=root + "/loads/" + load;
         String shipment=root + "/shipments/" + ship;
+        var changedShippingPolicy=Map.of("allowPartial",false,"requireSeal",true,"requireManifest",true);
+        assertThat(call("PUT",root + "/policies",changedShippingPolicy,"\"1\"",null).statusCode()).isEqualTo(409);
+        assertThat(call("PUT",outbound + "/policy",outboundPolicy,"\"1\"",null).statusCode()).isEqualTo(409);
         var missing=json(call("POST",batch + "/verify",null,revision(batch),null),200);
         assertThat(missing.getBoolean("passed")).isFalse();
         assertThat(call("POST",batch + "/close",Map.of("verificationId",missing.getLong("id"),"seal","TR-SEAL"),
@@ -1553,6 +1557,14 @@ class InboundAcceptanceTest {
                 null,null,null),200).getLong("totalElements")).isZero();
         assertThat(json(call("GET",execution + "/diagnostics?parent=" + wave + "&status=MISSING_EXECUTION_EVENT",
                 null,null,null),200).getJSONArray("items").toString()).contains("carton.staged");
+        assertThat(json(call("PUT",root + "/policies",changedShippingPolicy,"\"1\"",null),200).getLong("revision")).isEqualTo(2);
+        assertThat(json(call("PUT",outbound + "/policy",outboundPolicy,"\"1\"",null),200).getLong("revision")).isEqualTo(2);
+        String administration="/api/v1/administration/tenants/"+tenant+"/warehouses/"+warehouse+"/policies";
+        var versions=json(call("GET",administration+"/SHIPPING",null,null,null),200).getJSONArray("items");
+        assertThat(versions.length()).isEqualTo(2);
+        assertThat(versions.getJSONObject(0).getLong("revision")).isEqualTo(2);
+        assertThat(versions.getJSONObject(0).getBoolean("current_revision")).isTrue();
+        assertThat(versions.getJSONObject(1).getBoolean("current_revision")).isFalse();
     }
 
     private String revision(String path) throws Exception {

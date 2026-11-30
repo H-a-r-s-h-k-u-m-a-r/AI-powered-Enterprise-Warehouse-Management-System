@@ -64,6 +64,7 @@ class ConsoleAcceptanceTest {
     private final java.util.List<Long> workbenchWarehouses=new java.util.ArrayList<>();
     private final java.util.List<Long> workbenchZones=new java.util.ArrayList<>();
     private final java.util.List<Long> workbenchLocations=new java.util.ArrayList<>();
+    private Long systemSettingTarget;
 
     @DynamicPropertySource
     static void isolatedDatabase(DynamicPropertyRegistry registry) {
@@ -693,6 +694,73 @@ class ConsoleAcceptanceTest {
     }
 
     @Test
+    void resolvesTypedSettingsWithScopedHistoryAndKeepsInstalledJobsPinned() throws Exception {
+        fixture();
+        long zone=identifier(post("/api/v1/warehouses/"+warehouse+"/zones",Map.of("code","OPS","name","Settings zone"),201));
+        workbenchZones.add(zone);
+        String base="/api/v1/administration/settings/";
+        String days=base+"OPERATIONS_LOG_RETENTION_DAYS";
+        String flag=base+"OPERATIONS_RETENTION_PREVIEW";
+        String tenantScope="?tenantId="+tenant;
+        String companyScope=tenantScope+"&companyId="+company;
+        String warehouseScope=companyScope+"&warehouseId="+warehouse;
+        String zoneScope=warehouseScope+"&zoneId="+zone;
+        String process="&process=OPERATIONS";
+        assertThat(request("GET",days+warehouseScope,null,null,null,200).path("effective").path("value").asInt()).isEqualTo(90);
+        var system=request("PUT",days,"0",null,Map.of("value",180),200);
+        systemSettingTarget=system.path("local").path("targetId").asLong();
+        assertThat(request("GET",days+warehouseScope,null,null,null,200).path("effective").path("source").asString()).isEqualTo("SYSTEM");
+        request("PUT",days+tenantScope,"0",null,Map.of("value",170),200);
+        request("PUT",days+companyScope,"0",null,Map.of("value",160),200);
+        request("PUT",days+warehouseScope,"0",null,Map.of("value",150),200);
+        request("PUT",days+warehouseScope+process,"0",null,Map.of("value",140),200);
+        request("PUT",days+zoneScope,"0",null,Map.of("value",130),200);
+        assertThat(request("PUT",days+zoneScope+process,"0",null,Map.of("value",120),200)
+                .path("effective").path("source").asString()).isEqualTo("ZONE_PROCESS");
+        var inherited=request("PUT",days+zoneScope+process,"1",null,Map.of("inherit",true),200);
+        assertThat(inherited.path("localVersion").asLong()).isEqualTo(2);
+        assertThat(inherited.path("effective").path("value").asInt()).isEqualTo(130);
+        var history=request("GET",days+"/history"+zoneScope+process+"&size=1",null,null,null,200);
+        assertThat(history.size()).isEqualTo(1);
+        assertThat(history.get(0).path("inherit").asBoolean()).isTrue();
+        assertThat(sql.queryForObject("""
+                SELECT count(*) FROM audit.audit_event WHERE tenant_id=? AND warehouse_id=? AND entity_type='ENTERPRISE_SETTING'
+                AND correlation_id=?
+                """,Long.class,tenant,warehouse,UUID.fromString(history.get(0).path("correlationId").asString()))).isEqualTo(1);
+        request("PUT",days+warehouseScope+process,"0",null,Map.of("value",150),412);
+        request("PUT",days+warehouseScope+process,"1",null,Map.of("value","150"),400);
+        request("PUT",days+warehouseScope+process,"1",null,Map.of("value",29),400);
+        request("GET",days+warehouseScope+"&zoneId="+Long.MAX_VALUE,null,null,null,404);
+
+        var job=post(base("console")+"/jobs",Map.of("code","PINNED_RETENTION","handler","OPERATIONAL_RETENTION",
+                "parameters",Map.of(),"priority",10,"timeoutSeconds",10,"graceSeconds",5,"maxAttempts",2),200);
+        String preview=base("console")+"/retention-preview";
+        String policies=base("administration")+"/policies";
+        var families=request("GET",policies,null,null,null,200);
+        assertThat(families.size()).isEqualTo(10);
+        for (var family:families) request("GET",policies+"/"+family.asString()+"?size=1",null,null,null,200);
+        assertThat(request("GET",preview,null,null,null,200).path("days").asInt()).isEqualTo(140);
+        request("PUT",days+warehouseScope+process,"1",null,Map.of("value",200),200);
+        assertThat(request("GET",preview,null,null,null,200).path("days").asInt()).isEqualTo(200);
+        assertThat(sql.queryForObject("SELECT (parameters->>'days')::int FROM scheduler.job_definition WHERE id=?",
+                Integer.class,identifier(job))).isEqualTo(140);
+        request("PUT",flag+warehouseScope,"0",null,Map.of("value",false),200);
+        request("GET",preview,null,null,null,404);
+
+        String viewer=System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN");
+        var subject=json.readTree(java.util.Base64.getUrlDecoder().decode(viewer.split("\\.")[1])).path("sub").asString();
+        var people=sql.queryForList("SELECT id FROM iam.user_profile WHERE subject=?",Long.class,subject);
+        long viewerId=people.isEmpty()?identifier(post("/api/v1/iam/users",Map.of("subject",subject,"displayName","Verification viewer"),201)):people.getFirst();
+        long viewerRole=sql.queryForObject("SELECT id FROM iam.role_master WHERE code='WAREHOUSE_VIEWER'",Long.class);
+        post("/api/v1/iam/users/"+viewerId+"/grants",Map.of("roleId",viewerRole,"tenantId",tenant,"warehouseId",warehouse),201);
+        assertThat(call("GET",days+warehouseScope,null,null,null,viewer).statusCode()).isEqualTo(200);
+        assertThat(call("PUT",flag+warehouseScope,"1",null,Map.of("value",true),viewer).statusCode()).isEqualTo(403);
+        assertThat(call("GET",days+companyScope,null,null,null,viewer).statusCode()).isEqualTo(403);
+        assertThat(call("GET",preview,null,null,null,viewer).statusCode()).isEqualTo(403);
+        assertThat(call("GET",days+warehouseScope,null,null,null,"").statusCode()).isEqualTo(401);
+    }
+
+    @Test
     @EnabledIfEnvironmentVariable(named="WAREHOUSE_COPILOT_ENGINE_PORT",matches="[0-9]+")
     @EnabledIfEnvironmentVariable(named="WAREHOUSE_DIAGNOSTICS_PASSWORD",matches=".+")
     void isolatesTheWorkbenchAndExecutesOnlyValidatedReads() throws Exception {
@@ -716,6 +784,9 @@ class ConsoleAcceptanceTest {
         var replenishment = templates.valueStream().filter(template -> "REPLENISHMENT_DEPENDENCY".equals(template.path("code").asString()))
                 .findFirst().orElseThrow();
         assertThat(replenishment.path("sql").asString()).contains("FROM diagnostics.replenishment_dependency");
+        var missingPick = templates.valueStream().filter(template -> "MISSING_PICK_TASK".equals(template.path("code").asString()))
+                .findFirst().orElseThrow();
+        assertThat(missingPick.path("sql").asString()).contains("FROM diagnostics.missing_pick_task");
         for (var template:templates) {
             var params=new java.util.LinkedHashMap<String,String>();
             template.path("parameters").properties().forEach(field->params.put(field.getKey(),field.getValue().asString()));
@@ -1309,7 +1380,17 @@ class ConsoleAcceptanceTest {
                     assertThat(row.getString(1)).startsWith("OPS_TEST_");
                 }
             }
-            String[] tables={"automation.exception","automation.pick_application","automation.acknowledgement",
+            execute(owner,"DELETE FROM config.setting_revision WHERE target_id IN (SELECT id FROM config.setting_target WHERE tenant_id=?)",tenant);
+            if (systemSettingTarget != null) {
+                execute(owner,"DELETE FROM config.setting_revision WHERE target_id=?",systemSettingTarget);
+                execute(owner,"DELETE FROM config.setting_target WHERE id=? AND tenant_id IS NULL",systemSettingTarget);
+                execute(owner,"""
+                        DELETE FROM audit.entity_change WHERE event_id IN (SELECT id FROM audit.audit_event
+                        WHERE tenant_id IS NULL AND entity_type='ENTERPRISE_SETTING' AND entity_id=?)
+                        """,systemSettingTarget);
+                execute(owner,"DELETE FROM audit.audit_event WHERE tenant_id IS NULL AND entity_type='ENTERPRISE_SETTING' AND entity_id=?",systemSettingTarget);
+            }
+            String[] tables={"config.setting_target","automation.exception","automation.pick_application","automation.acknowledgement",
                     "automation.device_event","automation.command_attempt","automation.command_history","automation.command",
                     "automation.connection_session","automation.routing_rule","automation.device_address","automation.station",
                     "automation.adapter_configuration","automation.controller",

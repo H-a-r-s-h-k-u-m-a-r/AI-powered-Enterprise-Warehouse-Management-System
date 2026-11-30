@@ -364,8 +364,15 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
 test('receives, allocates, picks, packs, ships and dispatches real stock through authenticated workflows', async ({ page, protectedApi: request }) => {
   test.setTimeout(360_000)
   const records = []
-  const prefix = 'IN_E2E_' + randomUUID().slice(0, 8).toUpperCase()
-  const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, 'Inbound verification tenant')
+  const demo = process.env.WAREHOUSE_DEMO_TENANT_CODE
+  if (demo) {
+    expect(demo).toMatch(/^DEMO_[A-F0-9]{8}$/)
+    for (const feature of ['OPERATIONS', 'AUTOMATION', 'SUPPORT', 'RECOVERY', 'PREDICTION']) {
+      expect(process.env['WAREHOUSE_E2E_' + feature], 'Demo requires the isolated ' + feature + ' workflow').toBe('true')
+    }
+  }
+  const prefix = demo || 'IN_E2E_' + randomUUID().slice(0, 8).toUpperCase()
+  const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, demo ? 'WarehouseOS synthetic demo ' + prefix : 'Inbound verification tenant')
   const company = await createFixture(request, records, '/api/v1/tenants/' + tenant + '/companies', 'CO', 'Company')
   const warehouse = await createFixture(request, records, '/api/v1/companies/' + company + '/warehouses', 'WH', 'Verification warehouse')
   const zone = await createFixture(request, records, '/api/v1/warehouses/' + warehouse + '/zones', 'ZONE', 'Zone')
@@ -567,6 +574,7 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
   }, { 'Idempotency-Key': randomUUID() })
   // A body is optional for this state transition.
   await command('POST', outbound + '/orders/' + order.id + '/validate', undefined, { 'If-Match': '"0"' })
+  await command('POST', outbound + '/eligibility', { orderIds: [Number(order.id)] })
   const strategy = await command('PUT', wave + '/strategies', {
     code: 'BROWSER-FEFO', ordering: 'FEFO', packaging: 'EACH', preferPickFace: false, consolidate: false,
   }, { 'If-Match': '"0"' })
@@ -1063,6 +1071,25 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await page.getByLabel('Status', { exact: true }).selectOption('ACKNOWLEDGED')
     await expect(row(page, 'SIMULATED-TMS')).toContainText('ACKNOWLEDGED')
     expect((await command('GET', root + '/inventory-balances')).items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(0)
+
+    if (demo) {
+      const origin = await createMaster('/addresses', { code: 'DEMO-ORIGIN', name: 'Synthetic origin',
+        line1: '12 Demo Street', city: 'Pune', countryCode: 'IN' })
+      await createMaster('/routes', { code: 'DEMO-ROUTE', name: 'Synthetic route', originAddressId: origin, destinationAddressId: address })
+      const replenishment = await command('POST', root + '/purchase-orders', { code: 'DEMO-INCOMING', supplierId: supplier,
+        expectedDate: day, lines: [{ itemId: item, uom: 'EA', quantity: '4' }] })
+      const incoming = await command('GET', root + '/purchase-order-lines?parent=' + replenishment.id)
+      await command('POST', root + '/asns', { code: 'DEMO-ASN', poId: replenishment.id, supplierId: supplier,
+        expectedDate: day, shipmentReference: 'DEMO-INBOUND', lines: [{ poLineId: incoming.items[0].id, uom: 'EA', quantity: '4' }] })
+      const support = '/api/v1/support/tenants/' + tenant + '/warehouses/' + warehouse
+      const executions = await command('GET', scheduler + '/executions?q=E2E-DELIVERY')
+      await command('POST', support + '/incidents', { category: 'SCHEDULER', severity: 'LOW', title: 'Synthetic scheduler review',
+        description: 'Review the job that delivered the synthetic shipment event.', origin: 'MANUAL',
+        affectedType: 'JOB_EXECUTION', affectedId: executions.items[0].id })
+      await command('POST', support + '/incidents', { category: 'INTEGRATOR', severity: 'LOW', title: 'Synthetic integration review',
+        description: 'Review the acknowledged shipment delivery in the Integrator.', origin: 'MANUAL' })
+      console.log(`Demo ${demo} is scoped to tenant ${tenant} and warehouse ${warehouse}.`)
+    }
   }
 })
 
@@ -1114,6 +1141,18 @@ test('administers a durable health job through the authenticated Console', async
   await system.getByLabel('System name').fill('Local integration configuration')
   await system.getByRole('button', { name: 'Save changes' }).click()
   await expect(row(page, 'SIMULATED-ERP')).toBeVisible()
+
+  await page.goto('/administration/settings' + scope, { waitUntil: 'commit', timeout: 30_000 })
+  await expect(page.getByRole('heading', { name: 'Enterprise Administration' })).toBeVisible()
+  await page.getByLabel('Value', { exact: true }).fill('120')
+  await page.getByRole('button', { name: 'Publish setting' }).click()
+  await expect(page.getByRole('cell', { name: '120', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Policy history' }).click()
+  await expect(page.getByLabel('Policy family')).toHaveValue('RECEIVING')
+  await page.getByRole('link', { name: 'Maintenance status' }).click()
+  await expect(page.getByRole('heading', { name: 'Maintenance status' })).toBeVisible()
+  await page.getByRole('link', { name: 'System and database health' }).click()
+  await expect(page.getByRole('heading', { name: 'Database diagnostics' })).toBeVisible()
 })
 
 test('creates outbound demand, previews selected orders and reviews a live import batch', async ({ page, protectedApi: request }) => {

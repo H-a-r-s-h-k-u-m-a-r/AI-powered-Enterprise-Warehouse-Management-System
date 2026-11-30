@@ -1,0 +1,213 @@
+import { useState, type FormEvent } from 'react'
+import { Link, NavLink, useParams, useSearchParams } from 'react-router-dom'
+import { hasPermission, permits, type Session } from './auth'
+import { request } from './catalog'
+import { Pager, useResource, type ResultPage } from './WorkspacePages'
+
+type Warehouse = { id: string; tenantId: string; companyId: string; code: string; name: string }
+type Value = string | number | boolean | null
+type Row = Record<string, Value>
+type Revision = { revision: number; value: number | boolean | null; inherit: boolean; correlationId: string; createdAt: string }
+type Setting = { localVersion: number; local: Revision | null; effective: { source: string; value: number | boolean; revision: Revision | null } }
+type Operations = { observed_at: string; correlation_id: string; http: Row; database: Row; database_size: Row; connection_pool: Row; recent_operations: Row[] }
+const fields = {
+  OPERATIONS_LOG_RETENTION_DAYS: 'Operational log retention days',
+  OPERATIONS_RETENTION_PREVIEW: 'Retention preview',
+} as const
+type SettingCode = keyof typeof fields
+const readPermission = 'administration.config.read'
+const managePermission = 'administration.config.manage'
+const metricsPermission = 'operations.instance.read'
+const label = (code: string) => code.toLowerCase().replaceAll('_', ' ').replace(/^./, character => character.toUpperCase())
+const format = (value?: Value) => value == null ? '—' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)
+
+function Table({ columns, rows }: { columns: string[]; rows: Row[] }) {
+  if (!rows.length) return <p>No records found.</p>
+  return <div className="table-scroll"><table><thead><tr>{columns.map(column => <th key={column}>{label(column)}</th>)}</tr></thead>
+    <tbody>{rows.map((row, index) => <tr key={String(row.id ?? row.revision ?? row.signal ?? index)}>
+      {columns.map(column => <td key={column}>{format(row[column])}</td>)}
+    </tr>)}</tbody></table></div>
+}
+
+function RequestState({ result }: { result?: { error?: string } }) {
+  return !result ? <p role="status">Loading…</p> : result.error ? <p className="error-message" role="alert">{result.error}</p> : null
+}
+
+export function Administration({ session }: { session: Session }) {
+  const { view } = useParams()
+  const [query, setQuery] = useSearchParams()
+  const [warehousePage, setWarehousePage] = useState(0)
+  const scoped = hasPermission(session, readPermission)
+  const instance = permits(session, metricsPermission)
+  const active = view ?? (scoped ? 'settings' : 'health')
+  return <main className="sql-workbench" data-navigation-id="ENTERPRISE_ADMINISTRATION">
+    <div className="sql-heading"><h1>Enterprise Administration</h1><div className="sql-actions">
+      {permits(session, 'iam.manage') && <Link to="/access/users">User administration</Link>}
+      {hasPermission(session, 'audit.read') && <Link to="/audit">Audit history</Link>}
+    </div></div>
+    <nav className="sql-actions" aria-label="Administration">
+      {scoped && <><NavLink to={'/administration/settings?' + query}>Effective configuration</NavLink>
+        <NavLink to={'/administration/policies?' + query}>Policy history</NavLink>
+        {hasPermission(session, 'console.read') && <NavLink to={'/administration/maintenance?' + query}>Maintenance status</NavLink>}</>}
+      {instance && <NavLink to={'/administration/health?' + query}>System and database health</NavLink>}
+    </nav>
+    {active === 'health' && instance ? <InstanceHealth /> : scoped && ['settings', 'policies', 'maintenance'].includes(active)
+      ? <ScopedWorkspace session={session} view={active} currentId={query.get('warehouse') ?? ''} page={warehousePage}
+        changePage={setWarehousePage} select={wh => setQuery(wh ? { tenant: wh.tenantId, warehouse: wh.id } : {})}/>
+      : <p role="alert">This administration view is unavailable to this account.</p>}
+  </main>
+}
+
+function ScopedWorkspace({ session, view, currentId, page, changePage, select }: {
+  session: Session; view: string; currentId: string; page: number; changePage: (page: number) => void; select: (wh?: Warehouse) => void
+}) {
+  const result = useResource<ResultPage<Warehouse>>('/api/v1/me/warehouses?size=50&page=' + page)
+  const choices = result?.data?.items.filter(wh => permits(session, readPermission, wh.tenantId, wh.id)) ?? []
+  const warehouse = choices.find(wh => wh.id === currentId) ?? (currentId ? undefined : choices[0])
+  const base = warehouse ? '/tenants/' + warehouse.tenantId + '/warehouses/' + warehouse.id : ''
+  return <section className="sql-content">
+    <RequestState result={result}/>
+    <div className="sql-actions"><label>Administration warehouse<select value={warehouse?.id ?? ''}
+      onChange={event => select(choices.find(wh => wh.id === event.target.value))}>
+      {!warehouse && <option value="">Select a warehouse</option>}
+      {choices.map(wh => <option key={wh.id} value={wh.id}>{wh.name} ({wh.code})</option>)}
+    </select></label></div>
+    {result?.data && <Pager {...result.data} onPage={next => { changePage(next); select() }}/>}
+    {view === 'settings' && (warehouse || permits(session, readPermission)) &&
+      <Settings key={warehouse?.id ?? 'system'} session={session} warehouse={warehouse}/>}
+    {view === 'policies' && warehouse && <Policies key={base} base={'/api/v1/administration' + base + '/policies'}/>}
+    {view === 'maintenance' && warehouse && permits(session, 'console.read', warehouse.tenantId, warehouse.id) &&
+      <Maintenance base={'/api/v1/console' + base + '/maintenance'}/>}
+  </section>
+}
+
+function Settings({ session, warehouse }: { session: Session; warehouse?: Warehouse }) {
+  const [code, setCode] = useState<SettingCode>('OPERATIONS_LOG_RETENTION_DAYS')
+  const [level, setLevel] = useState(warehouse ? 'WAREHOUSE' : 'SYSTEM')
+  const levels = [permits(session, readPermission) && 'SYSTEM',
+    warehouse && permits(session, readPermission, warehouse.tenantId) && 'TENANT',
+    warehouse && permits(session, readPermission, warehouse.tenantId) && 'COMPANY',
+    warehouse && 'WAREHOUSE', warehouse && 'WAREHOUSE_PROCESS', warehouse && 'ZONE', warehouse && 'ZONE_PROCESS'].filter(Boolean) as string[]
+  return <>
+    <h2>Effective configuration</h2>
+    <div className="sql-actions"><label>Setting<select value={code} onChange={e => setCode(e.target.value as SettingCode)}>
+      {Object.entries(fields).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+    </select></label><label>Scope<select value={level} onChange={e => setLevel(e.target.value)}>
+      {levels.map(choice => <option key={choice} value={choice}>{label(choice)}</option>)}
+    </select></label></div>
+    {level.startsWith('ZONE') && warehouse ? <ZoneSetting key={code + level} code={code} level={level} warehouse={warehouse} session={session}/>
+      : <SettingDetail key={code + level} code={code} level={level} warehouse={warehouse} session={session}/>}
+  </>
+}
+
+function ZoneSetting({ code, level, warehouse, session }: { code: SettingCode; level: string; warehouse: Warehouse; session: Session }) {
+  const [zone, setZone] = useState('')
+  const result = useResource<ResultPage<{ id: string; name: string }>>(`/api/v1/warehouses/${warehouse.id}/zones?size=100`)
+  return <><RequestState result={result}/><label>Zone<select value={zone} onChange={e => setZone(e.target.value)}>
+    <option value="">Select a zone</option>{result?.data?.items.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+  </select></label>{zone && <SettingDetail key={zone} code={code} level={level} warehouse={warehouse} zone={zone} session={session}/>}</>
+}
+
+function SettingDetail({ code, level, warehouse, zone, session }: {
+  code: SettingCode; level: string; warehouse?: Warehouse; zone?: string; session: Session
+}) {
+  const [revision, refresh] = useState(0)
+  const [page, setPage] = useState(0)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const base = '/api/v1/administration/settings/' + code
+  const query = new URLSearchParams()
+  const tenantId = level === 'SYSTEM' ? undefined : warehouse?.tenantId
+  const warehouseId = ['SYSTEM', 'TENANT', 'COMPANY'].includes(level) ? undefined : warehouse?.id
+  if (tenantId) query.set('tenantId', tenantId)
+  if (warehouse && tenantId && level !== 'TENANT') query.set('companyId', warehouse.companyId)
+  if (warehouseId) query.set('warehouseId', warehouseId)
+  if (zone) query.set('zoneId', zone)
+  if (level.endsWith('PROCESS')) query.set('process', 'OPERATIONS')
+  const endpoint = base + '?' + query
+  const result = useResource<Setting>(endpoint, revision)
+  query.set('page', String(page))
+  query.set('size', '10')
+  const history = useResource<Revision[]>(base + '/history?' + query, revision)
+  const setting = result?.data
+  const flag = code === 'OPERATIONS_RETENTION_PREVIEW'
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!setting) return
+    const form = new FormData(event.currentTarget)
+    const value = form.get('value')
+    const body = form.get('inherit') ? { inherit: true } : { value: flag ? value === 'true' : Number(value) }
+    setBusy(true)
+    setError('')
+    try {
+      await request(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'If-Match': `"${setting.localVersion}"` },
+        body: JSON.stringify(body) })
+      setPage(0)
+      refresh(previous => previous + 1)
+    } catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not publish the setting.') }
+    finally { setBusy(false) }
+  }
+  return <><RequestState result={result}/>{setting && <>
+    <dl><dt>Effective value</dt><dd>{format(setting.effective.value)}</dd><dt>Source</dt><dd>{label(setting.effective.source)}</dd>
+      <dt>Local revision</dt><dd>{setting.localVersion || 'Inherited'}</dd></dl>
+    {permits(session, managePermission, tenantId, warehouseId) && <form key={setting.localVersion} onSubmit={save}>
+      <label>Value{flag ? <select name="value" defaultValue={String(setting.effective.value)}><option value="true">Enabled</option>
+        <option value="false">Disabled</option></select> : <input name="value" type="number" required min={30} max={3650} step={1}
+        defaultValue={Number(setting.effective.value)}/>}</label>
+      <label><span><input name="inherit" type="checkbox"/> Inherit from the next scope</span></label>
+      <button className="primary" disabled={busy}>Publish setting</button>
+    </form>}
+  </>}{error && <p className="error-message" role="alert">{error}</p>}
+    <h3>Local revision history</h3><RequestState result={history}/>
+    {history?.data && <><Table columns={['revision','value','inherit','correlation_id','created_at']}
+      rows={history.data.map(row => ({...row, correlation_id: row.correlationId, created_at: row.createdAt}))}/>
+      {page > 0 && <button onClick={() => setPage(page - 1)}>Previous revisions</button>}
+      {history.data.length === 10 && <button onClick={() => setPage(page + 1)}>Older revisions</button>}</>}
+  </>
+}
+
+function Policies({ base }: { base: string }) {
+  const [family, setFamily] = useState('')
+  const families = useResource<string[]>(base)
+  const selected = family || families?.data?.[0]
+  return <><h2>Policy version history</h2><RequestState result={families}/>
+    {selected && <><label>Policy family<select value={selected} onChange={event => setFamily(event.target.value)}>
+      {families?.data?.map(item => <option key={item} value={item}>{label(item)}</option>)}
+    </select></label><PolicyRows key={selected} base={base + '/' + selected}/></>}
+  </>
+}
+
+function PolicyRows({ base }: { base: string }) {
+  const [page, setPage] = useState(0)
+  const result = useResource<ResultPage<Row>>(base + '?page=' + page)
+  return <><RequestState result={result}/>{result?.data && <>
+    {result.data.items.length === 0 && <p>No published records for this policy family.</p>}
+    {result.data.items.map(row => <details key={String(row.id)}><summary>{row.current_revision ? 'Current' : 'Historical'} revision {row.revision ?? row.version}
+      {row.code ? ` · ${row.code}` : ''}</summary><Facts row={row}/></details>)}
+    <Pager {...result.data} onPage={setPage}/></>}</>
+}
+
+function Facts({ row }: { row: Row }) {
+  return <Table columns={['metric','value']} rows={Object.entries(row).map(([metric, value]) => ({ id: metric, metric: label(metric), value }))}/>
+}
+
+function InstanceHealth() {
+  const [revision, refresh] = useState(0)
+  const result = useResource<Operations>('/api/v1/operations/instance', revision)
+  return <section><h2>System and database health</h2><button onClick={() => refresh(previous => previous + 1)}>Refresh metrics</button>
+    <RequestState result={result}/>{result?.data && <>
+      <p>Observed {result.data.observed_at} · Correlation ID {result.data.correlation_id}</p>
+      <h3>HTTP requests</h3><Facts row={result.data.http}/><h3>Connection pool</h3><Facts row={result.data.connection_pool}/>
+      <h3>Database diagnostics</h3><Facts row={{ ...result.data.database, ...result.data.database_size }}/>
+      <h3>Recent operations</h3><Table columns={['signal','sampled','flagged','mean_ms','status']} rows={result.data.recent_operations}/>
+    </>}
+  </section>
+}
+
+function Maintenance({ base }: { base: string }) {
+  const [page, setPage] = useState(0)
+  const result = useResource<ResultPage<Row>>(base + '?page=' + page)
+  return <><h2>Maintenance status</h2><RequestState result={result}/>{result?.data && <>
+    <Table columns={['reason','starts_at','ends_at','active','group_id']} rows={result.data.items}/>
+    <Pager {...result.data} onPage={setPage}/></>}</>
+}

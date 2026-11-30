@@ -51,4 +51,22 @@ ROLLBACK TO SAVEPOINT legacy;
 EXPLAIN (ANALYZE, BUFFERS)
 SELECT wave_id,code,entity_type,reference_id,observed_at,correlation_id
 FROM diagnostics.replenishment_dependency WHERE code='UNFULFILLED_REPLENISHMENT' LIMIT 25;
+
+SELECT to_regclass('diagnostics.missing_pick_task') IS NOT NULL AS has_pick_projection
+\gset
+\if :has_pick_projection
+SAVEPOINT legacy_pick;
+\echo Legacy missing pick projection
+\set ON_ERROR_STOP off
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT wave_id,code,entity_type,reference_id,observed_at,correlation_id
+FROM diagnostics.execution_findings WHERE code='MISSING_PICK_TASK' LIMIT 25;
+\set ON_ERROR_STOP on
+ROLLBACK TO SAVEPOINT legacy_pick;
+
+\echo Dedicated missing pick projection
+EXPLAIN (ANALYZE, BUFFERS)
+SELECT wave_id,code,entity_type,reference_id,observed_at,correlation_id
+FROM diagnostics.missing_pick_task WHERE code='MISSING_PICK_TASK' LIMIT 25;
+\endif
 ROLLBACK;

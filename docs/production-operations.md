@@ -32,6 +32,8 @@ An authorized operational backup uses a separately provisioned backup identity a
 
 On 2026-11-30 IST the V72 drill with the scheduler fixture produced 9,447,285 bytes in 25,662 ms and restored the archive in 76,000 ms. An earlier V72 run with the catalog fixture took 8,140 ms to dump and 28,362 ms to restore. In the final run the restored catalog and scheduler relationships and ordered successful Flyway entries, including their checksums, matched the source. With `-CheckIndex`, the drill created the installed PostgreSQL `amcheck` extension in the disposable restore only. The structural check with heap cross-check passed on `facility.location_zone_catalog_idx`. This result covers one restored index.
 
+The continuation's V74 drill wrote 10,003,192 bytes in 14,130 ms and restored the archive in 36,483 ms. The catalog, scoped scheduler result, correlation ID and ordered Flyway checksums matched. The same restored B-tree passed `amcheck`. Both temporary databases and the archive were removed.
+
 ## Maintenance and retention
 
 1. Record the planned scope, owner, start, end and approved change. Use the Console maintenance windows to prevent new scheduled work within the affected scope.
@@ -53,7 +55,7 @@ An operator with `console.job.manage` can preview the next archive batch through
 | Credential rotation | Identify the consumer and the identity or provider that issued the credential. Issue the replacement through that system, store it using the approved secure setup and update only its consumers. Verify an authorized read and a rejected request with the revoked credential where the issuer supports that check. Restart only affected services in the approved window. Keycloak logout revokes the associated session. An already issued JWT can remain valid until its expiry, so use the application-side disable or revoke control when immediate access removal is required. |
 | Incident escalation | Capture the environment, affected warehouse, UTC observation time, correlation ID and fixed error codes. Check the Console, Integrator and relevant audit records before escalating to the application or database owner. Keep credentials, bearer tokens and unmasked payloads out of tickets and logs. Record decisions and supporting evidence in Support. Business recovery stays subject to the existing review and approval flow. |
 
-The signed scheduler regression checked that maintenance prevented new claims, that simultaneous claimants could claim a waiting execution only once and that an expired claim could not complete a newer attempt. A planned shutdown drill with in-flight work still requires separate verification.
+The signed scheduler regression checked that maintenance prevented new claims, that simultaneous claimants could claim a waiting execution only once and that an expired claim could not complete a newer attempt. The worker shutdown hook currently requests interruption and shuts down its executor without waiting for a job to record its terminal result. Plan maintenance by preventing claims and waiting for active work to finish before stopping the backend. The launcher tested graceful HTTP shutdown with verification workers disabled. An in-flight worker drain still needs a dedicated implementation and drill.
 
 ### Data retention and export
 
@@ -79,23 +81,47 @@ The local API uses a signed JWT in the Authorization header, with a fixed issuer
 
 Rate and response limits vary by module. Copilot, Workbench, Integrator and Automation have explicit limits for their own interfaces. A deployment-wide request budget and proxy/browser security policy still need a deployment-specific review.
 
-The metrics endpoint is an authenticated aggregate JSON read. Actuator exports health only. It introduces no Prometheus listener or scrape service and does not label metrics with tenant, warehouse or entity IDs. Prometheus export, separate operational retention reviews, representative workload benchmarks and production certification require additional verification.
+The metrics endpoint is an authenticated aggregate JSON read. Actuator exports health only. It introduces no Prometheus listener or scrape service and does not label metrics with tenant, warehouse or entity IDs. The V73 regression reached Spring's URI tag limit for `http.server.requests`. The endpoint's HTTP totals can omit routes after that limit. Treat the current fields as process observations until a URI-independent aggregate is verified. Prometheus export, separate operational retention reviews and representative write workloads remain open.
 
 ### Dependency findings
 
-On 2026-11-29 IST, the npm lockfile audit found zero known advisories in production frontend dependencies. OSV found zero matches for 91 Maven libraries matched by checksum to the executable Phase 18 bundle. The scan left the embedded Spring Boot jarmode tools artifact unmapped. Phase 19 added no library dependencies. OSV matched advisories against three of 49 pinned Python dependencies. The matches confirm affected versions. Exposure in WarehouseOS still requires a review of the actual interfaces in use.
+On 2026-11-29 IST, the npm lockfile audit found zero known advisories in production frontend dependencies. OSV found zero matches for 91 Maven libraries matched by checksum to the Phase 18 executable. The embedded Spring Boot jarmode tools artifact was unmapped. The initial Python scan identified three affected packages.
 
-| Package | Advisory severity | Current boundary and remediation |
-| --- | --- | --- |
-| `starlette 0.52.1` | High, moderate and low | The engine exposes fixed loopback bearer-authenticated JSON routes. Source review found no StaticFiles mount or form consumption. Update FastAPI and Starlette together within their compatibility requirements and rerun the AI and browser suites. [Form resource advisory](https://github.com/advisories/GHSA-82w8-qh3p-5jfq) · [Windows StaticFiles advisory](https://github.com/advisories/GHSA-wqp7-x3pw-xc5r) · [Host validation advisory](https://github.com/advisories/GHSA-86qp-5c8j-p5mr) · [URL authority advisory](https://github.com/advisories/GHSA-jp82-jpqv-5vv3) · [Method dispatch advisory](https://github.com/advisories/GHSA-x746-7m8f-x49c) |
-| `langgraph-sdk 0.3.15` | High | The WarehouseOS engine uses a local graph with its own fixed internal bearer. Review transitive SDK usage and update the compatible LangGraph stack. [SDK authorization advisory](https://github.com/advisories/GHSA-fvww-7h3r-vfhp) |
-| `pytest 9.0.2` | Moderate | The test dependency uses local fixture directories. Update the test toolchain and rerun isolation checks. [Temporary directory advisory](https://github.com/advisories/GHSA-6w46-j5rx-g56g) |
+| Previously installed | Advisory and affected functionality | First patched release | Verified pin and mitigation |
+| --- | --- | --- | --- |
+| `starlette 0.52.1` | GHSA-82w8-qh3p-5jfq. High severity resource limits for URL-encoded forms. [Form advisory](https://github.com/advisories/GHSA-82w8-qh3p-5jfq) | 1.3.1 | `1.3.1` with FastAPI `0.136.3`. Internal requests continue to use bounded JSON bodies and bearer authentication. |
+| `starlette 0.52.1` | GHSA-wqp7-x3pw-xc5r. High severity Windows static-file path handling. [StaticFiles advisory](https://github.com/advisories/GHSA-wqp7-x3pw-xc5r) | 1.1.0 | `1.3.1`. The engine exposes only fixed JSON routes. |
+| `starlette 0.52.1` | GHSA-86qp-5c8j-p5mr. Moderate severity URL reconstruction from the Host header. [Host advisory](https://github.com/advisories/GHSA-86qp-5c8j-p5mr) | 1.0.1 | `1.3.1`. Spring and the engine still enforce their own signed and internal bearer identities. |
+| `starlette 0.52.1` | GHSA-jp82-jpqv-5vv3. Low severity hostname reconstruction from a request path. [Authority advisory](https://github.com/advisories/GHSA-jp82-jpqv-5vv3) | 1.3.0 | `1.3.1`. The engine continues to bind to loopback. |
+| `starlette 0.52.1` | GHSA-x746-7m8f-x49c. Moderate severity `HTTPEndpoint` dispatch for unusual methods. [Dispatch advisory](https://github.com/advisories/GHSA-x746-7m8f-x49c) | 1.1.0 | `1.3.1`. FastAPI registers explicit route methods. |
+| `langgraph-sdk 0.3.15` | GHSA-fvww-7h3r-vfhp. High severity resource action filters in hosted SDK authorization. [SDK advisory](https://github.com/advisories/GHSA-fvww-7h3r-vfhp) | 0.4.4 | `0.4.14` with LangGraph `1.2.24`. WarehouseOS runs an in-process graph behind the engine's own bearer check. |
+| `pytest 9.0.2` | GHSA-6w46-j5rx-g56g. Moderate severity UNIX test temporary-directory handling. [Temporary directory advisory](https://github.com/advisories/GHSA-6w46-j5rx-g56g) | 9.0.3 | `9.0.3`. This is a test dependency. |
+
+On 2026-11-30 IST, the Windows Python 3.12 acceptance environment installed all 49 pins from the patched lock. `python -m pip check` succeeded and `python -m pytest -q` passed all 121 tests. Starlette's test client emitted one AnyIO deprecation warning. OSV returned zero current matches for the exact 49 pins. The project's local virtual environment was also upgraded and passed `pip check`.
 
 ### Scheduler plan baseline
 
 On 2026-11-29 IST, `database/benchmark-scheduler.sql` exercised the priority and availability read against 12,000 synthetic scheduler executions with 1,200 queued candidates. PostgreSQL chose `console_execution_queue_idx`. The plan returned 32 rows with 37 shared buffer hits and 0.111 ms measured execution time. Over 40 server-side probes, the median was 0.047 ms and P95 was 0.161 ms. All probes found 32 candidates. The script rolled back and a separate read found zero matching fixture tenants.
 
 The baseline measures the candidate read before claiming a job. It excludes network latency, row-locking under concurrent workers and the handler's own runtime. The sample supports neither a P99 claim nor production throughput. Run the SQL file against the isolated test database with the owner role after test workers have drained. It checks the database name before constructing fixtures and rolls back on completion.
+
+### Signed API read baseline
+
+On 2026-11-30 IST, `node scripts/benchmark-warehouse-reads.mjs --engine` completed 210 signed reads through Vite with two concurrent clients and zero errors. The throughput was 41.6 requests per second, with a median of 36.59 ms and a P95 of 82.76 ms. The backend working set was 170.8 MiB before and 357.9 MiB after. Both boundary samples reported zero visible PostgreSQL lock waits and zero pending pool requests. The measurements cover a single local synthetic run. Boundary samples can miss transient waits. The 30 observations per route are too few for a useful P99 comparison.
+
+| Scoped read | Median ms | P95 ms |
+| --- | ---: | ---: |
+| Inventory reservations | 28.88 | 94.44 |
+| Outbound eligibility history | 35.61 | 75.16 |
+| Wave allocations | 36.73 | 59.66 |
+| Execution task queue | 43.98 | 72.23 |
+| Shipment confirmations | 31.87 | 56.69 |
+| Scheduler executions | 36.74 | 95.23 |
+| Integration deliveries | 39.00 | 103.77 |
+
+The optional local Workbench parser probe completed all 30 fixed validation requests without error. Its median was 6.18 ms and P95 was 11.76 ms. It used the patched Python engine with an internal bearer. The measurement covers the fixed parser request under the isolated test conditions. The intermittent `ENGINE_TIMEOUT` observed earlier did not recur during these probes.
+
+To repeat the benchmark, run the signed receiving-to-dispatch browser scenario with the controlled delivery worker and receiver. Keep the isolated services and fixture running for the benchmark, set `WAREHOUSE_BENCHMARK_ORIGIN` to the test Vite origin and supply the verification bearer in `WAREHOUSE_TEST_ADMIN_TOKEN`. The script checks the database, exact fixture marker and populated read collections before sampling. `--engine` uses the isolated engine port and internal bearer already present in the verification process. Stop workers and remove their fixture after collecting the results. Repeatable benchmarks for mutation throughput and higher contention remain open.
 
 ### Workbench timeout investigation
 
@@ -104,5 +130,7 @@ The regression reproduced a statement timeout for `REPLENISHMENT_DEPENDENCY` on 
 Three isolated comparisons in a synthetic warehouse with no replenishment rows measured planning and execution separately. From 2026-11-29 to 2026-11-30 IST, the legacy projection took 369.493 to 425.568 ms to plan and 0.229 to 0.625 ms to execute. The dedicated projection took 0.681 to 1.481 ms to plan and 0.297 to 0.711 ms to execute. These measurements show lower planning overhead for the tested query. Intermittent timeout causes and behavior under representative workload remain open. The statement and lock deadlines remained 2,500 ms and 200 ms.
 
 Run `database/benchmark-replenishment.sql` with `psql` against the isolated `warehouse_os_test` at V72 or later after test workers have drained. Use the authorized cluster administrator only for this session so the script can switch to `warehouse_diagnostics` before measuring. The script creates one synthetic warehouse and scope lease inside a transaction and rolls back both. The plan for the legacy projection can hit its original deadline. The dedicated query must complete under the same limits.
+
+At V74 the same command also measures `MISSING_PICK_TASK`. A V73 full run had returned `STATEMENT_TIMEOUT` for that template. The V74 leased view checks the committed allocation and pick-task evidence directly. On 2026-11-30 IST, the broad and dedicated projections planned in 49.446 ms and 1.417 ms respectively and executed in 0.782 ms and 0.345 ms. The same comparison measured 643.691 ms versus 0.707 ms of planning for replenishment. Both comparisons used a synthetic warehouse with no matching diagnostic rows. All 31 templates passed in the full V74 run at the original limits. Timing for larger work queues and intermittent AI engine failures remains open.
 
 Keep verification artifacts in a separate ignored source or build directory when the active Windows backend is serving the development JAR. A development JVM can hold the file open and prevent Maven's Spring Boot repackage step from renaming it. An isolated test database alone does not isolate build outputs.

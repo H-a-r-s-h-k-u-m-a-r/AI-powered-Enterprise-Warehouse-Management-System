@@ -1,6 +1,7 @@
 # Removes dedicated inbound-through-dispatch and Console browser tenants and unassigned generated browser roles.
 param(
-    [string]$PostgresBin = (Join-Path $env:ProgramFiles 'PostgreSQL\18\bin')
+    [string]$PostgresBin = (Join-Path $env:ProgramFiles 'PostgreSQL\18\bin'),
+    [ValidatePattern('^(?:DEMO_[A-F0-9]{8})?$')][string]$DemoTenantCode = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,9 +25,28 @@ BEGIN
 END
 $guard$;
 CREATE TEMP TABLE inbound_browser_tenant ON COMMIT DROP AS
-SELECT id FROM tenant.tenant_master WHERE code ~ '^IN_E2E_[A-F0-9]{8}$'
-    AND name IN ('Inbound verification tenant','Console verification tenant');
+SELECT id FROM tenant.tenant_master WHERE
+    (:'demo_code'='' AND code ~ '^IN_E2E_[A-F0-9]{8}$' AND name IN ('Inbound verification tenant','Console verification tenant'))
+    OR (:'demo_code' ~ '^DEMO_[A-F0-9]{8}$' AND code=:'demo_code' AND name='WarehouseOS synthetic demo '||:'demo_code');
+DO $drain$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND usename='warehouse_runtime') THEN
+        RAISE EXCEPTION 'Stop the isolated backend and verification workers before removing fixture records';
+    END IF;
+END
+$drain$;
+DO $settings$
+BEGIN
+    IF to_regclass('config.setting_target') IS NOT NULL THEN
+        DELETE FROM config.setting_revision WHERE target_id IN (
+            SELECT id FROM config.setting_target WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant)
+        );
+        DELETE FROM config.setting_target WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
+END
+$settings$;
 DELETE FROM iam.role_master r WHERE r.code ~ '^E2E_[A-F0-9]{8}$'
+    AND :'demo_code'=''
     AND r.name IN ('Browser operator','Browser auditor') AND NOT r.system_role AND r.scope='WAREHOUSE'
     AND NOT EXISTS (SELECT 1 FROM iam.user_role grant_record WHERE grant_record.role_id=r.id);
 DO $automation$
@@ -276,6 +296,7 @@ BEGIN
         DELETE FROM outbound.outbound_order_line WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
         DELETE FROM outbound.outbound_order WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
         DELETE FROM config.outbound_policy WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+        DELETE FROM master.route_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
         DELETE FROM master.customer_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
         DELETE FROM master.carrier_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
         DELETE FROM master.address_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
@@ -369,9 +390,10 @@ DELETE FROM facility.warehouse_master WHERE id IN (SELECT id FROM inbound_browse
 DELETE FROM tenant.company_master WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
 DELETE FROM tenant.tenant_master WHERE id IN (SELECT id FROM inbound_browser_tenant);
 COMMIT;
-'@ | & (Join-Path $PostgresBin 'psql.exe') -X -w -q -h 127.0.0.1 -p $port -U warehouse_app -d warehouse_os_test -v ON_ERROR_STOP=1
+'@ | & (Join-Path $PostgresBin 'psql.exe') -X -w -q -h 127.0.0.1 -p $port -U warehouse_app -d warehouse_os_test -v ON_ERROR_STOP=1 -v "demo_code=$DemoTenantCode"
     if ($LASTEXITCODE -ne 0) { throw 'Inbound browser fixture cleanup failed.' }
-    Write-Output 'Inbound browser fixtures removed from warehouse_os_test.'
+    if ($DemoTenantCode) { Write-Output "Removed any matching demo fixture $DemoTenantCode from warehouse_os_test." }
+    else { Write-Output 'Inbound browser fixtures removed from warehouse_os_test.' }
 } finally {
     $env:PGPASSWORD = $previous
 }

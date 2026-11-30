@@ -23,6 +23,7 @@ const Support = lazy(() => import('./Support').then(module => ({default:module.S
 const Recovery = lazy(() => import('./Recovery').then(module => ({default:module.Recovery})))
 const Intelligence = lazy(() => import('./Intelligence').then(module => ({default:module.Intelligence})))
 const Automation = lazy(() => import('./Automation').then(module => ({default:module.Automation})))
+const Administration = lazy(() => import('./Administration').then(module => ({default:module.Administration})))
 
 type LoginState =
   | { status: 'loading' }
@@ -96,11 +97,13 @@ export function Shell() {
   const recovery = support && hasPermission(session, 'recovery.read')
   const intelligence = session && hasPermission(session, 'prediction.read')
   const automation = session && hasPermission(session, 'automation.read')
+  const administration = session && (hasPermission(session, 'administration.config.read') || permits(session, 'operations.instance.read'))
   const start = catalog ? '/catalog' : master ? '/master' : inventory ? '/inventory'
     : inbound ? '/inbound' : outbound ? '/outbound' : waves ? '/outbound/waves/planner'
       : execution ? '/execution' : shipping ? '/shipping' : console ? '/console' : integration ? '/integrator'
         : iam ? '/access/users' : audit ? '/audit' : knowledge ? '/copilot/knowledge'
-          : workbench ? '/copilot/sql' : support ? '/support' : intelligence ? '/intelligence' : automation ? '/automation' : '/access-unavailable'
+          : workbench ? '/copilot/sql' : support ? '/support' : intelligence ? '/intelligence' : automation ? '/automation'
+            : administration ? '/administration' : '/access-unavailable'
 
   return <>
     <header className="topbar">
@@ -124,6 +127,7 @@ export function Shell() {
         {recovery && <NavLink to="/support/recovery">Recovery</NavLink>}
         {intelligence && <NavLink to="/intelligence">AI Intelligence</NavLink>}
         {automation && <NavLink to="/automation">Automation</NavLink>}
+        {administration && <NavLink to="/administration">Administration</NavLink>}
       </nav>}
       <BackendStatus />
       {copilot && <Copilot key={session.id} session={session} />}
@@ -184,6 +188,10 @@ export function Shell() {
       {integration && <>
         <Route path="/integrator" element={<OperationsWorkspace session={session} area="integration" routePrefix="/integrator" availableViews={integrationViews} />} />
         <Route path="/integrator/:view" element={<OperationsWorkspace session={session} area="integration" routePrefix="/integrator" availableViews={integrationViews} />} />
+      </>}
+      {administration && <>
+        <Route path="/administration" element={<Administration session={session}/>} />
+        <Route path="/administration/:view" element={<Administration session={session}/>} />
       </>}
       {iam && <>
         <Route path="/access/users" element={<IdentityScreen key="users" view="users" />} />
