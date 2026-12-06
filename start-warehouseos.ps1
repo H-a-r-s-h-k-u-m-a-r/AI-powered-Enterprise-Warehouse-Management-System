@@ -127,7 +127,7 @@ try {
         $bytes = New-Object byte[] 32
         $random = [Security.Cryptography.RandomNumberGenerator]::Create()
         try { $random.GetBytes($bytes) } finally { $random.Dispose() }
-        $env:WAREHOUSE_COPILOT_INTERNAL_TOKEN = [Convert]::ToBase64String($bytes)
+        $env:WAREHOUSE_COPILOT_INTERNAL_TOKEN = [BitConverter]::ToString($bytes).Replace('-', '')
         $env:WAREHOUSE_COPILOT_GEMINI_ENABLED = 'false'
         Start-WarehouseChild 'AI' $python "-m uvicorn warehouse_copilot.service:app_factory --factory --host 127.0.0.1 --port $AiPort --no-access-log" (Join-Path $PSScriptRoot 'ai-engine')
     }

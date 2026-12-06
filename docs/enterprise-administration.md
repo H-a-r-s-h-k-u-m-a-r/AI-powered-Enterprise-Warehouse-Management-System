@@ -14,6 +14,8 @@ Open [the local frontend](http://127.0.0.1:5173) after readiness. `-Open` opens 
 
 The launcher reuses reachable local services with the expected readiness response. If a port belongs to another program, choose a different port. Keep the frontend origin in the Keycloak browser client's allowed redirect and logout URLs. Status reports the recorded and listening PIDs, readiness, URLs, ownership and logs. Shutdown signals only processes created by that launcher instance. It checks the original process start time and refuses a console shared with another process. A PostgreSQL cluster started by the launcher uses smart shutdown. Reused PostgreSQL, Keycloak, backend and frontend processes stay running. Logs live under the ignored `.local/launcher` directory.
 
+Use `-Ai` with the prepared Python virtual environment and a free backend port. The launcher generates a new internal bearer for Python and Spring and waits for authenticated Python readiness before starting Spring. The isolated V76 check used `-TestDatabase -Ai -Realm warehouseos-test -BackendPort 18082 -FrontendPort 5174 -AiPort 18083` and stopped the three managed processes after checking readiness.
+
 For isolated checks, use `-TestDatabase -Realm warehouseos-test -Instance <name>` with free backend and frontend ports and a packaged JAR matching the isolated database. Provision the test database and its realm first. Configure the test frontend origin in the test realm before checking authentication.
 
 ## Provision an authorized local demo user
