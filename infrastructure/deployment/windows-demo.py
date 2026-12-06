@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import sys
@@ -79,6 +80,17 @@ class Demo:
         self.identity_password = secrets.token_hex(24)
         self.engine_token = secrets.token_hex(32)
         self.postgres_running = False
+        self.reviewer_name = "demo-reviewer"
+        self.reviewer_password = secrets.token_urlsafe(30)
+        if args.public_reviewer:
+            username = os.environ.get("WAREHOUSE_DEMO_PUBLIC_USERNAME", "")
+            password = os.environ.get("WAREHOUSE_DEMO_PUBLIC_PASSWORD", "")
+            if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{2,47}", username)
+                    or username.lower() in {"admin", "demo-operator", "demo-bootstrap"}
+                    or not 6 <= len(password) <= 120):
+                raise ValueError("Provide a distinct disposable reviewer username and password.")
+            self.reviewer_name, self.reviewer_password = username, password
+        self.public_directory = self.folder / "public"
 
     def start(self, name, command, environment=None, cwd=None):
         self.commands[name] = (command, environment, cwd)
@@ -113,6 +125,7 @@ class Demo:
         sid = next(csv.reader(identity.splitlines()))[1]
         subprocess.run(["icacls", self.folder, "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F"],
                        check=True, stdout=subprocess.DEVNULL)
+        self.public_directory.mkdir()
         print(f"Demo evidence directory {self.folder}", flush=True)
 
     def start_database(self):
@@ -170,6 +183,12 @@ class Demo:
         with ZipFile(self.args.keycloak) as archive:
             archive.extractall(self.folder)
         keycloak = self.folder / "keycloak-26.8.2"
+        theme = keycloak / "themes" / "warehouseos"
+        shutil.copytree(REPO / "infrastructure/keycloak/themes/warehouseos", theme)
+        fonts = theme / "login/resources/fonts"
+        fonts.mkdir(parents=True, exist_ok=True)
+        for name in ("inter.woff2", "Inter-OFL.txt"):
+            shutil.copyfile(REPO / "frontend/public/fonts" / name, fonts / name)
         imports = keycloak / "data" / "import"
         imports.mkdir(parents=True, exist_ok=True)
         self.run("render-realm", [sys.executable, HERE / "render-realm.py", self.hostname, imports / "realm.json"])
@@ -189,16 +208,19 @@ class Demo:
         }, self.forward, form=True)
         headers = {**self.forward, "Authorization": "Bearer " + auth["access_token"]}
         actors = {}
-        for username in ("demo-operator", "demo-reviewer"):
-            password = secrets.token_urlsafe(30)
+        operator_password = secrets.token_urlsafe(30)
+        while secrets.compare_digest(operator_password.encode(), self.reviewer_password.encode()):
+            operator_password = secrets.token_urlsafe(30)
+        for username, password in (("demo-operator", operator_password), (self.reviewer_name, self.reviewer_password)):
             location = body(local("identity") + "/admin/realms/warehouseos/users", {
-                "username": username, "enabled": True, "firstName": "Synthetic", "lastName": username,
+                "username": username, "enabled": True, "firstName": "Warehouse",
+                "lastName": "Operator" if username == "demo-operator" else "Reviewer",
                 "email": username + "@example.invalid", "emailVerified": True,
                 "credentials": [{"type": "password", "value": password, "temporary": False}],
             }, headers)
             actors[username] = (location.rsplit("/", 1)[-1], password)
         self.actors = actors
-        self.protect_reviewer(actors["demo-reviewer"][1])
+        self.protect_reviewer(actors[self.reviewer_name][1])
         operator = actors["demo-operator"][0]
         self.run("bind-operator", self.psql(self.database, "warehouse_app") +
                  ["-v", f"issuer={self.issuer}", "-v", f"subject={operator}"],
@@ -256,7 +278,8 @@ COMMIT;
                         WAREHOUSE_EDGE_BIND="127.0.0.1", WAREHOUSE_EDGE_BACKEND=urlsplit(local("backend")).netloc,
                         WAREHOUSE_EDGE_IDENTITY=urlsplit(local("identity")).netloc,
                         WAREHOUSE_EDGE_ROOT=self.args.dist.as_posix(), XDG_CONFIG_HOME=str(self.folder / "edge-config"),
-                        XDG_DATA_HOME=str(self.folder / "edge-data")),
+                        XDG_DATA_HOME=str(self.folder / "edge-data"),
+                        WAREHOUSE_DEMO_PUBLIC_DIR=self.public_directory.as_posix()),
                    cwd=self.folder)
         self.wait_public("public-smoke")
 
@@ -285,16 +308,24 @@ COMMIT;
             browser["WAREHOUSE_E2E_" + feature] = "true"
         self.run("seed-browser", ["node.exe", "node_modules/@playwright/test/cli.js", "test", "--grep",
                                   "receives, allocates, picks"], browser, REPO / "frontend")
-        reviewer_subject, reviewer_password = self.actors["demo-reviewer"]
+        reviewer_subject, reviewer_password = self.actors[self.reviewer_name]
         reviewer_env = dict(browser, WAREHOUSE_E2E_VIEWER_SUBJECT=reviewer_subject,
-                            WAREHOUSE_E2E_VIEWER_USERNAME="demo-reviewer", WAREHOUSE_E2E_VIEWER_PASSWORD=reviewer_password)
+                            WAREHOUSE_E2E_VIEWER_USERNAME=self.reviewer_name, WAREHOUSE_E2E_VIEWER_PASSWORD=reviewer_password)
         reviewer_test = ["node.exe", "e2e/fixtures/verify-public-reviewer.mjs"]
         self.run("reviewer-browser", reviewer_test, dict(reviewer_env, WAREHOUSE_DEMO_SCREENSHOTS=str(self.folder)),
                  REPO / "frontend")
         self.backup_and_restart()
         self.run("reviewer-after-restart", [*reviewer_test, "--verify-existing"], reviewer_env, REPO / "frontend")
+        if self.args.public_reviewer:
+            access = {"username": self.reviewer_name, "password": reviewer_password}
+            temporary = self.folder / "demo-access.tmp"
+            temporary.write_text(json.dumps(access), encoding="utf-8")
+            temporary.replace(self.public_directory / "demo-access.json")
+            if body(self.origin + "/demo-access.json") != access:
+                raise RuntimeError("The isolated public reviewer manifest did not validate.")
+            self.run("public-landing-browser", [*reviewer_test, "--verify-landing"], reviewer_env, REPO / "frontend")
         (self.folder / "public.json").write_text(json.dumps({
-            "url": self.origin, "reviewer": "demo-reviewer", "tenantCode": code,
+            "url": self.origin, "reviewer": self.reviewer_name, "tenantCode": code,
         }), encoding="utf-8")
         print(f"Verified public demo {self.origin} with synthetic tenant {code}.", flush=True)
         print("Use the Windows-protected reviewer credential file. Keep it out of Git and chat.", flush=True)
@@ -312,7 +343,7 @@ COMMIT;
                 SELECT count(*)||':'||(SELECT max(installed_rank) FROM warehouseos_meta.flyway_schema_history)
                 FROM tenant.tenant_master"""),
             ("warehouse_identity", "warehouse_identity_restore", """
-                SELECT count(*) FROM user_entity WHERE username IN ('demo-operator','demo-reviewer')"""),
+                SELECT count(*) FROM user_entity u JOIN realm r ON r.id=u.realm_id WHERE r.name='warehouseos'"""),
         ]
         for database, restore, evidence in snapshots:
             flags = ["-h", "127.0.0.1", "-p", PORTS["postgres"], "-U", "warehouse_local_admin", "-w"]
@@ -358,6 +389,7 @@ COMMIT;
     def close(self):
         for name in ("tunnel", "edge", "backend", "identity", "receiver", "ai"):
             self.stop_child(name)
+        (self.public_directory / "demo-access.json").unlink(missing_ok=True)
         self.stop_database()
 
     def stop_database(self):
@@ -373,6 +405,8 @@ def main():
     for name in ("java", "python", "postgres-bin", "keycloak", "caddy", "cloudflared", "jar", "dist"):
         parser.add_argument("--" + name, required=True, type=lambda path: Path(path).resolve(strict=True))
     parser.add_argument("--schema-version", required=True)
+    parser.add_argument("--public-reviewer", action="store_true",
+                        help="Publish the provided disposable reviewer on the isolated demo landing page.")
     args = parser.parse_args()
     demo = Demo(args)
     try:

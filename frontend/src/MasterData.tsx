@@ -8,6 +8,7 @@ import { deactivateMaster, itemSections, items, itemUrl, listMaster, root, saveM
   warehouseSections } from './masterApi'
 import type { Definition, Field, Fields, MasterPage, MasterRecord, Status, TenantChoice, Value } from './masterApi'
 import { ItemHistory, ItemQuality } from './MasterInsight'
+import { StatusBadge } from './Ui'
 
 const message = (failure: unknown) => failure instanceof Error ? failure.message : 'The request could not be completed.'
 
@@ -226,7 +227,7 @@ function MasterList({ definition, tenant, path, editable, itemLinks, warehouseCo
                 : <PackagingUnit key={String(record.attributes.uomId)} warehouseContext={warehouseContext}
                   path={path.slice(0, path.lastIndexOf('/')) + '/uoms/' + encodeURIComponent(String(record.attributes.uomId))} />
               : String(record.attributes[key] ?? '—')}</td>)}
-            <td>{record.status === 'ACTIVE' ? 'Active' : 'Inactive'}</td>
+            <td><StatusBadge value={record.status === 'ACTIVE' ? 'Active' : 'Inactive'} /></td>
             {(editable || itemLinks) && <td className="row-actions">
               {itemLinks && <NavLink to={itemUrl(tenant, record.id, warehouseContext)}>Open item</NavLink>}
               {editable && <button disabled={Boolean(editor || deactivation)} onClick={() => setEditor(record)}>Edit</button>}
@@ -309,7 +310,7 @@ function ItemDetail({ tenant, id, session, warehouseContext, warehouses }: {
         <dl className="master-fields">{items.fields.map(field => <div key={field.key}><dt>{field.label}</dt>
           <dd>{record.attributes[field.key] === true ? 'Yes' : record.attributes[field.key] === false
             ? 'No' : String(record.attributes[field.key] ?? '—')}</dd></div>)}
-        <div><dt>Status</dt><dd>{record.status === 'ACTIVE' ? 'Active' : 'Inactive'}</dd></div></dl>
+        <div><dt>Status</dt><dd><StatusBadge value={record.status === 'ACTIVE' ? 'Active' : 'Inactive'} /></dd></div></dl>
       </section>}
   </div>
 }

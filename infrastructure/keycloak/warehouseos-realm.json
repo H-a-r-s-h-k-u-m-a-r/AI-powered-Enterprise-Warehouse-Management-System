@@ -1,6 +1,7 @@
 {
   "realm": "warehouseos",
   "displayName": "WarehouseOS",
+  "loginTheme": "warehouseos",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

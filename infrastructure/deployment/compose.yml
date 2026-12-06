@@ -32,7 +32,8 @@ services:
   identity:
     image: ${WAREHOUSE_IDENTITY_IMAGE:?Set the tested Keycloak image}
     build:
-      context: ./keycloak
+      context: ../..
+      dockerfile: infrastructure/deployment/keycloak/Dockerfile
     command: ["start", "--optimized", "--import-realm"]
     environment:
       KC_DB_URL: jdbc:postgresql://postgres:5432/warehouse_identity

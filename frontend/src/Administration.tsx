@@ -9,6 +9,7 @@ import { policyFields as outboundFields } from './outboundViews'
 import { policyFields as shippingFields } from './shippingViews'
 import { faceFields, policyFields as waveReleaseFields, strategyFields } from './waveViews'
 import { Pager, useResource, type ResultPage } from './WorkspacePages'
+import { StatusBadge, isStatusField } from './Ui'
 
 type Warehouse = { id: string; tenantId: string; companyId: string; code: string; name: string }
 type Value = string | number | boolean | null
@@ -58,7 +59,8 @@ function Table({ columns, rows }: { columns: string[]; rows: Row[] }) {
   if (!rows.length) return <p>No records found.</p>
   return <div className="table-scroll"><table><thead><tr>{columns.map(column => <th key={column}>{label(column)}</th>)}</tr></thead>
     <tbody>{rows.map((row, index) => <tr key={String(row.id ?? row.revision ?? row.signal ?? index)}>
-      {columns.map(column => <td key={column}>{format(row[column])}</td>)}
+      {columns.map(column => <td key={column}>{isStatusField(column) && typeof row[column] === 'string'
+        ? <StatusBadge value={String(row[column])} /> : format(row[column])}</td>)}
     </tr>)}</tbody></table></div>
 }
 

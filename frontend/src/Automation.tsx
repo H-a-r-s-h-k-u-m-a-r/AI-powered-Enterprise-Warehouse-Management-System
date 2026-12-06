@@ -4,6 +4,7 @@ import { permits, type Session } from './auth'
 import { read, request } from './catalog'
 import { ScopePicker, useScope } from './Copilot'
 import type { Warehouse } from './Inbound'
+import { StatusBadge, isStatusField } from './Ui'
 
 type Row = Record<string, string | number | boolean | null | undefined>
 type Delivery = { status: string; command?: Row }
@@ -68,7 +69,8 @@ function Grid({rows, columns, link}: {rows: Row[]; columns: string[]; link?: (ro
   return rows.length ? <div className="table-scroll"><table><thead><tr>
     {columns.map(key => <th key={key}>{title(key)}</th>)}{link && <th>Open</th>}
   </tr></thead><tbody>{rows.map(row => <tr key={String(row.id)}>
-    {columns.map(key => <td key={key}>{row[key] == null ? '—' : String(row[key])}</td>)}
+    {columns.map(key => <td key={key}>{isStatusField(key) && typeof row[key] === 'string'
+      ? <StatusBadge value={String(row[key])} /> : row[key] == null ? '—' : String(row[key])}</td>)}
     {link && <td>{link(row)}</td>}
   </tr>)}</tbody></table></div> : <p>No records found.</p>
 }

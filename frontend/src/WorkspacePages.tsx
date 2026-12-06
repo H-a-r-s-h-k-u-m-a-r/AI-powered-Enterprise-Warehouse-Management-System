@@ -31,7 +31,7 @@ export function Pager({ page, size, totalElements, onPage }: {
   </nav>
 }
 
-type WarehouseChoice = {
+export type WarehouseChoice = {
   tenantId: string; tenantName: string; companyId: string; companyName: string
   id: string; code: string; name: string
 }

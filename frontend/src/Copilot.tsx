@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { permits, type Session } from './auth'
 import { read, request, send } from './catalog'
 import type { Warehouse } from './Inbound'
+import { Icon } from './Ui'
 
 const routes = {
   '/outbound/waves/planner': ['OUTBOUND_WAVE_PLANNER', 'wave.read'],
@@ -130,10 +131,13 @@ export function Copilot({ session }: { session: Session }) {
   useEffect(() => { if (open) close.current?.focus() }, [open])
   return <>
     <button ref={trigger} className="copilot-trigger" aria-expanded={open} aria-controls={open ? 'copilot-sidebar' : undefined}
-      onClick={() => open ? dismiss() : setOpen(true)}>AI Copilot</button>
+      onClick={() => open ? dismiss() : setOpen(true)}><Icon name="spark" size={17} />AI Copilot</button>
     {open && <aside id="copilot-sidebar" className="copilot-sidebar" aria-label="AI Copilot"
       onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); dismiss() } }}>
-      <header><h2>AI Copilot</h2><button ref={close} onClick={dismiss}>Close Copilot</button></header>
+      <header><h2><Icon name="spark" size={18} />AI Copilot</h2>
+        <button ref={close} className="icon-button" aria-label="Close Copilot" title="Close Copilot" onClick={dismiss}>
+          <Icon name="close" />
+        </button></header>
       <ScopePicker scope={scope} />
       {warehouse && <Chat key={scoped(warehouse)} warehouse={warehouse} context={context} insight={Boolean(context.route && page?.[3])} />}
     </aside>}

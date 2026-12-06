@@ -1,0 +1,10 @@
+*
+!infrastructure
+!infrastructure/keycloak
+!infrastructure/keycloak/themes
+!infrastructure/keycloak/themes/**
+!frontend
+!frontend/public
+!frontend/public/fonts
+!frontend/public/fonts/inter.woff2
+!frontend/public/fonts/Inter-OFL.txt

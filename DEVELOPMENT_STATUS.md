@@ -1,10 +1,18 @@
 # WarehouseOS Development Status
 
-**Last checked:** 2026-12-06, IST
+**Last checked:** 2026-12-07, IST
 
 **Checkout:** Phase 20 release candidate on `codex/phase20-release` from the accepted Phase 19 commit `808f2a8`. The Java upgrade checkout and the Phase 19 branch remain separate.
 
 Phase 18 Warehouse Automation Gateway passed local simulator acceptance at `554f6b1`. Phase 19 passed local acceptance at isolated migration V79 on 2026-12-06 IST. Verified coverage is **23 of 24 capabilities (95.83%)**.
+
+### Enterprise UI refresh
+
+The release checkout adds a light, blue-accented Inter workspace and public landing, a responsive permission-aware navigation sidebar, and a matching inherited Keycloak login theme. The warehouse overview uses existing scoped APIs for counts. The redesign covers the shared controls in warehouse administration, Console, Integrator, RF Terminal, Automation and the AI workspaces. It adds no Flyway migrations or backend API changes. Design references include role-based navigation and object pages, role-aware warehouse workflows, and responsive model-driven forms. [SAP Fiori](https://www.sap.com/design-system/fiori-design-web/v1-145/discover/sap-products/sap-s4hana-only/best-practices-for-designing-sap-fiori-apps) · [Blue Yonder WMS](https://blueyonder.com/resources/blue-yonder-ai-powered-wms-unified-faq) · [Microsoft model-driven forms](https://learn.microsoft.com/en-us/power-apps/maker/model-driven-apps/design-considerations-main-forms)
+
+Verification on 2026-12-07 IST passed both React production builds, Compose validation and Caddy adaptation. The authenticated Edge suite passed all nine scenarios in 2.4 minutes using signed Keycloak identities and PostgreSQL. It covered desktop and mobile navigation, the landing page, the themed login, scoped overview counts, existing warehouse and AI workflows, and reviewer restrictions. An earlier visual assertion found that inherited Keycloak padding narrowed the desktop login card to 236 px. The corrected card measured 432 px and passed the rerun. The isolated regression database was reconciled at V79 with zero matching test fixtures. The development database and UAT records stayed at V70. [Reviewer guide](docs/demo-guide.md)
+
+The redesigned public demo passed the signed receiving-to-dispatch browser workflow in 3.7 minutes. Both isolated databases were restored and reconciled. Public HTTPS and a fresh signed reviewer session passed after PostgreSQL, Keycloak, Spring, FastAPI and Caddy restarted. The reviewer was denied item writes, IAM administration, and other warehouse and tenant records. The landing page showed the disposable `GFG_user` account only after those checks. The public browser also verified that the site stays light when the browser prefers dark mode. [Redesigned public demo](https://producer-sunglasses-delivering-recycling.trycloudflare.com)
 
 ### Phase 20 CI/CD and deployment
 
@@ -25,7 +33,7 @@ Security verification on 2026-12-06 IST found zero Gitleaks findings in the 29-c
 
 #### Public acceptance on 2026-12-06 IST
 
-Availability is tied to the running free tunnel and laptop. The external Edge business scenario and reviewer sessions used the public HTTPS origin, the isolated V79 database and real Keycloak signatures. The shared development database stayed at V70. [Public demonstration](https://grocery-nov-lens-tue.trycloudflare.com)
+The external Edge business scenario and reviewer sessions used the original public HTTPS tunnel, the isolated V79 database and real Keycloak signatures. The shared development database stayed at V70. The original tunnel was retired for the UI refresh.
 
 | ID | Verified public demo result |
 | --- | --- |

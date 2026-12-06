@@ -69,6 +69,39 @@ function row(page, code) {
   return page.getByRole('row').filter({ has: page.getByRole('cell', { name: code, exact: true }) })
 }
 
+test('presents the public landing and protected workspace at desktop and mobile widths', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Warehouse operations from dock to dispatch' })).toBeVisible()
+  await expect(page.getByRole('img', { name: /synthetic warehouse in the application/ })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Demo credentials' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'GitHub', exact: true })).toHaveAttribute(
+    'href', /github\.com\/H-a-r-s-h-k-u-m-a-r\/AI-powered-Enterprise-Warehouse-Management-System$/)
+  const screenshots = process.env.WAREHOUSE_UI_SCREENSHOTS
+  if (screenshots) {
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: screenshots + '/landing.png', fullPage: true })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('link', { name: 'Open live demo' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await page.getByRole('link', { name: 'Open live demo' }).click()
+  await expect(page.getByRole('heading', { name: 'Sign in to WarehouseOS' })).toBeVisible()
+  if (process.env.WAREHOUSE_UI_VERIFY_THEME === 'true') {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.getByRole('button', { name: 'Sign in with Keycloak' }).click()
+    await expect(page.locator('#username')).toBeVisible()
+    await expect(page.locator('link[href*="warehouseos.css"]')).toHaveCount(1)
+    await expect(page.locator('#keycloak-bg')).toHaveCSS('background-color', 'rgb(245, 247, 250)')
+    await expect(page.locator('#kc-header-wrapper')).toHaveCSS('color', 'rgb(25, 38, 58)')
+    const loginCard = await page.locator('.pf-v5-c-login__main').boundingBox()
+    expect(loginCard?.width).toBeGreaterThan(340)
+    if (screenshots) {
+      await page.evaluate(() => document.fonts.ready)
+      await page.screenshot({ path: screenshots + '/keycloak-login.png' })
+    }
+  }
+})
+
 async function openChild(page, code, name) {
   await row(page, code).getByRole('button', { name: 'Open ' + name.toLowerCase() }).click()
   await expect(page.getByRole('heading', { name, exact: true })).toBeVisible()
@@ -390,9 +423,9 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
 test('receives, allocates, picks, packs, ships and dispatches real stock through authenticated workflows', async ({
   page, protectedApi: request, mixedWorkload,
 }) => {
-  test.setTimeout(360_000)
-  const records = []
   const demo = process.env.WAREHOUSE_DEMO_TENANT_CODE
+  test.setTimeout(demo && process.env.WAREHOUSE_E2E_URL?.startsWith('https://') ? 720_000 : 360_000)
+  const records = []
   const isWorkload = process.env.WAREHOUSE_E2E_MIXED_WORKLOAD === 'true'
   if (isWorkload) {
     expect(demo, 'A benchmark uses its own disposable verification tenant').toBeUndefined()
@@ -1203,6 +1236,32 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     expect(report.samplingErrors).toBe(0)
     expect(report.samples.filter(([, status]) => status !== 200)).toEqual([])
     expect(writeSamples.filter(({ status }) => status < 200 || status > 299)).toEqual([])
+  }
+  await page.goto('/overview' + scope)
+  await expect(page.getByRole('heading', { name: 'Warehouse overview' })).toBeVisible()
+  const purchaseCount = (await command('GET', root + '/purchase-orders?size=1')).totalElements
+  const purchaseMetric = page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Purchase orders' }) })
+  await expect(purchaseMetric.locator('strong')).toHaveText(String(purchaseCount))
+  const collapse = page.getByRole('button', { name: 'Collapse navigation' })
+  await collapse.click()
+  await expect(page.getByRole('button', { name: 'Expand navigation' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(page.getByRole('navigation', { name: 'Application' }).getByRole('link', { name: 'Inbound' })).toBeVisible()
+  await page.getByRole('button', { name: 'Expand navigation' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('navigation', { name: 'Application' })).toBeHidden()
+  await page.getByRole('button', { name: 'Open navigation' }).click()
+  await expect(page.getByRole('navigation', { name: 'Application' }).getByRole('link', { name: 'Inventory' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('navigation', { name: 'Application' })).toBeHidden()
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const screenshots = process.env.WAREHOUSE_UI_SCREENSHOTS
+  if (screenshots) {
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: screenshots + '/workspace.png' })
+    await page.goto('/master/items' + scope)
+    await expect(row(page, 'LIVE-SKU')).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    await page.screenshot({ path: screenshots + '/item-master.png' })
   }
 })
 

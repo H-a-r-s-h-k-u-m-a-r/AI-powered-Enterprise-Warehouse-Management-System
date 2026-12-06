@@ -8,6 +8,27 @@ if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(origin ?? '')) {
 }
 
 const browser = await chromium.launch({ channel: 'msedge' })
+if (process.argv.includes('--verify-landing')) {
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.goto(origin)
+    await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
+    const credentials = page.getByRole('region', { name: 'Demo credentials' })
+    await expect(credentials).toBeVisible()
+    const displayed = await credentials.locator('dd').allTextContents()
+    if (displayed.length !== 2 || displayed[0] !== process.env.WAREHOUSE_E2E_VIEWER_USERNAME
+      || displayed[1] !== process.env.WAREHOUSE_E2E_VIEWER_PASSWORD) {
+      throw new Error('The public landing credentials differ from the verified reviewer.')
+    }
+    await expect(page.getByRole('img', { name: /synthetic warehouse in the application/ })).toBeVisible()
+    console.log('The public landing shows the verified disposable reviewer account.')
+  } finally {
+    await browser.close()
+  }
+  process.exit(0)
+}
+
 async function signIn(username, password) {
   const session = await browser.newContext({ baseURL: origin })
   const page = await session.newPage()
@@ -72,6 +93,10 @@ try {
   expect((await reviewer.api.get(base + 'tenants/' + otherTenant.id + '/companies')).status()).toBe(403)
   const itemUrl = base + 'master/tenants/' + tenant.id + '/items?warehouseContext=' + warehouse.id
   expect((await ok(reviewer.api, 'get', itemUrl)).items.map(item => item.attributes.code)).toContain('LIVE-SKU')
+  const attempt = await reviewer.api.post(base + 'master/tenants/' + tenant.id + '/items', {
+    data: { status: 'ACTIVE', attributes: { code: 'DENIED-PUBLIC-WRITE', name: 'Write denial probe', baseUom: 'EA' } },
+  })
+  expect(attempt.status()).toBe(403)
   const { page } = reviewer
   const query = '?tenant=' + tenant.id + '&warehouse=' + warehouse.id
   const screenshots = process.env.WAREHOUSE_DEMO_SCREENSHOTS

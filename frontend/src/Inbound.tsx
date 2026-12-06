@@ -6,6 +6,7 @@ import type { Session } from './auth'
 import { CatalogError, read, request } from './catalog'
 import { views, policyFields, profileFields } from './inboundViews'
 import type { Action, Field, Row, View } from './inboundViews'
+import { StatusBadge, isStatusField } from './Ui'
 
 export type Page<T> = { items: T[]; page: number; size: number; totalElements: number }
 export type Warehouse = { id: string; tenantId: string; tenantName: string; code: string; name: string }
@@ -386,7 +387,8 @@ function OpsList({ view, session, warehouse, link, area, availableViews, parent,
             {view.columns.map(column => <th scope="col" key={column}>{human(column)}</th>)}
             {(visibleActions.length > 0 || view.detail) && <th scope="col">Actions</th>}
           </tr></thead><tbody>{results.map(row => <tr key={String(row.id) + ':' + (row.kind ?? '')}>
-            {view.columns.map(column => <td key={column}>{plain(row[column])}</td>)}
+            {view.columns.map(column => <td key={column}>{isStatusField(column) && typeof row[column] === 'string'
+              ? <StatusBadge value={String(row[column])} /> : plain(row[column])}</td>)}
             {(visibleActions.length > 0 || view.detail) && <td className="row-actions">
               {view.detail && <button type="button" onClick={() => setRecord(String(row.id))}>View record</button>}
               {visibleActions.filter(action => matching(action, row)).map(action =>

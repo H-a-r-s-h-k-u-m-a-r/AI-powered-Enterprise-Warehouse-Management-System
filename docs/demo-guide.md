@@ -1,11 +1,11 @@
 # WarehouseOS reviewer guide
 
-The hackathon demo contains fictional warehouse records. Use the public HTTPS URL and the separate restricted reviewer credential provided by the project owner. A Cloudflare Quick Tunnel link is tied to one demo process and stops when the Windows laptop disconnects, sleeps or closes the tunnel. Ask the owner for the current link if an older link stops responding.
+The hackathon demo contains fictional warehouse records. The public landing page shows the disposable reviewer credentials after the operator verifies the account. A private demo uses a reviewer credential provided separately by the project owner. A Cloudflare Quick Tunnel link is tied to one demo process and stops when the Windows laptop disconnects, sleeps or closes the tunnel. Ask the owner for the current link if an older link stops responding.
 
-The public acceptance run verified this link on 2026-12-06 IST. [Open WarehouseOS](https://grocery-nov-lens-tue.trycloudflare.com)
+The redesigned public demo was verified on 2026-12-07 IST. The landing page displays the dedicated `GFG_user` reviewer credentials. [Open WarehouseOS](https://producer-sunglasses-delivering-recycling.trycloudflare.com)
 
 1. Open the current HTTPS link in Edge or another modern browser. Choose **Sign in with Keycloak**.
-2. Enter the dedicated `demo-reviewer` username and the credential shared privately by the owner.
+2. Use the reviewer credentials displayed on the demo landing page or shared privately for a private run.
 3. Open **Warehouses** and select the assigned demonstration warehouse. Review the synthetic item in **Master data**, the inbound order and ASN, outbound demand and waves, and shipment evidence where the viewer grant allows it.
 4. Use the sign-out action when finished. The owner can revoke the grant or stop the demo to remove access.
 
@@ -41,5 +41,8 @@ Set-Clipboard -Value ''
 
 ## Verified screenshots
 
+- [Warehouse overview with live scoped counts](../frontend/public/screenshots/workspace.png)
+- [Item Master in the refreshed workspace](../frontend/public/screenshots/item-master.png)
+- [Light-themed Keycloak sign-in](demo-screenshots/keycloak-login.png)
 - [Restricted reviewer viewing a synthetic item](demo-screenshots/reviewer-item-master.png)
 - [Restricted reviewer viewing synthetic open and received purchase orders](demo-screenshots/reviewer-purchase-orders.png)

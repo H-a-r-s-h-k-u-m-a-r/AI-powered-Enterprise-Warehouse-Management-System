@@ -41,7 +41,12 @@ docker run -d --name warehouse-ci-postgres -p 127.0.0.1:55432:5432 \
   -e WAREHOUSE_DB_PASSWORD -e WAREHOUSE_MIGRATION_PASSWORD -e WAREHOUSE_DIAGNOSTICS_PASSWORD \
   -e WAREHOUSE_IDENTITY_DB_PASSWORD \
   postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35 >/dev/null
+cp -R infrastructure/keycloak/themes/warehouseos "$tmp/warehouseos-theme"
+mkdir -p "$tmp/warehouseos-theme/login/resources/fonts"
+cp frontend/public/fonts/inter.woff2 frontend/public/fonts/Inter-OFL.txt "$tmp/warehouseos-theme/login/resources/fonts/"
+chmod -R a+rX "$tmp/warehouseos-theme"
 docker run -d --name warehouse-ci-keycloak -p 127.0.0.1:8180:8080 \
+  --mount "type=bind,src=$tmp/warehouseos-theme,dst=/opt/keycloak/themes/warehouseos,readonly" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=ci-bootstrap -e KC_BOOTSTRAP_ADMIN_PASSWORD \
   quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3 \
   start-dev --hostname http://127.0.0.1:8180 >/dev/null

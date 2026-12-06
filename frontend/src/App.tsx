@@ -51,7 +51,8 @@ export function BackendStatus() {
     return () => request.abort()
   }, [])
 
-  return <span className="backend-status" role="status">{status}</span>
+  return <span className="backend-status" role="status" title={status}
+    data-state={status === 'Backend online' ? 'online' : status === 'Backend unavailable' ? 'offline' : 'pending'}>{status}</span>
 }
 
 function CatalogEditor({ editor, level, path, onClose, onSaved }: {

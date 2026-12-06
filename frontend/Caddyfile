@@ -34,6 +34,12 @@ http://127.0.0.1:2016 {
 		}
 	}
 
+	handle /demo-access.json {
+		root * "{$WAREHOUSE_DEMO_PUBLIC_DIR:/srv/demo-access-disabled}"
+		header Cache-Control "no-store"
+		file_server
+	}
+
 	@private path /admin /admin/* /realms /realms/* /health /health/* /metrics /internal /internal/* /actuator /actuator/* /api/* /.env /.env.* /.git /.git/*
 	handle @private {
 		respond 404

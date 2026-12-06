@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Navigate, NavLink, Route, Routes } from 'react-router-dom'
+import { Link, Navigate, Route, Routes } from 'react-router-dom'
 import { BackendStatus, CatalogWorkspace } from './App'
 import { initializeLogin, hasPermission, oidc, permits, signIn, signOut } from './auth'
 import type { Session } from './auth'
@@ -17,6 +17,9 @@ import { executionViews } from './executionViews'
 import { shippingViews } from './shippingViews'
 import { consoleViews, integrationViews } from './operationsViews'
 import { Copilot, KnowledgePage } from './Copilot'
+import { Brand, Icon } from './Ui'
+import { WorkspaceNavigation, type WorkspaceGroup } from './WorkspaceNavigation'
+import { Overview } from './Overview'
 
 const Workbench = lazy(() => import('./Workbench').then(module => ({default:module.Workbench})))
 const Support = lazy(() => import('./Support').then(module => ({default:module.Support})))
@@ -34,19 +37,25 @@ type LoginState =
 function SignInPage() {
   const [failure, setFailure] = useState('')
   return <main className="sign-in">
-    <h1>Sign in to WarehouseOS</h1>
-    <p>Use your organization’s Keycloak account.</p>
-    <button className="primary" onClick={() => {
-      setFailure('')
-      void signIn().catch(() => setFailure('Could not open Keycloak sign-in.'))
-    }}>Sign in with Keycloak</button>
-    {failure && <p className="error-message" role="alert">{failure}</p>}
+    <section className="auth-card">
+      <span className="feature-icon"><Icon name="lock" size={22} /></span>
+      <h1>Sign in to WarehouseOS</h1>
+      <p>Use your Keycloak account to open your warehouse workspace.</p>
+      <button className="primary" onClick={() => {
+        setFailure('')
+        void signIn().catch(() => setFailure('Could not open Keycloak sign-in.'))
+      }}>Sign in with Keycloak<Icon name="arrow" size={17} /></button>
+      {failure && <p className="error-message" role="alert">{failure}</p>}
+      <Link className="auth-back" to="/">Back to product overview</Link>
+    </section>
   </main>
 }
 
 export function Shell() {
   const [state, setState] = useState<LoginState>({ status: 'loading' })
   const [logoutError, setLogoutError] = useState('')
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('warehouseos.navigation') === 'compact')
+  const [mobileOpen, setMobileOpen] = useState(false)
 
   useEffect(() => {
     const pending = new AbortController()
@@ -98,6 +107,41 @@ export function Shell() {
   const intelligence = session && hasPermission(session, 'prediction.read')
   const automation = session && hasPermission(session, 'automation.read')
   const administration = session && (hasPermission(session, 'administration.config.read') || permits(session, 'operations.instance.read'))
+  const groups: WorkspaceGroup[] = [
+    { label: 'Workspace', links: [
+      { label: 'Overview', path: '/overview', icon: 'overview', allowed: Boolean(session) },
+      { label: 'Catalog', path: '/catalog', icon: 'catalog', allowed: catalog },
+      { label: 'Warehouses', path: '/warehouses', icon: 'warehouse', allowed: catalog },
+      { label: 'Master data', path: '/master', icon: 'box', allowed: master },
+    ] },
+    { label: 'Operations', links: [
+      { label: 'Inbound', path: '/inbound', icon: 'inbound', allowed: inbound },
+      { label: 'Inventory', path: '/inventory', icon: 'inventory', allowed: inventory },
+      { label: 'Outbound', path: '/outbound', icon: 'outbound', allowed: outbound },
+      { label: 'Waves', path: '/outbound/waves/planner', icon: 'waves', allowed: waves },
+      { label: 'Execution', path: '/execution', icon: 'tasks', allowed: execution },
+      { label: 'RF Terminal', path: '/execution/rf-picking', icon: 'terminal', allowed: session && executionViews
+        .some(view => view.path === 'rf-picking' && hasPermission(session, view.permission)) },
+      { label: 'Shipping', path: '/shipping', icon: 'truck', allowed: shipping },
+    ] },
+    { label: 'Systems', links: [
+      { label: 'Console', path: '/console', icon: 'terminal', allowed: console },
+      { label: 'Integrator', path: '/integrator', icon: 'integration', allowed: integration },
+      { label: 'Automation', path: '/automation', icon: 'automation', allowed: automation },
+    ] },
+    { label: 'Intelligence', links: [
+      { label: 'Knowledge Center', path: '/copilot/knowledge', icon: 'book', allowed: knowledge },
+      { label: 'SQL Workbench', path: '/copilot/sql', icon: 'database', allowed: workbench },
+      { label: 'AI Support Engineer', path: '/support', icon: 'support', allowed: support },
+      { label: 'Recovery', path: '/support/recovery', icon: 'recovery', allowed: recovery },
+      { label: 'AI Intelligence', path: '/intelligence', icon: 'chart', allowed: intelligence },
+    ] },
+    { label: 'Governance', links: [
+      { label: 'Administration', path: '/administration', icon: 'settings', allowed: administration },
+      { label: 'Identity and access', path: '/access/users', icon: 'shield', allowed: iam },
+      { label: 'Audit history', path: '/audit', icon: 'history', allowed: audit },
+    ] },
+  ]
   const start = catalog ? '/catalog' : master ? '/master' : inventory ? '/inventory'
     : inbound ? '/inbound' : outbound ? '/outbound' : waves ? '/outbound/waves/planner'
       : execution ? '/execution' : shipping ? '/shipping' : console ? '/console' : integration ? '/integrator'
@@ -105,34 +149,38 @@ export function Shell() {
           : workbench ? '/copilot/sql' : support ? '/support' : intelligence ? '/intelligence' : automation ? '/automation'
             : administration ? '/administration' : '/access-unavailable'
 
-  return <>
+  function toggleNavigation() {
+    const next = !collapsed
+    localStorage.setItem('warehouseos.navigation', next ? 'compact' : 'expanded')
+    setCollapsed(next)
+  }
+
+  return <div className="app-shell" data-authenticated={Boolean(session)} data-nav-collapsed={collapsed}
+    onKeyDown={event => { if (event.key === 'Escape' && mobileOpen) setMobileOpen(false) }}>
+    {session && <a href="#workspace-content" className="skip-link">Skip to content</a>}
     <header className="topbar">
-      <div className="brand"><span className="brand-mark" aria-hidden="true">W</span><span>WarehouseOS</span></div>
-      {session && <nav className="product-nav" aria-label="Application">
-        {catalog && <><NavLink to="/catalog">Catalog</NavLink><NavLink to="/warehouses">Warehouses</NavLink></>}
-        {master && <NavLink to="/master">Master data</NavLink>}
-        {inbound && <NavLink to="/inbound">Inbound</NavLink>}
-        {inventory && <NavLink to="/inventory">Inventory</NavLink>}
-        {outbound && <NavLink to="/outbound">Outbound</NavLink>}
-        {waves && <NavLink to="/outbound/waves/planner">Waves</NavLink>}
-        {execution && <NavLink to="/execution">Execution</NavLink>}
-        {shipping && <NavLink to="/shipping">Shipping</NavLink>}
-        {console && <NavLink to="/console">Console</NavLink>}
-        {integration && <NavLink to="/integrator">Integrator</NavLink>}
-        {iam && <NavLink to="/access/users">Identity and access</NavLink>}
-        {audit && <NavLink to="/audit">Audit history</NavLink>}
-        {knowledge && <NavLink to="/copilot/knowledge">Knowledge Center</NavLink>}
-        {workbench && <NavLink to="/copilot/sql">SQL Workbench</NavLink>}
-        {support && <NavLink to="/support">AI Support Engineer</NavLink>}
-        {recovery && <NavLink to="/support/recovery">Recovery</NavLink>}
-        {intelligence && <NavLink to="/intelligence">AI Intelligence</NavLink>}
-        {automation && <NavLink to="/automation">Automation</NavLink>}
-        {administration && <NavLink to="/administration">Administration</NavLink>}
-      </nav>}
+      {session && <>
+        <button className="icon-button desktop-nav-toggle" type="button"
+          aria-label={collapsed ? 'Expand navigation' : 'Collapse navigation'} title={collapsed ? 'Expand navigation' : 'Collapse navigation'}
+          aria-expanded={!collapsed} aria-controls="workspace-navigation" onClick={toggleNavigation}><Icon name="panel" /></button>
+        <button className="icon-button mobile-nav-toggle" type="button"
+          aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={mobileOpen}
+          aria-controls="workspace-navigation" onClick={() => setMobileOpen(open => !open)}>
+          <Icon name={mobileOpen ? 'close' : 'menu'} />
+        </button>
+      </>}
+      <Link className="topbar-brand" to={session ? '/overview' : '/'} aria-label="WarehouseOS home"><Brand /></Link>
       <BackendStatus />
       {copilot && <Copilot key={session.id} session={session} />}
-      {session && <div className="account"><span>{session.displayName}</span><button onClick={logout}>Sign out</button></div>}
+      {session && <div className="account">
+        <span className="account-name" title={session.displayName}>{session.displayName}</span>
+        <button type="button" aria-label="Sign out" title="Sign out" onClick={logout}><Icon name="logout" size={17} /><span>Sign out</span></button>
+      </div>}
     </header>
+    {session && <WorkspaceNavigation groups={groups} mobileOpen={mobileOpen} closeMobile={() => setMobileOpen(false)} />}
+    {session && mobileOpen && <button type="button" tabIndex={-1} aria-label="Dismiss navigation"
+      className="navigation-backdrop" onClick={() => setMobileOpen(false)} />}
+    <div className="shell-content" id="workspace-content" tabIndex={-1}>
     {logoutError && <p className="error-message" role="alert">{logoutError}</p>}
     {state.status === 'loading' && <main><p role="status">Checking your session…</p></main>}
     {state.status === 'error' && <main className="sign-in">
@@ -148,6 +196,7 @@ export function Shell() {
     {session && <Suspense fallback={<main><p role="status">Loading workspace…</p></main>}><Routes>
       <Route path="/" element={<Navigate to={start} replace />} />
       <Route path="/login" element={<Navigate to={start} replace />} />
+      <Route path="/overview" element={<Overview session={session} />} />
       {catalog && <>
         <Route path="/catalog" element={<CatalogWorkspace session={session} />} />
         <Route path="/warehouses" element={<WarehousePicker />} />
@@ -222,5 +271,6 @@ export function Shell() {
       <Route path="*" element={<main><h1>Access unavailable</h1>
         <p>Your account has no permission for this page.</p></main>} />
     </Routes></Suspense>}
-  </>
+    </div>
+  </div>
 }
