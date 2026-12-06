@@ -1,0 +1,398 @@
+"""Run a temporary HTTPS demo backed by a dedicated Windows PostgreSQL cluster."""
+import argparse
+import csv
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import Request, urlopen
+from zipfile import ZipFile
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+PORTS = {"edge": 18880, "backend": 18881, "identity": 18882, "ai": 18883, "postgres": 18884}
+PRIVATE_PREFIXES = ("WAREHOUSE_", "PG", "KC_", "VITE_", "SPRING_", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS")
+
+
+def local(service):
+    return f"http://127.0.0.1:{PORTS[service]}"
+
+
+def sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def deadline(seconds, test, message):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        result = test()
+        if result:
+            return result
+        time.sleep(1)
+    raise RuntimeError(message)
+
+
+def body(url, data=None, headers=None, form=False):
+    fields = dict(headers or {})
+    encoded = None
+    if data is not None:
+        encoded = (urlencode(data) if form else json.dumps(data)).encode()
+        fields["Content-Type"] = "application/x-www-form-urlencoded" if form else "application/json"
+    with urlopen(Request(url, data=encoded, headers=fields), timeout=6) as result:
+        raw = result.read()
+        if raw:
+            return json.loads(raw)
+        return result.headers.get("Location", "")
+
+
+def ready(url, headers=None):
+    try:
+        return body(url, headers=headers)
+    except (URLError, TimeoutError, ValueError):
+        return False
+
+
+class Demo:
+    def __init__(self, args):
+        self.args = args
+        self.folder = Path(os.environ["LOCALAPPDATA"]) / "WarehouseOS" / ("demo-" + secrets.token_hex(6))
+        self.children = {}
+        self.commands = {}
+        self.env = {key: value for key, value in os.environ.items() if not key.upper().startswith(PRIVATE_PREFIXES)}
+        self.env["JAVA_HOME"] = str(args.java.parent.parent)
+        self.env["JAVA"] = str(args.java)
+        self.env["JAVA_TOOL_OPTIONS"] = "-XX:ActiveProcessorCount=2"
+        self.pg = args.postgres_bin
+        self.database = "warehouse_os_test"
+        self.admin_password, self.owner_password, self.runtime_password, self.diagnostic_password = (
+            secrets.token_hex(24) for _ in range(4)
+        )
+        self.identity_password = secrets.token_hex(24)
+        self.engine_token = secrets.token_hex(32)
+        self.postgres_running = False
+
+    def start(self, name, command, environment=None, cwd=None):
+        self.commands[name] = (command, environment, cwd)
+        with (self.folder / (name + ".log")).open("wb") as output:
+            child = subprocess.Popen([str(arg) for arg in command], cwd=cwd, env=environment or self.env,
+                                     stdout=output, stderr=subprocess.STDOUT,
+                                     stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        self.children[name] = child
+        return child
+
+    def run(self, name, command, environment=None, cwd=None, input_text=None):
+        with (self.folder / (name + ".log")).open("wb") as output:
+            result = subprocess.run([str(arg) for arg in command], cwd=cwd, env=environment or self.env,
+                                    stdout=output, stderr=subprocess.STDOUT, input=input_text,
+                                    encoding="utf-8", creationflags=subprocess.CREATE_NO_WINDOW)
+        if result.returncode != 0:
+            raise RuntimeError(f"{name} failed with exit {result.returncode}. See {name}.log.")
+
+    def initialize(self):
+        for port in (*PORTS.values(), 2016):
+            with socket.socket() as listener:
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+                listener.bind(("127.0.0.1", port))
+        checksums = {name: digest for digest, name in
+                     (line.split() for line in (HERE / "windows-tools.sha256").read_text(encoding="ascii").splitlines())}
+        for name in ("keycloak", "caddy", "cloudflared"):
+            path = getattr(self.args, name)
+            if sha256(path) != checksums[name]:
+                raise RuntimeError(f"Release tool SHA256 mismatch for {path.name}.")
+        self.folder.mkdir(parents=True)
+        identity = subprocess.check_output(["whoami", "/user", "/fo", "csv", "/nh"], encoding="utf-8")
+        sid = next(csv.reader(identity.splitlines()))[1]
+        subprocess.run(["icacls", self.folder, "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F"],
+                       check=True, stdout=subprocess.DEVNULL)
+        print(f"Demo evidence directory {self.folder}", flush=True)
+
+    def start_database(self):
+        password_file = self.folder / "initdb-password.tmp"
+        password_file.write_text(self.admin_password + "\n", encoding="ascii")
+        try:
+            self.run("initdb", [self.pg / "initdb.exe", "-D", self.folder / "postgres", "-U", "warehouse_local_admin",
+                                "--encoding=UTF8", "--auth=scram-sha-256", "--pwfile", password_file])
+        finally:
+            password_file.unlink(missing_ok=True)
+        self.open_database()
+        provision = (HERE / "postgres" / "01-provision.sh").read_text(encoding="utf-8").split("<<'SQL'\n", 1)[1]
+        provision = provision.rsplit("\nSQL", 1)[0].replace("warehouse_os", self.database)
+        with_bootstrap = dict(self.env, PGPASSWORD=self.admin_password,
+                              WAREHOUSE_MIGRATION_PASSWORD=self.owner_password,
+                              WAREHOUSE_DB_PASSWORD=self.runtime_password,
+                              WAREHOUSE_DIAGNOSTICS_PASSWORD=self.diagnostic_password,
+                              WAREHOUSE_IDENTITY_DB_PASSWORD=self.identity_password)
+        self.run("pg-provision", self.psql("postgres", "warehouse_local_admin"), with_bootstrap, input_text=provision)
+        self.database_url = f"jdbc:postgresql://127.0.0.1:{PORTS['postgres']}/{self.database}"
+        self.run("flyway", [self.args.java, "-Xmx300m", "-jar", self.args.jar, "migrate-release-database"],
+                 dict(self.env, WAREHOUSE_RELEASE_DB_URL=self.database_url, WAREHOUSE_RELEASE_DB_USER="warehouse_app",
+                      WAREHOUSE_RELEASE_DB_PASSWORD=self.owner_password,
+                      WAREHOUSE_RELEASE_SCHEMA_VERSION=self.args.schema_version))
+
+    def open_database(self):
+        parameters = f"-h 127.0.0.1 -p {PORTS['postgres']} -c shared_buffers=48MB -c max_connections=18"
+        self.run("pg-start", [self.pg / "pg_ctl.exe", "-D", self.folder / "postgres", "-o", parameters,
+                              "-l", self.folder / "postgres.log", "-w", "start"])
+        self.postgres_running = True
+
+    def psql(self, database, role):
+        return [self.pg / "psql.exe", "-X", "-w", "-h", "127.0.0.1", "-p", PORTS["postgres"],
+                "-U", role, "-d", database, "-v", "ON_ERROR_STOP=1"]
+
+    def start_identity(self):
+        config = self.folder / "cloudflared.yml"
+        config.write_text("{}\n", encoding="utf-8")
+        tunnel = self.start("tunnel", [self.args.cloudflared, "tunnel", "--config", config, "--no-autoupdate",
+                                       "--protocol", "http2", "--url", local("edge"),
+                                       "--http-host-header", f"127.0.0.1:{PORTS['edge']}"])
+
+        def public_origin():
+            if tunnel.poll() is not None:
+                raise RuntimeError("Cloudflare exited before registering. Review tunnel.log.")
+            notice = (self.folder / "tunnel.log").read_text(encoding="utf-8", errors="replace")
+            origin = re.search(r"https://[a-z0-9-]+\.trycloudflare\.com", notice)
+            if origin and "Registered tunnel connection" in notice:
+                return origin.group(0)
+            return None
+
+        self.origin = deadline(75, public_origin, "Cloudflare did not register within 75 seconds.")
+        self.hostname = urlsplit(self.origin).hostname
+        self.issuer = self.origin + "/realms/warehouseos"
+        with ZipFile(self.args.keycloak) as archive:
+            archive.extractall(self.folder)
+        keycloak = self.folder / "keycloak-26.8.2"
+        imports = keycloak / "data" / "import"
+        imports.mkdir(parents=True, exist_ok=True)
+        self.run("render-realm", [sys.executable, HERE / "render-realm.py", self.hostname, imports / "realm.json"])
+        admin = secrets.token_hex(24)
+        self.start("identity", [keycloak / "bin" / "kc.bat", "start", "--import-realm"],
+                   dict(self.env, KC_HTTP_HOST="127.0.0.1", KC_HTTP_PORT=str(PORTS["identity"]),
+                        KC_HTTP_ENABLED="true", KC_HTTP_MANAGEMENT_HOST="127.0.0.1", KC_HTTP_MANAGEMENT_PORT="18885",
+                        KC_HOSTNAME=self.origin, KC_HOSTNAME_STRICT="true", KC_PROXY_HEADERS="xforwarded",
+                        KC_BOOTSTRAP_ADMIN_USERNAME="demo-bootstrap", KC_BOOTSTRAP_ADMIN_PASSWORD=admin,
+                        KC_DB="postgres", KC_DB_USERNAME="warehouse_identity", KC_DB_PASSWORD=self.identity_password,
+                        KC_DB_URL=f"jdbc:postgresql://127.0.0.1:{PORTS['postgres']}/warehouse_identity",
+                        JAVA_OPTS_KC_HEAP="-Xms96m -Xmx420m"), cwd=keycloak)
+        self.forward = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": self.hostname, "X-Forwarded-Port": "443"}
+        self.wait_identity()
+        auth = body(local("identity") + "/realms/master/protocol/openid-connect/token", {
+            "grant_type": "password", "client_id": "admin-cli", "username": "demo-bootstrap", "password": admin,
+        }, self.forward, form=True)
+        headers = {**self.forward, "Authorization": "Bearer " + auth["access_token"]}
+        actors = {}
+        for username in ("demo-operator", "demo-reviewer"):
+            password = secrets.token_urlsafe(30)
+            location = body(local("identity") + "/admin/realms/warehouseos/users", {
+                "username": username, "enabled": True, "firstName": "Synthetic", "lastName": username,
+                "email": username + "@example.invalid", "emailVerified": True,
+                "credentials": [{"type": "password", "value": password, "temporary": False}],
+            }, headers)
+            actors[username] = (location.rsplit("/", 1)[-1], password)
+        self.actors = actors
+        self.protect_reviewer(actors["demo-reviewer"][1])
+        operator = actors["demo-operator"][0]
+        self.run("bind-operator", self.psql(self.database, "warehouse_app") +
+                 ["-v", f"issuer={self.issuer}", "-v", f"subject={operator}"],
+                 dict(self.env, PGPASSWORD=self.owner_password), input_text="""
+BEGIN;
+INSERT INTO iam.user_profile(issuer,subject,display_name) VALUES (:'issuer',:'subject','Synthetic demo operator');
+INSERT INTO iam.user_role(user_id,role_id,scope)
+ SELECT p.id,r.id,'GLOBAL' FROM iam.user_profile p CROSS JOIN iam.role_master r
+ WHERE p.issuer=:'issuer' AND p.subject=:'subject' AND r.code='PLATFORM_ADMIN';
+COMMIT;
+""")
+
+    def wait_identity(self):
+        discovery = local("identity") + "/realms/warehouseos/.well-known/openid-configuration"
+
+        def identity_ready():
+            if self.children["identity"].poll() is not None:
+                raise RuntimeError("Isolated Keycloak exited early. See identity.log.")
+            return ready(discovery, headers=self.forward)
+
+        deadline(160, identity_ready, "Isolated identity realm did not become ready.")
+
+    def protect_reviewer(self, password):
+        environment = {key: value for key, value in self.env.items() if key.upper() != "PSMODULEPATH"}
+        self.run("secure-reviewer-secret", ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+                 "$ErrorActionPreference='Stop'; $secret=[Console]::In.ReadToEnd(); "
+                 "ConvertFrom-SecureString (ConvertTo-SecureString $secret -AsPlainText -Force)"],
+                 environment, input_text=password)
+        generated = self.folder / "secure-reviewer-secret.log"
+        if not re.fullmatch(r"[0-9a-f]{100,}", generated.read_text(encoding="ascii").strip()):
+            raise RuntimeError("The Windows reviewer credential was not encrypted as expected.")
+        generated.replace(self.folder / "reviewer-password.dpapi")
+
+    def start_application(self):
+        receiver_file = self.folder / "receiver.json"
+        self.start("receiver", ["node.exe", REPO / "frontend/e2e/fixtures/operations-receiver.mjs", receiver_file])
+        deadline(20, receiver_file.exists, "The loopback delivery receiver did not become ready.")
+        receiver_port = json.loads(receiver_file.read_text(encoding="utf-8"))["port"]
+        self.start("ai", [self.args.python, "-m", "uvicorn", "warehouse_copilot.service:app_factory", "--factory",
+                          "--host", "127.0.0.1", "--port", PORTS["ai"], "--no-access-log"],
+                   dict(self.env, WAREHOUSE_COPILOT_INTERNAL_TOKEN=self.engine_token,
+                        WAREHOUSE_COPILOT_GEMINI_ENABLED="false", OPENBLAS_NUM_THREADS="1"), cwd=REPO / "ai-engine")
+        self.wait_ai()
+        self.backend_environment = dict(
+            self.env, WAREHOUSE_DB_URL=self.database_url, WAREHOUSE_DB_USER="warehouse_runtime",
+            WAREHOUSE_DB_PASSWORD=self.runtime_password, WAREHOUSE_DIAGNOSTICS_PASSWORD=self.diagnostic_password,
+            WAREHOUSE_OIDC_ISSUER=self.issuer, WAREHOUSE_OIDC_AUDIENCE="warehouseos-api",
+            WAREHOUSE_OIDC_JWKS_URI=local("identity") + "/realms/warehouseos/protocol/openid-connect/certs",
+            WAREHOUSE_COPILOT_ENGINE_PORT=str(PORTS["ai"]), WAREHOUSE_COPILOT_INTERNAL_TOKEN=self.engine_token,
+            WAREHOUSE_OPERATIONS_WORKER_ENABLED="true", WAREHOUSE_OPERATIONS_HOST_CODE="LOCAL",
+            WAREHOUSE_ENDPOINT_EDGE_RECEIVER=f"http://127.0.0.1:{receiver_port}/warehouse-events")
+        self.start_backend()
+        self.start("edge", [self.args.caddy, "run", "--adapter", "caddyfile", "--config", REPO / "frontend/Caddyfile"],
+                   dict(self.env, WAREHOUSE_PUBLIC_HOST=self.hostname, WAREHOUSE_EDGE_SITE=local("edge"),
+                        WAREHOUSE_EDGE_BIND="127.0.0.1", WAREHOUSE_EDGE_BACKEND=urlsplit(local("backend")).netloc,
+                        WAREHOUSE_EDGE_IDENTITY=urlsplit(local("identity")).netloc,
+                        WAREHOUSE_EDGE_ROOT=self.args.dist.as_posix(), XDG_CONFIG_HOME=str(self.folder / "edge-config"),
+                        XDG_DATA_HOME=str(self.folder / "edge-data")),
+                   cwd=self.folder)
+        self.wait_public("public-smoke")
+
+    def wait_ai(self):
+        deadline(90, lambda: ready(local("ai") + "/internal/health",
+                                  {"Authorization": "Bearer " + self.engine_token}), "Demo AI did not become ready.")
+
+    def wait_public(self, name):
+        smoke = [sys.executable, HERE / "check-public.py", self.origin]
+        deadline(100, lambda: subprocess.run(smoke, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0,
+                 "The public HTTPS edge did not pass readiness and route isolation checks.")
+        self.run(name, smoke)
+
+    def start_backend(self):
+        self.start("backend", [self.args.java, "-Xms96m", "-Xmx384m", "-jar", self.args.jar,
+                               "--spring.profiles.active=production", "--server.address=127.0.0.1",
+                               f"--server.port={PORTS['backend']}"], self.backend_environment)
+        deadline(130, lambda: ready(local("backend") + "/actuator/health"), "Demo backend did not become ready.")
+
+    def seed(self):
+        code = "DEMO_" + secrets.token_hex(4).upper()
+        browser = dict(self.env, WAREHOUSE_E2E_URL=self.origin, WAREHOUSE_E2E_BROWSER="msedge",
+                       WAREHOUSE_E2E_USERNAME="demo-operator", WAREHOUSE_E2E_PASSWORD=self.actors["demo-operator"][1],
+                       WAREHOUSE_DEMO_TENANT_CODE=code)
+        for feature in ("OPERATIONS", "COPILOT", "WORKBENCH", "SUPPORT", "RECOVERY", "PREDICTION", "AUTOMATION"):
+            browser["WAREHOUSE_E2E_" + feature] = "true"
+        self.run("seed-browser", ["node.exe", "node_modules/@playwright/test/cli.js", "test", "--grep",
+                                  "receives, allocates, picks"], browser, REPO / "frontend")
+        reviewer_subject, reviewer_password = self.actors["demo-reviewer"]
+        reviewer_env = dict(browser, WAREHOUSE_E2E_VIEWER_SUBJECT=reviewer_subject,
+                            WAREHOUSE_E2E_VIEWER_USERNAME="demo-reviewer", WAREHOUSE_E2E_VIEWER_PASSWORD=reviewer_password)
+        reviewer_test = ["node.exe", "e2e/fixtures/verify-public-reviewer.mjs"]
+        self.run("reviewer-browser", reviewer_test, dict(reviewer_env, WAREHOUSE_DEMO_SCREENSHOTS=str(self.folder)),
+                 REPO / "frontend")
+        self.backup_and_restart()
+        self.run("reviewer-after-restart", [*reviewer_test, "--verify-existing"], reviewer_env, REPO / "frontend")
+        (self.folder / "public.json").write_text(json.dumps({
+            "url": self.origin, "reviewer": "demo-reviewer", "tenantCode": code,
+        }), encoding="utf-8")
+        print(f"Verified public demo {self.origin} with synthetic tenant {code}.", flush=True)
+        print("Use the Windows-protected reviewer credential file. Keep it out of Git and chat.", flush=True)
+
+    def backup_and_restart(self):
+        admin = dict(self.env, PGPASSWORD=self.admin_password)
+
+        def query(database, sql):
+            return subprocess.check_output([str(arg) for arg in self.psql(database, "warehouse_local_admin")] +
+                                           ["-At", "-c", sql], env=admin, encoding="utf-8",
+                                           creationflags=subprocess.CREATE_NO_WINDOW).strip()
+
+        snapshots = [
+            (self.database, "warehouse_demo_restore", """
+                SELECT count(*)||':'||(SELECT max(installed_rank) FROM warehouseos_meta.flyway_schema_history)
+                FROM tenant.tenant_master"""),
+            ("warehouse_identity", "warehouse_identity_restore", """
+                SELECT count(*) FROM user_entity WHERE username IN ('demo-operator','demo-reviewer')"""),
+        ]
+        for database, restore, evidence in snapshots:
+            flags = ["-h", "127.0.0.1", "-p", PORTS["postgres"], "-U", "warehouse_local_admin", "-w"]
+            archive = self.folder / (database + ".dump")
+            self.run("backup-" + database, [self.pg / "pg_dump.exe", *flags, "-Fc", "-f", archive, database], admin)
+            query("postgres", "CREATE DATABASE " + restore)
+            try:
+                self.run("restore-" + database, [self.pg / "pg_restore.exe", *flags, "--exit-on-error",
+                         "--single-transaction", "-d", restore, archive], admin)
+                if query(database, evidence) != query(restore, evidence):
+                    raise RuntimeError("Restored evidence differs from " + database)
+            finally:
+                query("postgres", "DROP DATABASE " + restore)
+            print(f"Restored and reconciled {database} archive ({archive.stat().st_size} bytes).", flush=True)
+        self.stop_child("edge")
+        deadline(35, lambda: query(self.database, """
+            SELECT count(*) FROM scheduler.job_execution
+            WHERE status IN ('QUEUED','RUNNING','CANCEL_REQUESTED')
+            """) == "0", "The demo scheduler did not drain before the restart.")
+        for name in ("backend", "identity", "ai"):
+            self.stop_child(name)
+        self.stop_database()
+        self.open_database()
+        for name in ("identity", "ai", "backend", "edge"):
+            command, environment, cwd = self.commands[name]
+            if name == "identity":
+                environment = {key: value for key, value in environment.items() if not key.startswith("KC_BOOTSTRAP_")}
+            self.start(name, command, environment, cwd)
+            if name == "identity":
+                self.wait_identity()
+            if name == "ai":
+                self.wait_ai()
+        self.wait_public("public-smoke-after-restart")
+        print("Public HTTPS smoke passed after restarting the isolated application services and PostgreSQL.", flush=True)
+
+    def stop_child(self, name):
+        child = self.children.get(name)
+        if child and child.poll() is None:
+            subprocess.run(["taskkill", "/PID", str(child.pid), "/T", "/F"], stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+            child.wait(timeout=10)
+
+    def close(self):
+        for name in ("tunnel", "edge", "backend", "identity", "receiver", "ai"):
+            self.stop_child(name)
+        self.stop_database()
+
+    def stop_database(self):
+        if self.postgres_running:
+            self.run("pg-stop", [self.pg / "pg_ctl.exe", "-D", self.folder / "postgres", "-m", "fast", "-w", "stop"])
+            self.postgres_running = False
+
+
+def main():
+    if os.name != "nt":
+        raise SystemExit("This launcher requires Windows.")
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("java", "python", "postgres-bin", "keycloak", "caddy", "cloudflared", "jar", "dist"):
+        parser.add_argument("--" + name, required=True, type=lambda path: Path(path).resolve(strict=True))
+    parser.add_argument("--schema-version", required=True)
+    args = parser.parse_args()
+    demo = Demo(args)
+    try:
+        demo.initialize()
+        demo.start_database()
+        demo.start_identity()
+        demo.start_application()
+        demo.seed()
+        while not (demo.folder / "stop").exists():
+            for name, child in demo.children.items():
+                if child.poll() is not None:
+                    raise RuntimeError(f"The {name} process exited. The tunnel is shutting down.")
+            time.sleep(3)
+    except KeyboardInterrupt:
+        pass
+    except HTTPError as failure:
+        raise SystemExit(f"HTTP {failure.code} during demo provisioning. Check the protected logs.") from None
+    finally:
+        demo.close()
+
+
+if __name__ == "__main__":
+    main()

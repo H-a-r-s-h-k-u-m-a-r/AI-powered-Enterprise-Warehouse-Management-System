@@ -164,11 +164,22 @@ class EnterpriseFoundationTest {
         String unit = json(call("POST", units, masterWrite(
                 Map.of("code", "CS", "name", "Case", "baseFactor", "12.000001"))), 201).getString("id");
         assertFields(call("POST", item + "/packaging", masterWrite(Map.of("kind", "CASE", "uomId", unit))), "uomId");
-        var integerUnit = masterWrite(Map.of("code", "CS", "name", "Case", "baseFactor", "12"));
+        var integerUnit = masterWrite(Map.of("code", "CS", "name", "Case", "baseFactor", "20"));
         json(authenticated("PUT", units + "/" + unit, integerUnit, adminToken, "\"0\""), 200);
-        json(call("POST", item + "/packaging", masterWrite(Map.of("kind", "EACH"))), 201);
+        assertFields(call("POST", item + "/packaging", masterWrite(Map.of("kind", "EACH", "uomId", unit))), "uomId");
+        var each = json(call("POST", item + "/packaging", masterWrite(Map.of("kind", "EACH"))), 201);
+        assertThat(each.getJSONObject("attributes").isNull("uomId")).isTrue();
         json(call("POST", item + "/packaging", masterWrite(Map.of("kind", "CASE", "uomId", unit))), 201);
         assertFields(call("POST", other + "/packaging", masterWrite(Map.of("kind", "CASE", "uomId", unit))), "uomId");
+        String pallet = json(call("POST", units, masterWrite(
+                Map.of("code", "PLT", "name", "Pallet", "baseFactor", "501"))), 201).getString("id");
+        assertFields(call("POST", item + "/packaging", masterWrite(Map.of("kind", "PALLET", "uomId", pallet))), "uomId");
+        json(authenticated("PUT", units + "/" + pallet, masterWrite(
+                Map.of("code", "PLT", "name", "Pallet", "baseFactor", "500")), adminToken, "\"0\""), 200);
+        json(call("POST", item + "/packaging", masterWrite(Map.of("kind", "PALLET", "uomId", pallet))), 201);
+        assertThat(json(call("GET", item + "/quality", null), 200).getJSONArray("findings").toString())
+                .doesNotContain("INCOMPLETE_PACKAGING");
+        assertThat(json(call("GET", units, null), 200).getLong("totalElements")).isEqualTo(2);
         assertThat(authenticated("DELETE", units + "/" + unit, null, adminToken, "\"1\"").statusCode()).isEqualTo(409);
         var dimensions = Map.<String, Object>of("kind", "EACH", "lengthMm", "101.123456", "widthMm", "40",
                 "heightMm", "5", "weightG", "12.9");

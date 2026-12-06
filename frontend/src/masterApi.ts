@@ -85,7 +85,7 @@ export const itemSections: Definition[] = [
   { path: 'uoms', title: 'Units of measure', singular: 'unit', group: 'item', columns: ['code', 'name', 'baseFactor'],
     fields: [code, name, decimal('baseFactor', 'Base units per unit')] },
   { path: 'packaging', title: 'Packaging', singular: 'packaging tier', group: 'item', columns: ['kind', 'uomId'],
-    fields: [packageKind, { key: 'uomId', label: 'Unit of measure', reference: './uoms' }] },
+    fields: [packageKind, { key: 'uomId', label: 'Unit of measure', reference: './uoms', required: true }] },
   { path: 'dimensions', title: 'Dimensions', singular: 'dimensions', group: 'item',
     columns: ['kind', 'lengthMm', 'widthMm', 'heightMm', 'weightG'],
     fields: [packageKind, decimal('lengthMm', 'Length (mm)'), decimal('widthMm', 'Width (mm)'),

@@ -74,8 +74,9 @@ class SecurityConfiguration {
     @Bean
     @Profile("local")
     JwtDecoder jwtDecoder(@Value("${warehouse.oidc.issuer}") String issuer,
-            @Value("${warehouse.oidc.audience}") String audience) {
-        var decoder = NimbusJwtDecoder.withJwkSetUri(issuer + "/protocol/openid-connect/certs")
+            @Value("${warehouse.oidc.audience}") String audience,
+            @Value("${warehouse.oidc.jwks-uri:${warehouse.oidc.issuer}/protocol/openid-connect/certs}") String jwksUri) {
+        var decoder = NimbusJwtDecoder.withJwkSetUri(jwksUri)
                 .jwsAlgorithm(SignatureAlgorithm.RS256).build();
         decoder.setJwtValidator(claimValidators(issuer, audience));
         return decoder;

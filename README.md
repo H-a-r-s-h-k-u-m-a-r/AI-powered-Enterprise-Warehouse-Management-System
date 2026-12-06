@@ -2,6 +2,16 @@
 
 WarehouseOS is an enterprise warehouse management system. The PostgreSQL-backed foundation covers tenants, companies, warehouses, zones and locations. Keycloak sign-in and scoped permissions protect operations from receiving through dispatch, plus the Console and Integrator workspaces. Receiving and outbound execution share the inventory ledger. Persistent jobs and integration deliveries link back to the domain records and audit trail. See the [verification ledger](DEVELOPMENT_STATUS.md) for acceptance results.
 
+## Hackathon submission
+
+WarehouseOS uses React and TypeScript for the operator console, a Java 21 and Spring Boot modular monolith for warehouse operations, PostgreSQL and Flyway for enterprise data, Keycloak for OpenID Connect, and a private FastAPI engine for bounded AI tools and analytical calculations.
+
+- Open the temporary public demo verified on 2026-12-06 IST. It stays available while the laptop and Cloudflare tunnel are running. [Open WarehouseOS](https://grocery-nov-lens-tue.trycloudflare.com)
+- Follow the reviewer sign-in, synthetic sample workflows and known limitations. [Demo guide](docs/demo-guide.md)
+- See the application boundaries, warehouse domains and database design. [System architecture](docs/architecture.md) · [Relational foundation](docs/enterprise-foundation.md)
+- See release setup, zero-cost hosting options and the public acceptance checklist. [Deployment guide](docs/deployment.md) · [Verification ledger](DEVELOPMENT_STATUS.md)
+- See the consolidated manual UAT findings and release decisions. [UAT backlog](docs/uat-backlog.md)
+
 ## 1. Check your tools
 
 Open this folder in VS Code and use PowerShell in the integrated terminal.
@@ -17,7 +27,7 @@ python --version
 code.cmd --version
 ```
 
-Use JDK 21 and Node.js 20.19+ or 22.12+ (on the 22.x line). The Maven Wrapper downloads the pinned Maven distribution and build dependencies on its first run. Docker and a global Maven installation are optional for future work. This milestone runs directly on Windows.
+Use JDK 21 and Node.js 20.19+ or 22.12+ (on the 22.x line). The Maven Wrapper downloads the pinned Maven distribution and build dependencies on its first run. The Windows development and laptop demo paths run natively. CI and the Linux deployment path use Compose.
 
 ## 2. Test and run the backend
 

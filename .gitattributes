@@ -1,3 +1,6 @@
 * text=auto
 backend/mvnw text eol=lf
 backend/mvnw.cmd text eol=crlf
+infrastructure/deployment/*.sh text eol=lf
+infrastructure/deployment/postgres/*.sh text eol=lf
+infrastructure/ci/*.sh text eol=lf

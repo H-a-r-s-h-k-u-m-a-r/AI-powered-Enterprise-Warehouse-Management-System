@@ -3,6 +3,8 @@ spring:
     name: warehouseos
   profiles:
     default: standalone
+    group:
+      production: local
 
 server:
   address: 127.0.0.1

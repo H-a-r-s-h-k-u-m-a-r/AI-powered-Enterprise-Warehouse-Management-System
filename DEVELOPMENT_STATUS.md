@@ -2,9 +2,57 @@
 
 **Last checked:** 2026-12-06, IST
 
-**Checkout:** Phase 19 continuation on `codex/phase19-operations` from the verified `861d8bf` checkpoint. Local commits `c048e00` and `cda486d` record the Phase 3 and Phase 4 baselines. No remote is configured.
+**Checkout:** Phase 20 release candidate on `codex/phase20-release` from the accepted Phase 19 commit `808f2a8`. The Java upgrade checkout and the Phase 19 branch remain separate.
 
 Phase 18 Warehouse Automation Gateway passed local simulator acceptance at `554f6b1`. Phase 19 passed local acceptance at isolated migration V79 on 2026-12-06 IST. Verified coverage is **23 of 24 capabilities (95.83%)**.
+
+### Phase 20 CI/CD and deployment
+
+| Checkpoint | Status | Evidence |
+| --- | --- | --- |
+| 20A Repository and UAT | Verified locally | The release branch keeps the accepted Phase 19 ancestry. Main and the Java upgrade workflow shared commit `861d8bf`. The existing stash and original UAT report remain in their original checkout. Reviewed all 17 findings. The PostgreSQL and signed Edge tests passed for EA = 1, CS = 20, PLT = 500, conversion labels, invalid mappings and the packaging quality result. [UAT backlog](docs/uat-backlog.md) |
+| 20B Container and production configuration | Configurations validated | Verified Docker Compose v5.7.0 configuration and Caddy 2.11.7 adaptation with checksum-verified binaries. The Linux image builds and container scans await a runner. The one-shot Spring migration command uses a separate credential and refuses a schema version different from the release manifest. |
+| 20C Continuous integration | Workflow lint passed | `actionlint` and Bash syntax validation passed. Git Credential Manager reported no signed-in GitHub account, and the unauthenticated repository request returned HTTP 404. Remote branch verification requires GitHub sign-in and the repository's zero-cost CI controls. |
+| 20D Hosting | Free tunnel connectivity verified | Cloudflare registered a temporary tunnel to an unused loopback port and passed DNS, API, UDP and TCP prechecks. Oracle Always Free capacity has not been checked in an authenticated tenancy. Paid hosting was declined. [Deployment guide](docs/deployment.md) |
+| 20E–20G Release, reviewer and public verification | Windows public demo verified | The final signed Edge business run passed in 5.6 minutes over public HTTPS and seeded warehouse `DEMO_CB11E79E`. Restricted reviewer verification and both PostgreSQL restores passed. PostgreSQL, Keycloak, Spring Boot, FastAPI and Caddy restarted with the same tunnel, and a fresh reviewer session passed afterward. The Windows-protected reviewer credential was created successfully. Linux image verification and hosted delivery remain pending. |
+| 20H Documentation | Local submission package verified | The current URL, reviewer instructions, architecture, screenshots, test evidence and UAT backlog are in the release checkout. [Deployment guide](docs/deployment.md) · [Reviewer guide](docs/demo-guide.md) |
+
+Local Phase 20 regression on 2026-12-06 IST recorded 101 passing Java tests with no failures or skips in `mvnw.cmd verify`, including the seeded V2–V79 PostgreSQL upgrade. The expanded packaging method passed separately against signed PostgreSQL. Python `pip check` passed and `python -m pytest -q` reported 133 passing tests with one existing AnyIO deprecation warning. The rebuilt React application passed `npm.cmd run build` and all 8 authenticated Edge scenarios in 2.7 minutes with `npm.cmd run test:e2e -- --timeout=240000`. An earlier attempt used a stale frontend bundle. The next attempt retained an assertion for the old single-tier dimension finding. The final run checked the actual combined CASE and PALLET finding and passed.
+
+The development listeners were observed on Oracle 8080, Spring 8082, Vite 5173, Keycloak 8180 and PostgreSQL 55432. PostgreSQL reconciled development V70 and isolated verification V79 and confirmed zero leftover scoped fixtures in the shared test database. Phase 20 does not add a migration. The temporary demo cluster separately migrated to V79.
+
+Security verification on 2026-12-06 IST found zero Gitleaks findings in the 29-commit Phase 19 ancestry and the staged release changes after moving a published checksum out of a source assignment. npm audit reported zero vulnerabilities across the lock, and OSV reported zero matches for 49 Python and 92 Maven packages. A scan of the staged diff and 565 verification logs and reports found zero matches for nine configured credential values and signed bearer tokens. Container image and hosted CI scans await a runner.
+
+#### Public acceptance on 2026-12-06 IST
+
+Availability is tied to the running free tunnel and laptop. The external Edge business scenario and reviewer sessions used the public HTTPS origin, the isolated V79 database and real Keycloak signatures. The shared development database stayed at V70. [Public demonstration](https://grocery-nov-lens-tue.trycloudflare.com)
+
+| ID | Verified public demo result |
+| --- | --- |
+| 01 | HTTPS loaded the WarehouseOS frontend and returned the expected HSTS header. |
+| 02 | Keycloak discovery advertised the exact HTTPS issuer and published an RSA signing key. Signed Edge sessions loaded the application. |
+| 03 | The reviewer received warehouse-scoped permissions and viewed the synthetic master and inbound records. |
+| 04 | The reviewer request was denied for both a separate tenant and a separate warehouse. |
+| 05 | The Item Master loaded the synthetic SKU and its EA base unit. |
+| 06 | Signed requests created and read purchase order and ASN records, including the sample inbound shipment. |
+| 07 | Receiving and putaway preserved the expected inventory balances and stock movement history. |
+| 08 | Wave preview and release produced allocation and reservation evidence. |
+| 09 | Reservation-backed picking, packing, staging, shipment and dispatch reconciled physical stock. |
+| 10 | A durable Console job materialized and processed shipment event delivery. |
+| 11 | Integrator recorded the controlled loopback receiver's event acknowledgement. |
+| 12 | Copilot executed bounded registered tools against scoped application evidence using local rules. |
+| 13 | SQL Workbench supported scoped read-only queries and rejected the tested unsafe statement path. |
+| 14 | Support investigation linked to real synthetic warehouse evidence. |
+| 15 | Recovery exercised proposal and approval controls without unattended recovery. |
+| 16 | Predictive analytics returned advisory evidence from synthetic fixtures. |
+| 17 | Automation exercised explicitly labeled simulator actions. |
+| 18 | The signed reviewer received HTTP 403 for IAM permissions. Public Keycloak administration returned HTTP 404. |
+| 19 | The scheduler drained and the isolated application services and PostgreSQL restarted. Public health and a fresh signed reviewer session passed afterward. |
+| 20 | PostgreSQL restored and reconciled both disposable copies. The application archive was 1,863,947 bytes and the identity archive was 266,374 bytes. |
+| 21 | The public health route, Keycloak discovery and the authenticated internal AI readiness check passed. |
+| 22 | Private management, configuration and internal AI routes returned HTTP 404. PostgreSQL bound to loopback, and the reviewer secret stayed in Windows DPAPI storage. |
+
+Two earlier rehearsal services are stopped. The automatic approval review blocked recursive removal of their protected local data directories. Those directories remain outside Git. The final demonstration is running from a separate directory.
 
 ### Phase 19 local acceptance
 
@@ -337,7 +385,7 @@ The browser fixture cleanup scripts ran successfully. Read-only database checks 
 
 ## Completion
 
-**95.83% verified**, from 23 of 24 equal-weight capability groups. CI/CD and deployment is pending. Partial groups contribute zero to completion.
+**95.83% verified**, from 23 of 24 equal-weight capability groups. CI/CD and deployment is partial. Partial groups contribute zero to completion.
 
 | ID | Capability group | Status | Evidence or remaining scope |
 | --- | --- | --- | --- |
@@ -364,7 +412,7 @@ The browser fixture cleanup scripts ran successfully. Read-only database checks 
 | 21 | Database-aware incident investigation | Completed | Signed PostgreSQL, authenticated Edge and live Gemini samples verified scoped incident management, resumable plans, evidence provenance, qualified findings, impact, review-only resolution, and read-only post-resolution verification. |
 | 22 | Approved incident recovery | Completed | Signed scope and role denials, immutable approval, four real domain actions, replay safety, incident verification, live Gemini proposals and the Edge recovery workflow passed local acceptance. |
 | 23 | Production operations | Completed | The V79 checks verified startup ownership, readiness, managed shutdown, worker draining, instance diagnostics, evidence-based alerts, retention preview, read-only AI tools, mixed workload, credential handling and isolated backup and restore. The runbook records production limits. |
-| 24 | CI/CD and deployment | Pending | Shared build pipeline, deployment configuration, and managed runtime environments. |
+| 24 | CI/CD and deployment | Partial | The 22 public Windows demo checks passed. Hosted CI, container builds and scans, and registry delivery still require authorized GitHub access and the zero-cost usage controls. |
 
 ## Repository Structure
 
@@ -739,7 +787,7 @@ Phase 4 keeps the Spring Boot modular monolith, schema ownership, and React Type
 
 **Phase 17 acceptance:** Complete for local development and the authorized Gemini sandbox. The existing 24-capability ledger has no separate predictive intelligence group. Representative production history, calibrated staffing and physical travel distances remain unavailable for production model evaluation. [Intelligence API and limitations](docs/intelligence.md)
 
-**Current milestone** is Phase 19 local acceptance. Capabilities 10 and 23 are complete. Capability 24 remains pending for a subsequent CI/CD and deployment milestone. The isolated test database is at V79 and the running development environment uses V70. [Production operations checkpoint](docs/production-operations.md)
+**Current milestone** is Phase 20 release acceptance. The temporary public demonstration passed. Complete GitHub sign-in and zero-cost hosted CI verification before marking capability 24 complete. The isolated and demonstration databases use V79 and the development environment uses V70. [Deployment guide](docs/deployment.md)
 
 ## Milestone Maintenance
 

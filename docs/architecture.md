@@ -1,5 +1,11 @@
 # WarehouseOS architecture
 
+## Deployment topology
+
+The public gateway serves the React build on the same HTTPS origin as the Spring API and the application realm's OIDC endpoints. The browser authenticates through Keycloak with PKCE. Spring verifies the public issuer and audience against the identity service's signing keys and checks application grants against PostgreSQL. The application gateway calls FastAPI over an authenticated loopback connection. The PostgreSQL application and identity databases have separate owners. Runtime, diagnostics and migration privileges are distinct.
+
+The temporary Windows demonstration uses the same public routes through Cloudflare and a dedicated loopback stack. The Linux deployment uses persistent PostgreSQL and TLS volumes, with Caddy as the public listener. Flyway runs as a separate release operation. See the [deployment topology and release procedure](deployment.md).
+
 ## Enterprise WMS
 
 Deploy one Spring Boot application backed by PostgreSQL. Add Java packages by business capability under `com.warehouseos`, with each module owning its use cases, data access and database schema. Modules communicate through explicit application interfaces and events. Keep stock movements traceable and scope business access by tenant, company and warehouse.

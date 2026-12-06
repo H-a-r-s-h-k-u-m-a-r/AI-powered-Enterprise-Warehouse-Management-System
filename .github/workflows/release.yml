@@ -1,0 +1,65 @@
+name: WarehouseOS Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release-tag:
+    if: vars.WAREHOUSE_CI_ENABLED == 'true' && vars.WAREHOUSE_PUBLISH_IMAGES == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Validate an explicit release tag
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+
+  verify:
+    needs: release-tag
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: [release-tag, verify]
+    if: needs.release-tag.result == 'success' && needs.verify.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build and test the exact images to publish
+        run: bash infrastructure/ci/containers.sh
+      - name: Publish the verified images and deployment bundle
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            printf 'This version already has a published release. Choose a new tag.\n' >&2
+            exit 1
+          fi
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          metadata="$RUNNER_TEMP/release-images.env"
+          repository="${GITHUB_REPOSITORY,,}"
+          for component in backend ai edge identity; do
+            tag="ghcr.io/$repository/$component:$GITHUB_REF_NAME"
+            docker tag "warehouseos-ci/$component:verified" "$tag"
+            docker push "$tag"
+            pinned="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tag" |
+              awk -v image="${tag%:*}" 'index($0, image "@sha256:")==1 {print; exit}')"
+            [[ "$pinned" =~ @sha256:[0-9a-f]{64}$ ]]
+            printf 'WAREHOUSE_%s_IMAGE=%s\n' "${component^^}" "$pinned" >>"$metadata"
+          done
+          version="$(find backend/src/main/resources/db/migration -name 'V*__*.sql' -printf '%f\n' |
+            sed -E 's/^V([0-9]+)__.*/\1/' | sort -n | tail -n 1)"
+          printf 'WAREHOUSE_RELEASE_SCHEMA_VERSION=%s\n' "$version" >>"$metadata"
+          git archive --format=tar.gz -o "$RUNNER_TEMP/warehouseos-deployment.tar.gz" "$GITHUB_SHA" \
+            infrastructure/deployment infrastructure/keycloak
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            "$metadata" "$RUNNER_TEMP/warehouseos-deployment.tar.gz"

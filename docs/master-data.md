@@ -27,6 +27,8 @@ ACTIVE enables use by the relevant business workflow. INACTIVE preserves the rec
 | item_warehouse | One assignment per item and warehouse. Pick mode, optional default zone, replenishment flag, optional quantity bounds in base units, and handling instructions. |
 | item_storage_rule | Warehouse assignment, code, name, optional zone, handling classification, optional Celsius bounds and stack limit, and hazardous-material allowance. Cold handling requires both temperature bounds. |
 
+For EACH packaging, the editor displays the item's base unit and saves a null `uomId`, the established implicit factor of one. Choose an existing item conversion for INNER, CASE or PALLET. The list shows the scoped unit code and name. For example, an EA base with CS = 20 EA and PLT = 500 EA uses two alternate units. [UAT backlog](uat-backlog.md)
+
 The common columns id, tenant_id, status, version, created_at and updated_at identify and version each row. An item child also has item_id. Warehouse children include warehouse_id and company_id for the ownership chain.
 
 Tenant administrators maintain global item records and onboard items to warehouses. Warehouse managers maintain warehouse settings for existing assignments. Warehouse readers use warehouseContext on item and item-detail reads. The item projection includes active assignments for that warehouse. Other tenant-wide lists require tenant-wide access. IAM grant changes and account disablement take effect on the next API request.

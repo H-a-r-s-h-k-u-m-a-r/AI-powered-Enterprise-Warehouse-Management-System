@@ -1,0 +1,12 @@
+spring:
+  flyway:
+    enabled: false
+  lifecycle:
+    timeout-per-shutdown-phase: 45s
+server:
+  address: 0.0.0.0
+  shutdown: graceful
+warehouse:
+  oidc:
+    issuer: ${WAREHOUSE_OIDC_ISSUER}
+    audience: ${WAREHOUSE_OIDC_AUDIENCE}

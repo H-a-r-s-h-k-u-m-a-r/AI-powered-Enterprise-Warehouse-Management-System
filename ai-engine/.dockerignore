@@ -1,0 +1,6 @@
+*
+!requirements.lock
+!warehouse_copilot
+!warehouse_copilot/**
+warehouse_copilot/**/__pycache__
+warehouse_copilot/**/*acceptance.py

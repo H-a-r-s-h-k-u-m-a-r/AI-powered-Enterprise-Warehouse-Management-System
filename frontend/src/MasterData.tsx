@@ -46,9 +46,9 @@ function ReferencePicker({ field, path, value, onChange }: {
   </div>
 }
 
-function MasterEditor({ definition, tenant, path, record, warehouse, onClose, onSaved }: {
+function MasterEditor({ definition, tenant, path, record, warehouse, baseUom, onClose, onSaved }: {
   definition: Definition; tenant: string; path: string; record?: MasterRecord
-  warehouse?: string
+  warehouse?: string; baseUom?: string
   onClose: () => void; onSaved: (record: MasterRecord) => void
 }) {
   const [values, setValues] = useState<Fields>(record?.attributes ?? Object.fromEntries(
@@ -57,8 +57,11 @@ function MasterEditor({ definition, tenant, path, record, warehouse, onClose, on
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState('')
   const [fields, setFields] = useState<Record<string, string>>({})
+  const packaging = definition.path === 'packaging'
   function change(key: string, value: Value) {
-    setValues(previous => ({ ...previous, [key]: value }))
+    setValues(previous => packaging && key === 'kind' && value === 'EACH'
+      ? { ...previous, kind: value, uomId: null }
+      : { ...previous, [key]: value })
   }
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -84,7 +87,9 @@ function MasterEditor({ definition, tenant, path, record, warehouse, onClose, on
             const id = 'master-' + field.key
             return <div key={field.key} className={field.type === 'boolean' ? 'master-flag' : undefined}>
               <label htmlFor={id}>{field.label}</label>
-              {field.reference ? <ReferencePicker field={field} path={field.reference === '@zones'
+              {packaging && field.key === 'uomId' && values.kind === 'EACH'
+                ? <input id={id} value={baseUom + ' (base unit)'} readOnly />
+                : field.reference ? <ReferencePicker field={field} path={field.reference === '@zones'
                 ? tenantPath(tenant) + '/warehouse-choices/' + warehouse + '/zones' : field.reference.startsWith('./')
                 ? path.slice(0, path.lastIndexOf('/') + 1) + field.reference.slice(2)
                 : tenantPath(tenant) + '/' + field.reference}
@@ -117,9 +122,26 @@ function MasterEditor({ definition, tenant, path, record, warehouse, onClose, on
   </section>
 }
 
-function MasterList({ definition, tenant, path, editable, itemLinks, warehouseContext, warehouse, creatable = editable }: {
+function PackagingUnit({ path, warehouseContext }: { path: string; warehouseContext?: string }) {
+  const [label, setLabel] = useState('Loading unit…')
+  useEffect(() => {
+    const pending = new AbortController()
+    const query = warehouseContext ? '?' + new URLSearchParams({ warehouseContext }) : ''
+    read<MasterRecord>(path + query, pending.signal).then(unit => {
+      if (!pending.signal.aborted) {
+        const suffix = unit.status === 'INACTIVE' ? ' (inactive)' : ''
+        setLabel(unit.attributes.code + ' · ' + unit.attributes.name + suffix)
+      }
+    }).catch(() => { if (!pending.signal.aborted) setLabel('Unit unavailable') })
+    return () => pending.abort()
+  }, [path, warehouseContext])
+  return label
+}
+
+function MasterList({ definition, tenant, path, editable, itemLinks, warehouseContext, warehouse, baseUom,
+  creatable = editable }: {
   definition: Definition; tenant: string; path: string; editable: boolean; itemLinks?: boolean
-  warehouseContext?: string; warehouse?: string; creatable?: boolean
+  warehouseContext?: string; warehouse?: string; baseUom?: string; creatable?: boolean
 }) {
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState({ q: '', status: '', sort: 'id', direction: 'asc' })
@@ -169,7 +191,8 @@ function MasterList({ definition, tenant, path, editable, itemLinks, warehouseCo
     </form>
     {notice && <p className="notice" role="status">{notice}</p>}
     {editor && <MasterEditor key={editor === 'new' ? 'new' : editor.id} definition={definition} tenant={tenant}
-      path={path} record={editor === 'new' ? undefined : editor} warehouse={warehouse} onClose={() => setEditor(undefined)}
+      path={path} record={editor === 'new' ? undefined : editor} warehouse={warehouse} baseUom={baseUom}
+      onClose={() => setEditor(undefined)}
       onSaved={() => { if (editor === 'new') setPage(0); setEditor(undefined); setNotice('Record saved.'); setRevision(x => x + 1) }} />}
     {deactivation && <div className="table-panel master-editor">
       <p>Deactivate {String(deactivation.attributes.code ?? deactivation.attributes.name ?? 'this record')}?</p>
@@ -197,7 +220,12 @@ function MasterList({ definition, tenant, path, editable, itemLinks, warehouseCo
             {definition.columns.map(key => <th key={key} scope="col">{definition.fields.find(field => field.key === key)?.label}</th>)}
             <th scope="col">Status</th>{(editable || itemLinks) && <th scope="col">Actions</th>}
           </tr></thead><tbody>{result.items.map(record => <tr key={record.id}>
-            {definition.columns.map(key => <td key={key}>{String(record.attributes[key] ?? '—')}</td>)}
+            {definition.columns.map(key => <td key={key}>{definition.path === 'packaging' && key === 'uomId'
+              ? record.attributes.uomId == null
+                ? record.attributes.kind === 'EACH' ? baseUom + ' (base unit)' : 'Unit unavailable'
+                : <PackagingUnit key={String(record.attributes.uomId)} warehouseContext={warehouseContext}
+                  path={path.slice(0, path.lastIndexOf('/')) + '/uoms/' + encodeURIComponent(String(record.attributes.uomId))} />
+              : String(record.attributes[key] ?? '—')}</td>)}
             <td>{record.status === 'ACTIVE' ? 'Active' : 'Inactive'}</td>
             {(editable || itemLinks) && <td className="row-actions">
               {itemLinks && <NavLink to={itemUrl(tenant, record.id, warehouseContext)}>Open item</NavLink>}
@@ -273,6 +301,7 @@ function ItemDetail({ tenant, id, session, warehouseContext, warehouses }: {
         : <p className="state-panel">Choose a warehouse to view its configuration.</p>}
     </> : details ? <MasterList key={details.path} definition={details} tenant={tenant}
       path={path + '/' + id + '/' + details.path} warehouseContext={warehouseContext}
+      baseUom={String(record.attributes.baseUom)}
       editable={editable && record.status === 'ACTIVE'} />
       : editing ? <MasterEditor definition={items} tenant={tenant} path={path} record={record}
       onClose={() => setEditing(false)} onSaved={updated => { setRecord(updated); setEditing(false); setNotice('Record saved.') }} />

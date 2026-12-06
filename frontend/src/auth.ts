@@ -2,7 +2,9 @@ import Keycloak from 'keycloak-js'
 
 const config = import.meta.env
 export const oidc = new Keycloak({
-  url: config.VITE_WAREHOUSE_OIDC_URL || 'http://127.0.0.1:8180',
+  url: config.VITE_WAREHOUSE_OIDC_URL === 'same-origin'
+    ? window.location.origin
+    : config.VITE_WAREHOUSE_OIDC_URL || 'http://127.0.0.1:8180',
   realm: config.VITE_WAREHOUSE_OIDC_REALM || 'warehouseos',
   clientId: config.VITE_WAREHOUSE_OIDC_CLIENT || 'warehouseos-web',
 })

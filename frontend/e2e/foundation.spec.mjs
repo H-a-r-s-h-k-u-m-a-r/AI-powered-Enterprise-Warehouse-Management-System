@@ -1519,14 +1519,39 @@ test('maintains master data and views deterministic findings and audit history',
   await add('unit', async editor => {
     await editor.getByLabel('Code', { exact: true }).fill('CS')
     await editor.getByLabel('Name', { exact: true }).fill('Case')
-    await editor.getByLabel('Base units per unit').fill('12')
+    await editor.getByLabel('Base units per unit').fill('20')
+  })
+  await add('unit', async editor => {
+    await editor.getByLabel('Code', { exact: true }).fill('PLT')
+    await editor.getByLabel('Name', { exact: true }).fill('Pallet')
+    await editor.getByLabel('Base units per unit').fill('500')
   })
   await sections.getByRole('button', { name: 'Packaging', exact: true }).click()
-  await add('packaging tier', editor => editor.getByLabel('Packaging tier', { exact: true }).selectOption('EACH'))
+  const eachSaved = page.waitForResponse(response => response.request().method() === 'POST'
+    && new URL(response.url()).pathname.endsWith('/packaging'))
+  await add('packaging tier', async editor => {
+    const tier = editor.getByLabel('Packaging tier', { exact: true })
+    await tier.selectOption('CASE')
+    await editor.getByLabel('Unit of measure', { exact: true }).selectOption({ label: 'CS · active' })
+    await tier.selectOption('EACH')
+    await expect(editor.getByLabel('Unit of measure', { exact: true })).toHaveValue('EA (base unit)')
+  })
+  const eachResponse = await eachSaved
+  expect((await eachResponse.json()).attributes).toMatchObject({ kind: 'EACH', uomId: null })
+  await expect(row(page, 'EACH')).toContainText('EA (base unit)')
+  const conversions = await request.get(new URL(eachResponse.url()).pathname.replace(/\/packaging$/, '/uoms'))
+  expect(conversions.ok()).toBeTruthy()
+  expect((await conversions.json()).items.map(unit => unit.attributes.code)).toEqual(['CS', 'PLT'])
   await add('packaging tier', async editor => {
     await editor.getByLabel('Packaging tier', { exact: true }).selectOption('CASE')
     await editor.getByLabel('Unit of measure', { exact: true }).selectOption({ label: 'CS · active' })
   })
+  await add('packaging tier', async editor => {
+    await editor.getByLabel('Packaging tier', { exact: true }).selectOption('PALLET')
+    await editor.getByLabel('Unit of measure', { exact: true }).selectOption({ label: 'PLT · active' })
+  })
+  await expect(row(page, 'CASE')).toContainText('CS · Case')
+  await expect(row(page, 'PALLET')).toContainText('PLT · Pallet')
   await sections.getByRole('button', { name: 'Dimensions' }).click()
   await add('dimensions', async editor => {
     await editor.getByLabel('Packaging tier').selectOption('EACH')
@@ -1550,7 +1575,8 @@ test('maintains master data and views deterministic findings and audit history',
     await editor.getByLabel('Handling', { exact: true }).selectOption('FRAGILE')
   })
   await sections.getByRole('button', { name: 'Data quality' }).click()
-  await expect(page.getByText('Add dimensions for CASE.')).toBeVisible()
+  await expect(page.getByText('Add dimensions for CASE, PALLET.')).toBeVisible()
+  await expect(page.getByText('Define EACH', { exact: false })).toHaveCount(0)
   await expect(page.getByText('Add an active warehouse configuration.')).toHaveCount(0)
   await sections.getByRole('button', { name: 'Audit history' }).click()
   const history = page.getByRole('region', { name: 'Item audit history' })

@@ -1,0 +1,77 @@
+# WarehouseOS deployment
+
+## Hosting and cost
+
+The Phase 20 budget is ₹0. The current fallback is a temporary Cloudflare Quick Tunnel to an isolated Windows demonstration. Oracle Cloud Always Free remains an alternative if an authenticated tenancy has capacity.
+
+| Option | Approximate recurring charge and suitability |
+| --- | --- |
+| Cloudflare Quick Tunnel from the existing laptop | ₹0 in hosting fees. It provides HTTPS without a domain purchase. The laptop and tunnel must stay running. The hostname rotates when the tunnel restarts. Cloudflare documents a 200 in-flight request limit and no SSE support or uptime commitment. [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) |
+| Oracle Always Free Ampere A1 | ₹0 within the Always Free allocation of 1,500 OCPU-hours and 9,000 GB-hours per month, approximately 2 OCPUs and 12 GB. Availability is limited to the tenancy home region and depends on capacity. Oracle may reclaim idle instances. The ARM build, availability in the owner's tenancy and restoration still require verification. [Oracle Always Free compute](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) |
+| Single paid VM | A Hetzner CX33 in the EU with IPv4 lists at €8.99/month before taxes, or roughly €10.69 with VM backups. A DigitalOcean Basic 4 GiB VM lists at US$24/month. The user declined paid hosting. [Hetzner plan pricing](https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/) · [IPv4 pricing](https://docs.hetzner.com/general/infrastructure-and-availability/ipv4-pricing/) · [VM backup pricing](https://docs.hetzner.com/cloud/billing/faq/) · [DigitalOcean droplets](https://www.digitalocean.com/pricing/droplets) |
+| Managed PostgreSQL | DigitalOcean lists a 1 GiB single database node starting at US$15/month in addition to frontend, Spring, identity and AI compute. [DigitalOcean PostgreSQL pricing](https://docs.digitalocean.com/products/databases/postgresql/details/pricing/) |
+| Managed container hosting | Railway lists metered RAM, CPU and persistent storage. Its free 0.5 GB RAM per service and 0.5 GB volume allowances are unsuitable for independently accepting the complete stack. [Railway pricing](https://docs.railway.com/pricing/plans) |
+
+## Temporary Windows demo
+
+The native launcher allocates a new, access-controlled directory under `%LOCALAPPDATA%\WarehouseOS` for each run. It binds PostgreSQL, the identity service, the application, the Python engine and the Caddy origin to loopback. It uses a separate empty PostgreSQL cluster and fresh Keycloak state. It creates synthetic data through signed application APIs. The existing development services, identities and database use separate ports and data directories.
+
+1. Build the release JAR with JDK 21 and the Maven Wrapper. Build the frontend with `VITE_WAREHOUSE_OIDC_URL=same-origin`, `VITE_WAREHOUSE_OIDC_REALM=warehouseos` and `VITE_WAREHOUSE_OIDC_CLIENT=warehouseos-web`. Provide a Python environment created from `ai-engine/requirements.lock`, the native PostgreSQL 18 utilities, Playwright and Microsoft Edge.
+2. Obtain the official Keycloak 26.8.2 ZIP, Windows Caddy 2.11.7 and cloudflared 2026.12.0 outside the source tree. Verify the Caddy archive against the vendor SHA256 before extracting. The launcher checks the Keycloak archive and tunnel executable against their published SHA256 values. [Keycloak](https://github.com/keycloak/keycloak/releases/tag/26.8.2) · [Caddy](https://github.com/caddyserver/caddy/releases/tag/v2.11.7) · [Cloudflare](https://github.com/cloudflare/cloudflared/releases/tag/2026.12.0)
+3. Execute the launcher from the release checkout. Use the verified schema version from the release record. Relative executable arguments are resolved to absolute paths. Keep the terminal running while reviewers are using the URL.
+
+```powershell
+python -u infrastructure/deployment/windows-demo.py --java <java.exe> --python <venv-python.exe> `
+  --postgres-bin <postgres-bin-directory> --keycloak <official-keycloak.zip> --caddy <caddy.exe> `
+  --cloudflared <cloudflared.exe> --jar <release.jar> --dist <production-frontend> --schema-version 79
+```
+
+4. Read `public.json` from the run directory after the authenticated reviewer check. It contains the URL, the reviewer username and the synthetic tenant code. The reviewer password is in a separate Windows DPAPI-protected file. Share it through a private password-sharing channel. [Reviewer guide](demo-guide.md)
+5. To withdraw the URL, create an empty file named `stop` in that exact run directory or press Ctrl+C in its launcher. The launcher closes the tunnel and its child processes and stops the dedicated PostgreSQL cluster. It keeps the private evidence directory for operational review. Its temporary realm and tokens are bound to that run's issuer. Start a fresh demo and distribute the new link and reviewer credential when the old link expires.
+
+Quick Tunnel's remote listener exposes only the Caddy origin. Caddy serves frontend assets and client routes, routes the API to Spring, and forwards only the application realm's discovery, login and OIDC endpoints plus Keycloak resources. Its public surface denies the Keycloak admin API and master realm, internal AI, configuration files and private management endpoints. PostgreSQL has no tunnel route. New tunnels use new identities and a fresh cluster by default. Gemini is disabled and the delivery receiver is local and synthetic.
+
+## Linux Compose release
+
+The [Compose topology](../infrastructure/deployment/compose.yml) uses PostgreSQL 18.7 with separate application and Keycloak databases. The application has distinct migration, runtime and diagnostics roles. The backend production profile validates JWT signatures with the pinned internal realm's JWKS endpoint and checks the public issuer, expiry and audience. The Python process shares the backend network namespace and listens on loopback. This preserves the existing authenticated transport boundary and timeouts. Caddy is the only service with public ports. Database data and Caddy's TLS state are persistent volumes.
+
+Prerequisites are a supported Linux Docker/Compose host, Python 3, exclusive control of the public hostname, and owner-only secret and backup paths. Set DNS and allow TCP 80/443. Restrict SSH through the host firewall. Use the release bundle and immutable image digest manifest from the same tested release. Start with an empty demonstration installation.
+
+```bash
+umask 077
+python3 infrastructure/deployment/render-realm.py demo.example.org /private/warehouseos-realm.json
+chmod 644 /private/warehouseos-realm.json
+install -m 600 infrastructure/deployment/deployment.env.example /private/warehouseos.env
+mkdir -m 700 /private/warehouseos-backups
+```
+
+Populate the environment file over the administrative channel. Use unique generated values for the PostgreSQL bootstrap, migration, runtime, diagnostics and identity passwords. Use a new random internal AI token between 32 and 180 characters. Keep the host, ACME contact and realm file path consistent. The rendered realm file contains public client configuration only. The realm import is for initialization. Updating redirect URIs in an existing realm requires a controlled Keycloak administration change.
+
+Run the release after an operator approves the target and reviewed versions.
+
+```bash
+bash infrastructure/deployment/release.sh /private/warehouseos.env /private/release-images.env \
+  /private/warehouseos-backups https://demo.example.org
+```
+
+The launcher takes a release lock, verifies pinned images, stops this stack's active writers, archives both databases, verifies that the PostgreSQL archives are readable, records checksums, runs Flyway under the migration identity and waits for services and public checks. Its static migration command requires the expected schema version. Configure an authorized worker only after binding its service identity and approved scopes. Integration references must remain allowlisted through the existing application transport. [Operations runbook](production-operations.md)
+
+Keep an encrypted copy of the backups outside the VM. A restore drill must use a fresh cluster with the same database roles, restore the application and identity archives separately, and verify Flyway history, application relationships and signed reviewer access before cutover. An application rollback uses the previous pinned images only after checking schema compatibility. When a migration is incompatible with the previous application, restore the paired pre-upgrade backups in an isolated instance and reconcile writes after the backup before deciding on a data cutover.
+
+## GitHub verification and delivery
+
+- GitHub hosted jobs start only when the repository variable `WAREHOUSE_CI_ENABLED` is `true`. Before setting it for a private repository, check remaining included usage and configure an Actions budget of $0 with the hard stop enabled. The branch workflow uses standard Ubuntu runners, 35-minute timeouts and no retained image artifacts. [GitHub Actions billing](https://docs.github.com/en/actions/concepts/billing-and-usage) · [Included usage and budget limits](https://docs.github.com/en/billing/reference/product-usage-included)
+- [CI](../.github/workflows/ci.yml) covers full Java and Python regression, signed isolated PostgreSQL integration, seeded Flyway upgrade, React production build, signed Edge tests, history secrets and high/critical dependency and image scans. It generates fresh restricted test identities without repository credentials.
+- [Release](../.github/workflows/release.yml) accepts a semantic-version tag, repeats the verification gate and publishes digest-pinned images and the deployment bundle only when `WAREHOUSE_PUBLISH_IMAGES` is also enabled. Configure a required reviewer on the release environment where the repository plan supports it. Use a separate deployment approval before invoking the release command on a live host. Preserve private visibility unless the owner approves a change.
+
+## Public acceptance evidence
+
+Record each check with the actual URL, UTC or IST time, commit or build identity, database version and evidence. Use the built-in final status report for current verification outcomes. [Development status](../DEVELOPMENT_STATUS.md)
+
+| ID | Required external verification |
+| --- | --- |
+| 01–04 | Public HTTPS, signed Keycloak browser session, restricted reviewer permissions, denied cross-tenant and cross-warehouse access |
+| 05–09 | Master records, PO and ASN, receiving and putaway, wave release, picking, packing, staging and shipping with inventory invariants |
+| 10–11 | Scheduler execution and acknowledged Integrator delivery to the approved synthetic receiver |
+| 12–17 | Bounded Copilot tools, read-only Workbench, evidence-linked Support, approval-gated Recovery, advisory predictions and simulator automation |
+| 18–22 | Administrator denial, controlled restart, backup and restore, health checks and absence of public credentials or private listeners |
