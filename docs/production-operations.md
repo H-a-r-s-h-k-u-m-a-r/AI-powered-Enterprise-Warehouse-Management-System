@@ -123,6 +123,18 @@ On 2026-11-30 IST, `node scripts/benchmark-warehouse-reads.mjs --engine` complet
 
 The optional local Workbench parser probe completed all 30 fixed validation requests without error. Its median was 6.18 ms and P95 was 11.76 ms. It used the patched Python engine with an internal bearer. The measurement covers the fixed parser request under the isolated test conditions. The intermittent `ENGINE_TIMEOUT` observed earlier did not recur during these probes.
 
+On 2026-12-06 IST, the V76 benchmark used the same seven reads and two concurrent clients. It completed 210 requests at 57.99 requests per second with a 31.66 ms median, a 53.49 ms P95 and zero errors. Backend working set rose from 234.3 to 298.6 MiB during the sample. Seven samples taken while the workload was running reported zero visible lock waits, zero pending pool requests and zero database timeouts. The separate 30-request parser probe had a 4.78 ms median and a 6.86 ms P95 with zero errors. Sampling can miss short waits, and the results apply to the isolated synthetic workload.
+
+| V76 scoped read | Median ms | P95 ms |
+| --- | ---: | ---: |
+| Inventory reservations | 27.66 | 43.46 |
+| Outbound eligibility history | 31.27 | 48.30 |
+| Wave allocations | 34.06 | 73.28 |
+| Execution task queue | 40.47 | 70.73 |
+| Shipment confirmations | 26.86 | 34.77 |
+| Scheduler executions | 31.03 | 51.50 |
+| Integration deliveries | 34.20 | 51.27 |
+
 To repeat the benchmark, run the signed receiving-to-dispatch browser scenario with the controlled delivery worker and receiver. Keep the isolated services and fixture running for the benchmark, set `WAREHOUSE_BENCHMARK_ORIGIN` to the test Vite origin and supply the verification bearer in `WAREHOUSE_TEST_ADMIN_TOKEN`. The script checks the database, exact fixture marker and populated read collections before sampling. `--engine` uses the isolated engine port and internal bearer already present in the verification process. Stop workers and remove their fixture after collecting the results. Repeatable benchmarks for mutation throughput and higher contention remain open.
 
 ### Signed workflow write samples
@@ -139,6 +151,8 @@ Set `WAREHOUSE_E2E_WRITE_SAMPLES=true` in the isolated authenticated Edge run to
 | Scheduler enqueue | 1 | 52.89 ms |
 
 The shipment delivery reached acknowledged status after 1,057.07 ms including browser navigation and polling. This run did not sample a direct task assignment write. Use the separate read baseline for task queue latency. These samples provide individual operation durations. Sustained write throughput, tail latency and contention under competing write workloads still require larger controlled runs.
+
+The 2026-12-06 IST V76 workflow recorded eight successful responses. Outbound eligibility took 162.11 ms, the two wave previews took 120.97 and 295.87 ms, and the two wave releases with reservations took 237.21 and 443.75 ms. Shipment confirmation took 239.26 ms, integration subscription took 22.70 ms, and scheduler enqueue took 25.15 ms. End-to-end delivery acknowledgement took 1,235.61 ms including navigation and polling.
 
 ### Workbench timeout investigation
 

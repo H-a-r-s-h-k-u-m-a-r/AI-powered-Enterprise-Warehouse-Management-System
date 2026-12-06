@@ -46,8 +46,9 @@ for (const operation of operations) {
 }
 
 async function contention() {
-  const snapshot = await get('/api/v1/operations/instance')
-  return { visibleLockWaits: snapshot.database.visible_lock_waits ?? null, poolPending: snapshot.connection_pool.pending ?? null }
+  const snapshot = await get('/api/v1/operations/instance/summary')
+  return { databaseStatus: snapshot.database_status, visibleLockWaits: snapshot.visible_lock_waits ?? null,
+    poolPending: snapshot.pool_pending ?? null }
 }
 
 const concurrency = 2
@@ -62,10 +63,28 @@ async function worker() {
   }
 }
 const before = await contention()
+const contentionSamples = []
+let samplingErrors = 0
+let inFlight = null
+const sampler = setInterval(() => {
+  if (inFlight) return
+  inFlight = contention().then(sample => contentionSamples.push(sample))
+    .catch(() => { samplingErrors++ })
+    .finally(() => { inFlight = null })
+}, 500)
 const started = performance.now()
-await Promise.all(Array.from({ length: concurrency }, worker))
+try {
+  await Promise.all(Array.from({ length: concurrency }, worker))
+} finally {
+  clearInterval(sampler)
+}
 const elapsed = performance.now() - started
+await inFlight
 const after = await contention()
+function maximum(field) {
+  const values = contentionSamples.map(sample => sample[field]).filter(Number.isFinite)
+  return values.length ? Math.max(...values) : null
+}
 
 function summary(times) {
   const sorted = [...times].sort((left, right) => left - right)
@@ -100,7 +119,9 @@ if (process.argv.includes('--engine')) {
 }
 console.log(JSON.stringify({ dataset: 'synthetic acceptance fixture', concurrency, ...summary(times), errors,
   errorRatePercent: Number((errors * 100 / times.length).toFixed(2)), requestsPerSecond: Number((times.length * 1000 / elapsed).toFixed(2)),
-  contentionBefore: before, contentionAfter: after,
+  contentionBefore: before, contentionDuring: { samples: contentionSamples.length, errors: samplingErrors,
+    databaseTimeouts: contentionSamples.filter(sample => sample.databaseStatus === 'TIMED_OUT').length,
+    maxVisibleLockWaits: maximum('visibleLockWaits'), maxPoolPending: maximum('poolPending') }, contentionAfter: after,
   operations: operations.map(operation => ({ name: operation.name, ...summary(operation.times), errors: operation.errors })),
   engine,
 }, null, 2))
