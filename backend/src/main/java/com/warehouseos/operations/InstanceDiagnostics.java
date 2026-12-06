@@ -5,10 +5,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 import io.micrometer.core.instrument.MeterRegistry;
-import io.micrometer.core.instrument.Timer;
 import com.warehouseos.audit.CorrelationFilter;
 import com.warehouseos.iam.Scope;
 import com.warehouseos.iam.SessionAccess;
@@ -48,6 +46,7 @@ class InstanceDiagnostics {
     private final JdbcTemplate jdbc;
     private final SessionAccess access;
     private final MeterRegistry meters;
+    private final InstanceHttpMetrics http;
 
     private static final String OPERATIONS = """
             WITH scheduler_sample AS (
@@ -85,10 +84,11 @@ class InstanceDiagnostics {
                 FROM prediction_sample
             """;
 
-    InstanceDiagnostics(JdbcTemplate jdbc, SessionAccess access, MeterRegistry meters) {
+    InstanceDiagnostics(JdbcTemplate jdbc, SessionAccess access, MeterRegistry meters, InstanceHttpMetrics http) {
         this.jdbc = jdbc;
         this.access = access;
         this.meters = meters;
+        this.http = http;
     }
 
     @GetMapping("/api/v1/operations/instance")
@@ -105,7 +105,7 @@ class InstanceDiagnostics {
         result.put("index_check", "CATALOG_VALIDITY");
         result.put("migration_access", "OWNER_CHECK_REQUIRED");
         result.put("connection_pool", pool());
-        result.put("http", http());
+        result.put("http", http.snapshot());
         return result;
     }
 
@@ -127,7 +127,7 @@ class InstanceDiagnostics {
         result.put("pool_active", pool.get("active"));
         result.put("pool_pending", pool.get("pending"));
         result.put("pool_max", pool.get("max"));
-        var requests = http();
+        var requests = http.snapshot();
         result.put("http_requests", requests.get("requests"));
         result.put("http_errors", requests.get("errors"));
         result.put("http_mean_ms", requests.get("mean_ms"));
@@ -138,16 +138,6 @@ class InstanceDiagnostics {
         return Map.of("active", gauge("hikaricp.connections.active"),
                 "idle", gauge("hikaricp.connections.idle"), "pending", gauge("hikaricp.connections.pending"),
                 "max", gauge("hikaricp.connections.max"));
-    }
-
-    private Map<String,Object> http() {
-        var requests = meters.find("http.server.requests").timers();
-        var errors = meters.find("http.server.requests").timers().stream().filter(InstanceDiagnostics::error).toList();
-        long count = requests.stream().mapToLong(Timer::count).sum();
-        double total = requests.stream().mapToDouble(timer -> timer.totalTime(TimeUnit.MILLISECONDS)).sum();
-        return Map.of("requests", count, "errors", errors.stream().mapToLong(Timer::count).sum(),
-                "mean_ms", count == 0 ? 0 : total / count,
-                "max_ms", requests.stream().mapToDouble(timer -> timer.max(TimeUnit.MILLISECONDS)).max().orElse(0));
     }
 
     private Map<String,Object> sample(String query) {
@@ -164,11 +154,6 @@ class InstanceDiagnostics {
         } catch (QueryTimeoutException timeout) {
             return List.of(Map.of("status", "TIMED_OUT"));
         }
-    }
-
-    private static boolean error(Timer timer) {
-        String status = timer.getId().getTag("status");
-        return status != null && (status.startsWith("4") || status.startsWith("5"));
     }
 
     private Object gauge(String name) {

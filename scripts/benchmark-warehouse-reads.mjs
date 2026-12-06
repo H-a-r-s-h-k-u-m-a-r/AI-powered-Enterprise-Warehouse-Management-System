@@ -5,16 +5,20 @@ if (origin.protocol !== 'http:' || origin.hostname !== '127.0.0.1' || !origin.po
 const token = process.env.WAREHOUSE_TEST_ADMIN_TOKEN
 if (!token) throw new Error('Supply the dedicated signed verification identity in the process environment.')
 
-async function get(path) {
+async function api(path, { method = 'GET', body, headers } = {}) {
   const response = await fetch(new URL(path, origin), {
-    headers: { Authorization: 'Bearer ' + token }, redirect: 'error', signal: AbortSignal.timeout(8000),
+    method, body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { Authorization: 'Bearer ' + token, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...headers },
+    redirect: 'error', signal: AbortSignal.timeout(8000),
   })
   if (!response.ok) {
     await response.body?.cancel()
-    throw new Error(`HTTP ${response.status}`)
+    throw new Error(`${method} ${path.split('?')[0]} returned HTTP ${response.status}`)
   }
   return response.json()
 }
+
+const get = api
 
 if ((await get('/api/v1/me')).testDatabase !== true) throw new Error('The API is not connected to warehouse_os_test.')
 const matching = []
@@ -62,28 +66,29 @@ async function worker() {
     operation.times.push(performance.now() - start)
   }
 }
-const before = await contention()
-const contentionSamples = []
-let samplingErrors = 0
-let inFlight = null
-const sampler = setInterval(() => {
-  if (inFlight) return
-  inFlight = contention().then(sample => contentionSamples.push(sample))
-    .catch(() => { samplingErrors++ })
-    .finally(() => { inFlight = null })
-}, 500)
-const started = performance.now()
-try {
-  await Promise.all(Array.from({ length: concurrency }, worker))
-} finally {
-  clearInterval(sampler)
-}
-const elapsed = performance.now() - started
-await inFlight
-const after = await contention()
-function maximum(field) {
-  const values = contentionSamples.map(sample => sample[field]).filter(Number.isFinite)
-  return values.length ? Math.max(...values) : null
+async function measure(work) {
+  const before = await contention()
+  const samples = []
+  let errors = 0
+  let inFlight = null
+  const sampler = setInterval(() => {
+    if (inFlight) return
+    inFlight = contention().then(sample => samples.push(sample))
+      .catch(() => { errors++ })
+      .finally(() => { inFlight = null })
+  }, 500)
+  const start = performance.now()
+  try { await work() } finally { clearInterval(sampler) }
+  const elapsed = performance.now() - start
+  await inFlight
+  const after = await contention()
+  function maximum(field) {
+    const values = samples.map(sample => sample[field]).filter(Number.isFinite)
+    return values.length ? Math.max(...values) : null
+  }
+  return { elapsed, contentionBefore: before, contentionAfter: after, contentionDuring: { samples: samples.length, errors,
+    databaseTimeouts: samples.filter(sample => sample.databaseStatus === 'TIMED_OUT').length,
+    maxVisibleLockWaits: maximum('visibleLockWaits'), maxPoolPending: maximum('poolPending') } }
 }
 
 function summary(times) {
@@ -91,8 +96,10 @@ function summary(times) {
   const midpoint = Math.floor(sorted.length / 2)
   const median = sorted.length % 2 ? sorted[midpoint] : (sorted[midpoint - 1] + sorted[midpoint]) / 2
   const percentile = rank => Number(sorted[Math.ceil(sorted.length * rank) - 1].toFixed(2))
-  return { samples: times.length, medianMs: Number(median.toFixed(2)), p95Ms: percentile(0.95) }
+  return { samples: times.length, medianMs: Number(median.toFixed(2)), p95Ms: percentile(0.95),
+    ...(times.length >= 200 ? { p99Ms: percentile(0.99) } : {}) }
 }
+const { elapsed, ...contentionMetrics } = await measure(() => Promise.all(Array.from({ length: concurrency }, worker)))
 const times = operations.flatMap(operation => operation.times)
 const errors = operations.reduce((sum, operation) => sum + operation.errors, 0)
 let engine
@@ -119,10 +126,102 @@ if (process.argv.includes('--engine')) {
 }
 console.log(JSON.stringify({ dataset: 'synthetic acceptance fixture', concurrency, ...summary(times), errors,
   errorRatePercent: Number((errors * 100 / times.length).toFixed(2)), requestsPerSecond: Number((times.length * 1000 / elapsed).toFixed(2)),
-  contentionBefore: before, contentionDuring: { samples: contentionSamples.length, errors: samplingErrors,
-    databaseTimeouts: contentionSamples.filter(sample => sample.databaseStatus === 'TIMED_OUT').length,
-    maxVisibleLockWaits: maximum('visibleLockWaits'), maxPoolPending: maximum('poolPending') }, contentionAfter: after,
+  ...contentionMetrics,
   operations: operations.map(operation => ({ name: operation.name, ...summary(operation.times), errors: operation.errors })),
   engine,
 }, null, 2))
 if (errors || engine?.errors) process.exitCode = 1
+
+if (process.argv.includes('--reservations')) {
+  const inventory = '/api/v1/inventory' + scope
+  const inbound = '/api/v1/inbound' + scope
+  const run = 'PH19-BENCH-' + crypto.randomUUID().toUpperCase()
+  const quantity = String(concurrency)
+  const creationDate = new Date().toISOString().slice(0, 10)
+  function post(path, body, headers) { return api(inbound + path, { method: 'POST', body, headers }) }
+  async function find(path, predicate) {
+    const result = (await get(inbound + path)).items.find(predicate)
+    if (!result) throw new Error(`Expected synthetic fixture record from ${path.split('?')[0]}.`)
+    return result
+  }
+  const supplier = await find('suppliers?q=VENDOR', row => row.code === 'VENDOR')
+  const item = await find('items?q=LIVE-SKU', row => row.code === 'LIVE-SKU')
+  const receiving = await find('location-profiles', row => row.kind === 'RECEIVING')
+  const purchase = await post('purchase-orders', { code: run, supplierId: supplier.id, expectedDate: creationDate,
+    lines: [{ itemId: item.id, uom: 'EA', quantity, schedules: [{ date: creationDate, quantity }] }] })
+  const line = await find(`purchase-order-lines?q=${purchase.id}`, row => row.purchase_order_id === purchase.id)
+  const receipt = await post('receipts', { code: run, poId: purchase.id, receivingLocationId: receiving.location_id })
+  const stock = await post(`receipts/${receipt.id}/scan`, { poLineId: line.id, scan: item.code, uom: 'EA', quantity,
+    lpnCode: run, lpnKind: 'LOOSE', damaged: false }, { 'Idempotency-Key': crypto.randomUUID() })
+  if (stock.disposition === 'QUARANTINE') {
+    const inspection = await find(`inspections?q=${receipt.id}`, row => row.receipt_id === receipt.id)
+    await post(`inspections/${inspection.id}/resolve`, { outcome: 'PASSED', notes: 'Synthetic benchmark receipt inspection' },
+      { 'If-Match': `"${inspection.version}"` })
+  }
+  const recorded = await find(`receipts?q=${run}`, row => row.id === receipt.id)
+  await post(`receipts/${receipt.id}/complete`, undefined, { 'If-Match': `"${recorded.version}"` })
+  const plan = await post('putaway-requests', { balanceId: stock.balance_id })
+  if (!plan.task_id || !plan.destination_location_id) throw new Error('No eligible storage for the benchmark receipt.')
+  const location = await get(inventory + 'stock-locations/' + plan.destination_location_id)
+  const startedTask = await post(`putaway-tasks/${plan.task_id}/start`, undefined, { 'If-Match': '"0"' })
+  await post(`putaway-tasks/${plan.task_id}/confirm`, { lpn: run, destination: location.code },
+    { 'If-Match': `"${startedTask.version}"` })
+  const stocked = await get(inventory + 'availability?q=' + encodeURIComponent(run))
+  const position = stocked.items.find(row => row.lpn_code === run && Number(row.allocatable_quantity) === concurrency)
+  if (!position) throw new Error('The synthetic receipt did not yield the expected available stock.')
+  const transactions = inventory + 'transactions?q=' + encodeURIComponent(run) + '&size=1'
+  const ledgerBefore = (await get(transactions)).totalElements
+  const idPattern = /^[1-9][0-9]{0,18}$/
+  if (![position.id, position.item_id].every(value => idPattern.test(value))) throw new Error('Invalid synthetic stock reference.')
+  const demandIds = []
+  for (let index = 0; index < concurrency; index++) {
+    const demand = await api(inventory + 'demands', { method: 'POST', body: {
+      itemId: position.item_id, quantity: '1', source: 'INTERNAL', reference: `${run}-${index}`,
+    } })
+    if (!idPattern.test(demand.id)) throw new Error('Invalid benchmark demand reference.')
+    demandIds.push(demand.id)
+  }
+  const latency = { reserve: [], release: [] }
+  const issues = []
+  let completed = 0
+  async function timed(operation, work) {
+    const start = performance.now()
+    try { return await work() } finally { latency[operation].push(performance.now() - start) }
+  }
+  async function reserveAndRelease(demandId) {
+    for (let round = 0; round < 100 && issues.length === 0; round++) {
+      try {
+        const result = await timed('reserve', () => api(inventory + 'reservations', { method: 'POST',
+          headers: { 'Idempotency-Key': crypto.randomUUID() }, body: { demandId, balanceId: position.id, quantity: '1',
+            allowPartial: false, expiresAt: new Date(Date.now() + 600_000).toISOString() } }))
+        if (!idPattern.test(result.id) || !/^[0-9]+$/.test(result.version) || Number(result.reserved_quantity) !== 1) {
+          throw new Error('Unexpected reservation response.')
+        }
+        const closed = await timed('release', () => api(inventory + `reservations/${result.id}/release`, { method: 'POST',
+          headers: { 'If-Match': `"${result.version}"` } }))
+        if (closed.status !== 'RELEASED') throw new Error('Reservation did not close.')
+        completed++
+      } catch (error) {
+        issues.push(error.message)
+      }
+    }
+  }
+  const { elapsed: writeMs, ...writeContention } = await measure(() => Promise.all(demandIds.map(reserveAndRelease)))
+  const after = await get(inventory + 'details/' + position.id)
+  const active = await get(inventory + 'reservations?status=ACTIVE&q=' + encodeURIComponent(run))
+  const released = await get(inventory + 'reservations?status=RELEASED&q=' + encodeURIComponent(run) + '&size=1')
+  const ledgerAfter = (await get(transactions)).totalElements
+  const conserved = ['quantity', 'held_quantity', 'reserved_quantity', 'allocatable_quantity'].every(field =>
+    position[field] != null && position[field] === after[field]) && active.totalElements === 0
+    && released.totalElements === completed && ledgerBefore > 0 && ledgerBefore === ledgerAfter
+  const attempted = latency.reserve.length + latency.release.length
+  console.log(JSON.stringify({ dataset: 'synthetic acceptance fixture', workload: 'two demands against one balance', concurrency,
+    completedPairs: completed, attempted, issues, errorRatePercent: Number((100 * issues.length / attempted).toFixed(2)),
+    requestsPerSecond: Number((attempted * 1000 / writeMs).toFixed(2)), stockConserved: conserved,
+    activeReservationsAfter: active.totalElements, releasedReservations: released.totalElements,
+    stockLedgerEntriesBefore: ledgerBefore, stockLedgerEntriesAfter: ledgerAfter,
+    reserve: latency.reserve.length && summary(latency.reserve), release: latency.release.length && summary(latency.release),
+    ...writeContention,
+  }, null, 2))
+  if (!conserved || completed !== 200 || issues.length) process.exitCode = 1
+}

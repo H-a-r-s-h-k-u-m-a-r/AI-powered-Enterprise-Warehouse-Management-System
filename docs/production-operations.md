@@ -36,6 +36,8 @@ On 2026-11-30 IST the V72 drill with the scheduler fixture produced 9,447,285 by
 
 The continuation's V74 drill wrote 10,003,192 bytes in 14,130 ms and restored the archive in 36,483 ms. The catalog, scoped scheduler result, correlation ID and ordered Flyway checksums matched. The same restored B-tree passed `amcheck`. Both temporary databases and the archive were removed.
 
+On 2026-12-06 IST the V77 drill wrote 11,157,240 bytes in 5,904 ms and restored them in 19,528 ms. The restored catalog scope, scheduler evidence, migration history and selected B-tree passed. Both disposable databases were removed. The development database remained at V70.
+
 ## Maintenance and retention
 
 1. Record the planned scope, owner, start, end and approved change. Use the Console maintenance windows to prevent new scheduled work within the affected scope.
@@ -83,7 +85,7 @@ The local API uses a signed JWT in the Authorization header, with a fixed issuer
 
 Rate and response limits vary by module. Copilot, Workbench, Integrator and Automation have explicit limits for their own interfaces. A deployment-wide request budget and proxy/browser security policy still need a deployment-specific review.
 
-The metrics endpoint is an authenticated aggregate JSON read. Actuator exports health only. It introduces no Prometheus listener or scrape service and does not label metrics with tenant, warehouse or entity IDs. The V73 regression reached Spring's URI tag limit for `http.server.requests`. The endpoint's HTTP totals can omit routes after that limit. Treat the current fields as process observations until a URI-independent aggregate is verified. Prometheus export, separate operational retention reviews and representative write workloads remain open.
+The metrics endpoint is an authenticated aggregate JSON read. Actuator exports health only. A process timer records each completed servlet request separately from Spring's route-tagged timer. It has two outcomes for non-errors and HTTP errors, with no URI, tenant, warehouse or entity labels. A signed V77 regression reduced Spring's URI limit to four. The process counter still recorded all eight intervening requests, including the unauthorized request. The counts reset when the process restarts. Prometheus export and separate operational retention reviews remain open.
 
 ### Dependency findings
 
@@ -135,7 +137,9 @@ On 2026-12-06 IST, the V76 benchmark used the same seven reads and two concurren
 | Scheduler executions | 31.03 | 51.50 |
 | Integration deliveries | 34.20 | 51.27 |
 
-To repeat the benchmark, run the signed receiving-to-dispatch browser scenario with the controlled delivery worker and receiver. Keep the isolated services and fixture running for the benchmark, set `WAREHOUSE_BENCHMARK_ORIGIN` to the test Vite origin and supply the verification bearer in `WAREHOUSE_TEST_ADMIN_TOKEN`. The script checks the database, exact fixture marker and populated read collections before sampling. `--engine` uses the isolated engine port and internal bearer already present in the verification process. Stop workers and remove their fixture after collecting the results. Repeatable benchmarks for mutation throughput and higher contention remain open.
+To repeat the benchmark, run the signed receiving-to-dispatch browser scenario with the controlled delivery worker and receiver. Keep the isolated services and fixture running for the benchmark, set `WAREHOUSE_BENCHMARK_ORIGIN` to the test Vite origin and supply the verification bearer in `WAREHOUSE_TEST_ADMIN_TOKEN`. The script checks the database, exact fixture marker and populated read collections before sampling. `--engine` uses the isolated engine port and internal bearer already present in the verification process. Stop workers and remove their fixture after collecting the results.
+
+The V77 mixed read run on 2026-12-06 IST reported 70.06 requests per second across 210 signed reads with a 26.60 ms median, 45.65 ms P95 and 59.89 ms pooled P99. No requests failed. Five in-flight snapshots showed zero visible lock waits and zero pending pool requests. Per-route samples remain at 30. The 30 loopback parser calls completed with a 4.00 ms median and 8.94 ms P95 and zero errors.
 
 ### Signed workflow write samples
 
@@ -153,6 +157,21 @@ Set `WAREHOUSE_E2E_WRITE_SAMPLES=true` in the isolated authenticated Edge run to
 The shipment delivery reached acknowledged status after 1,057.07 ms including browser navigation and polling. This run did not sample a direct task assignment write. Use the separate read baseline for task queue latency. These samples provide individual operation durations. Sustained write throughput, tail latency and contention under competing write workloads still require larger controlled runs.
 
 The 2026-12-06 IST V76 workflow recorded eight successful responses. Outbound eligibility took 162.11 ms, the two wave previews took 120.97 and 295.87 ms, and the two wave releases with reservations took 237.21 and 443.75 ms. Shipment confirmation took 239.26 ms, integration subscription took 22.70 ms, and scheduler enqueue took 25.15 ms. End-to-end delivery acknowledgement took 1,235.61 ms including navigation and polling.
+
+The V77 workflow recorded ten successful responses. Outbound eligibility took 261.17 ms, wave previews took 80.15 and 263.50 ms, and wave releases took 230.30 and 381.11 ms. Task claim took 64.33 ms, task start took 53.23 ms and shipment confirmation took 224.48 ms. Integration subscription took 58.08 ms and scheduler enqueue took 53.56 ms. Acknowledgement took 1,274.32 ms including browser navigation and polling.
+
+### Same-balance reservation workload
+
+Run `node scripts/benchmark-warehouse-reads.mjs --engine --reservations` with the same signed receiving-to-dispatch fixture and test services. `--reservations` places two synthetic units through purchase order, receiving, quality inspection and putaway. Setup reads and writes are excluded from timing. Two clients then make 100 reserve-and-release pairs each against one stored balance. Each demand and reservation uses its normal API and the script stops issuing new pairs after an error. It verifies active and released reservation counts, before-and-after stock positions and stock ledger entries. Cleanup removes the synthetic tenant after the workers stop.
+
+On 2026-12-06 IST the V77 run completed 400 writes at 60.17 requests per second with zero errors. Thirteen in-flight snapshots saw at most one visible PostgreSQL lock wait and no pending pool requests or database timeouts. The backend working set measured 378.1 MiB before the combined benchmark and 389.4 MiB afterward. All 200 reservations were released and the balance retained two units and three preceding stock ledger entries.
+
+| Operation | Samples | Median ms | P95 ms | P99 ms |
+| --- | ---: | ---: | ---: | ---: |
+| Reserve | 200 | 33.90 | 70.10 | 87.33 |
+| Release | 200 | 24.26 | 48.69 | 64.93 |
+
+The result applies to one synthetic balance, two clients and the local test stack. Sustained mixed writes across wave allocation, picking, shipping, scheduler and integration flows still need workload-specific evidence.
 
 ### Workbench timeout investigation
 

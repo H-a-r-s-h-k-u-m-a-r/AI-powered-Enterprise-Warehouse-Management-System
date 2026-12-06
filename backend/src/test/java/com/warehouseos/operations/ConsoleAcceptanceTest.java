@@ -61,6 +61,7 @@ class ConsoleAcceptanceTest {
     @Autowired OutboxWorker delivery;
     @Autowired InboundProcessing inbound;
     @Autowired InboundMailbox mailbox;
+    @Autowired io.micrometer.core.instrument.MeterRegistry meters;
     @Autowired org.springframework.context.ApplicationContext context;
     private final HttpClient http=HttpClient.newHttpClient();
     private long tenant,warehouse,company,role;
@@ -78,6 +79,7 @@ class ConsoleAcceptanceTest {
         registry.add("spring.flyway.url",()->url);
         registry.add("spring.datasource.hikari.maximum-pool-size",()->3);
         registry.add("warehouse.operations.worker-enabled",()->false);
+        registry.add("management.metrics.web.server.max-uri-tags",()->4);
         registry.add("WAREHOUSE_ENDPOINT_ACCEPTANCE",()->"http://127.0.0.1:"+receiver.getAddress().getPort()+"/receive");
         registry.add("WAREHOUSE_ENDPOINT_REJECTED",()->"http://localhost:"+receiver.getAddress().getPort()+"/receive");
     }
@@ -763,6 +765,26 @@ class ConsoleAcceptanceTest {
                 .GET().build();
         assertThat(http.send(untrustedOrigin,HttpResponse.BodyHandlers.discarding()).headers()
                 .firstValue("Access-Control-Allow-Origin")).isEmpty();
+    }
+
+    @Test
+    void countsCompletedRequestsEvenWhenRouteMetricsReachTheirTagLimit() throws Exception {
+        String endpoint="/api/v1/operations/instance/summary";
+        var before=request("GET",endpoint,null,null,null,200);
+        for (String path : List.of("/actuator/health", "/api/v1/me", "/api/v1/me/warehouses",
+                "/api/v1/tenants", "/api/v1/iam/roles", "/api/v1/iam/users")) {
+            request("GET",path,null,null,null,200);
+        }
+        assertThat(call("GET",endpoint,null,null,null,"").statusCode()).isEqualTo(401);
+        var after=request("GET",endpoint,null,null,null,200);
+        assertThat(after.path("http_requests").asLong() - before.path("http_requests").asLong()).isEqualTo(8);
+        assertThat(after.path("http_errors").asLong() - before.path("http_errors").asLong()).isEqualTo(1);
+        assertThat(after.path("http_mean_ms").asDouble()).isPositive();
+        assertThat(meters.find("http.server.requests").timers().stream().map(timer -> timer.getId().getTag("uri")).distinct())
+                .hasSize(4);
+        assertThat(meters.find("warehouse.http.requests").timers())
+                .hasSize(2)
+                .allSatisfy(timer -> assertThat(timer.getId().getTags()).hasSize(1));
     }
 
     @Test
