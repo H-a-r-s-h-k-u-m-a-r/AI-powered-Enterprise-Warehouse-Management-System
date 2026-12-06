@@ -397,6 +397,23 @@ class EnterpriseFoundationTest {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "WAREHOUSE_TEST_VIEWER_TOKEN", matches = ".+")
+    void findsIamRolesByLiteralCodeOrNameBeforePaginating() throws Exception {
+        String roles = API + "/iam/roles";
+        var code = json(call("GET", roles + "?size=1&q=warehouse_viewer", null), 200);
+        assertThat(code.getLong("totalElements")).isEqualTo(1);
+        assertThat(code.getJSONArray("items").getJSONObject(0).getString("code")).isEqualTo("WAREHOUSE_VIEWER");
+        assertThat(json(call("GET", roles + "?size=1&page=1&q=warehouse_viewer", null), 200)
+                .getJSONArray("items").length()).isZero();
+        var name = json(call("GET", roles + "?q=Warehouse%20Viewer", null), 200);
+        assertThat(name.getJSONArray("items").toString()).contains("WAREHOUSE_VIEWER");
+        assertThat(json(call("GET", roles + "?q=WAREHOUSE%25VIEWER", null), 200)
+                .getLong("totalElements")).isZero();
+        assertThat(authenticated("GET", roles + "?q=warehouse_viewer", null, System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN"), null)
+                .statusCode()).isEqualTo(403);
+    }
+
+    @Test
     void rejectsAnAccessTokenWithAnInvalidSignature() throws Exception {
         int start = adminToken.lastIndexOf('.') + 1;
         String tampered = adminToken.substring(0, start) + (adminToken.charAt(start) == 'A' ? 'B' : 'A')

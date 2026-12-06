@@ -49,6 +49,15 @@ DELETE FROM iam.role_master r WHERE r.code ~ '^E2E_[A-F0-9]{8}$'
     AND :'demo_code'=''
     AND r.name IN ('Browser operator','Browser auditor') AND NOT r.system_role AND r.scope='WAREHOUSE'
     AND NOT EXISTS (SELECT 1 FROM iam.user_role grant_record WHERE grant_record.role_id=r.id);
+DELETE FROM iam.role_master r WHERE r.code ~ '^APPROVER_[A-F0-9]{8}$'
+    AND :'demo_code'=''
+    AND r.name='Inventory approver' AND NOT r.system_role AND r.scope='TENANT'
+    AND NOT EXISTS (SELECT 1 FROM iam.user_role grant_record WHERE grant_record.role_id=r.id)
+    AND ARRAY (
+        SELECT permission.code::text FROM iam.role_permission link
+        JOIN iam.permission_master permission ON permission.id=link.permission_id
+        WHERE link.role_id=r.id ORDER BY permission.code
+    ) = ARRAY['inventory.approve'];
 DO $automation$
 DECLARE
     fixture_table regclass;

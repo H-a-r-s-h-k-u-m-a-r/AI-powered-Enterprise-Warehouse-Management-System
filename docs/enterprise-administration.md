@@ -89,4 +89,6 @@ Transitions use the draft's own version as `If-Match`. Creation and transitions 
 
 Open **Administration** and select an authorized warehouse. **Effective configuration** shows inherited values, local revisions and the publishing form for authorized operators. **Policy history** reads the domain versions. **Maintenance status** shows the warehouse's Console records. **System and database health** requires the global operations grant and shows aggregate API, connection-pool, lock and index evidence. Access management and audit history open the existing secured workspaces.
 
+In **User administration**, open **Manage grants** and search for a role by name or code. The results are paginated. Each option shows the role code and scope, which helps distinguish roles with the same display name.
+
 Copilot can read effective operational settings, policy revisions, maintenance windows and aggregate instance health. These are fixed read-only tools. Policy questions require a named family, such as **Show shipping policy history**. Its link opens the corresponding family in Administration. The policy read requires both the administration grant and the domain read grant. Instance evidence requires the global `operations.instance.read` grant regardless of the selected Copilot warehouse. [Copilot operations tools](copilot.md)

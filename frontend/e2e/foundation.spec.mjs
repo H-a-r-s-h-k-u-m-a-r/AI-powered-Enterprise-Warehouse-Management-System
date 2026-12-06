@@ -37,6 +37,18 @@ const test = base.extend({
     }
     finally { await authenticated.dispose() }
   },
+  viewerCatalog: [async ({ browser, baseURL, protectedApi }, use) => {
+    const context = await browser.newContext({ baseURL })
+    const catalog = { context, records: [], grantPath: undefined }
+    try {
+      await use(catalog)
+    } finally {
+      try {
+        if (catalog.grantPath) expect((await protectedApi.delete(catalog.grantPath)).status()).toBe(204)
+        await removeFixtures(protectedApi, catalog.records)
+      } finally { await context.close() }
+    }
+  }, { timeout: 120_000 }],
 })
 
 function fixture() {
@@ -254,17 +266,16 @@ test('opens IAM and audit pages and protects routes after logout', async ({ page
   }
 })
 
-test('scopes the warehouse picker and hides restricted actions for a real viewer', async ({ page, browser, baseURL,
+test('scopes the warehouse picker and hides restricted actions for a real viewer', async ({ page, viewerCatalog,
   protectedApi: request }) => {
+  test.setTimeout(360_000)
   const subject = process.env.WAREHOUSE_E2E_VIEWER_SUBJECT
   const username = process.env.WAREHOUSE_E2E_VIEWER_USERNAME
   const password = process.env.WAREHOUSE_E2E_VIEWER_PASSWORD
   test.skip(!subject || !username || !password, 'Provide a dedicated Keycloak viewer and its IAM subject.')
-  const records = []
-  let grantPath
+  const { records, context } = viewerCatalog
   const key = fixture()
-  const context = await browser.newContext({ baseURL })
-  try {
+  await test.step('Grant the signed viewer only one warehouse and verify route restrictions', async () => {
     const tenant = await createFixture(request, records, '/api/v1/tenants', key, 'Viewer tenant')
     const company = await createFixture(request, records, '/api/v1/tenants/' + tenant + '/companies', 'CO', 'Company')
     const warehouses = '/api/v1/companies/' + company + '/warehouses'
@@ -278,17 +289,26 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
     await page.getByRole('link', { name: 'Identity and access' }).click()
     const user = page.getByRole('row').filter({ has: page.getByRole('cell', { name: subject, exact: true }) })
     await user.getByRole('button', { name: 'Manage grants' }).click()
-    await page.getByLabel('Role', { exact: true }).selectOption({ label: 'Warehouse viewer (WAREHOUSE)' })
+    await page.getByLabel('Search roles by name or code').fill('WAREHOUSE_VIEWER')
+    await page.getByRole('button', { name: 'Find roles' }).click()
+    const choices = page.getByLabel('Role', { exact: true })
+    const viewerRole = choices.getByRole('option', { name: 'Warehouse viewer (WAREHOUSE) · WAREHOUSE_VIEWER', exact: true })
+    await expect(viewerRole).toHaveCount(1)
+    await choices.selectOption({ label: 'Warehouse viewer (WAREHOUSE) · WAREHOUSE_VIEWER' })
     await page.getByLabel('Warehouse ID').fill(permitted)
     const grant = page.waitForResponse(response => response.request().method() === 'POST'
       && new URL(response.url()).pathname.endsWith('/grants'))
     await page.getByRole('button', { name: 'Grant role' }).click()
     const response = await grant
     expect(response.status()).toBe(201)
-    grantPath = new URL(response.url()).pathname + '/' + (await response.json()).id
+    viewerCatalog.grantPath = new URL(response.url()).pathname + '/' + (await response.json()).id
 
     const viewer = await context.newPage()
     await signIn(viewer, username, password)
+    const openAsViewer = path => viewer.evaluate(destination => {
+      window.history.pushState(null, '', destination)
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    }, path)
     const navigation = viewer.getByRole('navigation', { name: 'Application', exact: true })
     await expect(navigation.getByRole('link', { name: 'Identity and access' })).toHaveCount(0)
     await expect(navigation.getByRole('link', { name: 'Audit history' })).toHaveCount(0)
@@ -300,65 +320,61 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
     await expect(viewer.getByRole('heading', { name: 'Zones', exact: true })).toBeVisible()
     await expect(viewer.getByText('No zones in this scope yet.')).toBeVisible()
     await expect(viewer.getByRole('button', { name: '+ Add zone', exact: true })).toHaveCount(0)
-    await viewer.goto('/catalog?scope=' + [tenant, company, restricted].join(','))
+    await viewer.goto('/catalog?scope=' + [tenant, company, restricted].join(','), { waitUntil: 'commit', timeout: 30_000 })
     await expect(viewer.getByRole('alert')).toHaveText('This identity lacks the required permission.')
     await navigation.getByRole('link', { name: 'Master data' }).click()
     await expect(viewer.getByRole('heading', { name: 'Item Master', exact: true })).toBeVisible()
     await expect(viewer.getByLabel('Item view')).toHaveValue(permitted)
     await expect(viewer.getByRole('button', { name: 'Add item', exact: true })).toHaveCount(0)
     await expect(viewer.getByRole('link', { name: 'Suppliers', exact: true })).toHaveCount(0)
-    await viewer.goto('/master/items?tenant=' + tenant + '&warehouse=' + restricted)
+    await openAsViewer('/master/items?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('Choose an authorized warehouse.')).toBeVisible()
-    await viewer.goto('/inbound/purchase-orders?tenant=' + tenant + '&warehouse=' + permitted)
+    await openAsViewer('/inbound/purchase-orders?tenant=' + tenant + '&warehouse=' + permitted)
     await expect(viewer.getByRole('heading', { name: 'Purchase Orders' })).toBeVisible()
     await expect(viewer.getByText('No records in this view.')).toBeVisible()
     await expect(viewer.getByRole('button', { name: 'Create purchase order' })).toHaveCount(0)
-    await viewer.goto('/inbound/inventory-balances?tenant=' + tenant + '&warehouse=' + restricted)
+    await openAsViewer('/inbound/inventory-balances?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
-    await viewer.goto('/inventory/adjustments?tenant=' + tenant + '&warehouse=' + permitted)
+    await openAsViewer('/inventory/adjustments?tenant=' + tenant + '&warehouse=' + permitted)
     await expect(viewer.getByRole('heading', { name: 'Inventory Adjustments' })).toBeVisible()
     await expect(viewer.getByText('No records in this view.')).toBeVisible()
     await expect(viewer.getByRole('button', { name: 'Request adjustment', exact: true })).toHaveCount(0)
-    await viewer.goto('/inventory/details?tenant=' + tenant + '&warehouse=' + restricted)
+    await openAsViewer('/inventory/details?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
-    await viewer.goto('/outbound/orders?tenant=' + tenant + '&warehouse=' + permitted)
+    await openAsViewer('/outbound/orders?tenant=' + tenant + '&warehouse=' + permitted)
     await expect(viewer.getByRole('heading', { name: 'Order Management' })).toBeVisible()
     await expect(viewer.getByRole('button', { name: 'Create order', exact: true })).toHaveCount(0)
-    await viewer.goto('/outbound/planner?tenant=' + tenant + '&warehouse=' + permitted)
+    await openAsViewer('/outbound/planner?tenant=' + tenant + '&warehouse=' + permitted)
     await expect(viewer.getByRole('heading', { name: 'Outbound Planner' })).toBeVisible()
     await expect(viewer.getByRole('button', { name: 'Evaluate selected orders', exact: true })).toHaveCount(0)
-    await viewer.goto('/outbound/planner?tenant=' + tenant + '&warehouse=' + restricted)
+    await openAsViewer('/outbound/planner?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
-    await viewer.goto('/outbound/waves/waves?tenant=' + tenant + '&warehouse=' + permitted)
+    await openAsViewer('/outbound/waves/waves?tenant=' + tenant + '&warehouse=' + permitted)
     await expect(viewer.getByRole('heading', { name: 'Wave Details' })).toBeVisible()
     await expect(viewer.getByText('No records in this view.')).toBeVisible()
     await expect(viewer.getByRole('button', { name: 'Create empty wave' })).toHaveCount(0)
-    await viewer.goto('/outbound/waves/release?tenant=' + tenant + '&warehouse=' + restricted)
+    await openAsViewer('/outbound/waves/release?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
-    await viewer.goto('/execution/labels?tenant=' + tenant + '&warehouse=' + permitted)
+    await openAsViewer('/execution/labels?tenant=' + tenant + '&warehouse=' + permitted)
     await expect(viewer.getByRole('heading', { name: 'Label Management', exact: true })).toBeVisible()
     await expect(viewer.getByRole('button', { name: 'Generate carton label' })).toHaveCount(0)
-    await viewer.goto('/execution/rf-picking?tenant=' + tenant + '&warehouse=' + restricted)
+    await openAsViewer('/execution/rf-picking?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
-    await viewer.goto('/shipping/shipments?tenant=' + tenant + '&warehouse=' + permitted)
+    await openAsViewer('/shipping/shipments?tenant=' + tenant + '&warehouse=' + permitted)
     await expect(viewer.getByRole('heading', { name: 'Shipment Planner', exact: true })).toBeVisible()
     await expect(viewer.getByRole('button', { name: 'Create shipment', exact: true })).toHaveCount(0)
     await expect(viewer.getByRole('link', { name: 'Shipping Diagnostics' })).toHaveCount(0)
-    await viewer.goto('/shipping/dispatch?tenant=' + tenant + '&warehouse=' + restricted)
+    await openAsViewer('/shipping/dispatch?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
-    await viewer.goto('/console/jobs?tenant=' + tenant + '&warehouse=' + permitted)
+    await openAsViewer('/console/jobs?tenant=' + tenant + '&warehouse=' + permitted)
     await expect(viewer.getByRole('heading', { name: 'Job Definitions' })).toBeVisible()
     await expect(viewer.getByRole('button', { name: 'Create job', exact: true })).toHaveCount(0)
-    await viewer.goto('/integrator/inbound?tenant=' + tenant + '&warehouse=' + permitted)
+    await openAsViewer('/integrator/inbound?tenant=' + tenant + '&warehouse=' + permitted)
     await expect(viewer.getByRole('heading', { name: 'Inbound Transactions' })).toBeVisible()
     await expect(viewer.getByRole('link', { name: 'Payload Viewer', exact: true })).toHaveCount(0)
-    await viewer.goto('/console/jobs?tenant=' + tenant + '&warehouse=' + restricted)
+    await openAsViewer('/console/jobs?tenant=' + tenant + '&warehouse=' + restricted)
     await expect(viewer.getByText('This view is unavailable in the selected warehouse.')).toBeVisible()
-  } finally {
-    await context.close()
-    if (grantPath) expect((await request.delete(grantPath)).status()).toBe(204)
-    await removeFixtures(request, records)
-  }
+  })
 })
 
 test('receives, allocates, picks, packs, ships and dispatches real stock through authenticated workflows', async ({ page, protectedApi: request }) => {

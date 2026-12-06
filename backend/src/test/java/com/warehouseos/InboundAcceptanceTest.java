@@ -72,7 +72,7 @@ class InboundAcceptanceTest {
     private final ArrayList<String> catalog = new ArrayList<>();
     private final ArrayList<Long> tenants = new ArrayList<>();
     private final ArrayList<String> recoveryGrants = new ArrayList<>();
-    private final ArrayList<Long> recoveryRoles = new ArrayList<>();
+    private final ArrayList<Long> fixtureRoles = new ArrayList<>();
     private final String token = System.getenv("WAREHOUSE_TEST_ADMIN_TOKEN");
 
     record Fixture(String path, long tenant, long warehouse, long zone) {}
@@ -2451,6 +2451,7 @@ class InboundAcceptanceTest {
         String code = "APPROVER_" + UUID.randomUUID().toString().substring(0,8).toUpperCase(Locale.ROOT);
         long role = json(call("POST", "/api/v1/iam/roles", Map.of("code", code, "name", "Inventory approver",
                 "scope", "TENANT", "permissions", List.of("inventory.approve")), null, null), 201).getLong("id");
+        fixtureRoles.add(role);
         String grants = "/api/v1/iam/users/" + user + "/grants";
         return grants + "/" + json(call("POST", grants, Map.of("roleId", role, "tenantId", fixture.tenant), null, null),
                 201).getString("id");
@@ -2586,7 +2587,7 @@ class InboundAcceptanceTest {
                 owner.setAutoCommit(false);
                 for (long tenant : tenants) purge(owner, tenant);
                 try (var delete=owner.prepareStatement("DELETE FROM iam.role_master WHERE id=?")) {
-                    for (long role:recoveryRoles) { delete.setLong(1,role);delete.executeUpdate(); }
+                    for (long role:fixtureRoles) { delete.setLong(1,role);delete.executeUpdate(); }
                 }
                 owner.commit();
             }
@@ -2703,7 +2704,7 @@ class InboundAcceptanceTest {
             long role=json(call("POST","/api/v1/iam/roles",Map.of("code","SHIP_RECOVERY_"+fixture.warehouse(),"name","Shipment recovery reviewer",
                     "scope","WAREHOUSE","permissions",List.of("recovery.read","recovery.approve","support.read","support.evidence",
                             "integration.read","integration.replay","integration.dead_letter","shipping.read")),null,null),201).getLong("id");
-            recoveryRoles.add(role);
+            fixtureRoles.add(role);
             String grant="/api/v1/iam/users/"+person+"/grants";
             long grantId=json(call("POST",grant,Map.of("roleId",role,"tenantId",fixture.tenant(),"warehouseId",fixture.warehouse()),null,null),201).getLong("id");
             recoveryGrants.add(grant+"/"+grantId);

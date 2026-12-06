@@ -54,9 +54,14 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
   const path = identity + '/users/' + user.id + '/grants'
   const [revision, reload] = useState(0)
   const [roleId, chooseRole] = useState('')
+  const [roleSearch, setRoleSearch] = useState('')
+  const [roleQuery, setRoleQuery] = useState('')
+  const [rolePage, setRolePage] = useState(0)
   const [error, setError] = useState('')
   const [working, setWorking] = useState(false)
-  const roles = useResource<ResultPage<Role>>(identity + '/roles?size=100')
+  const roles = useResource<ResultPage<Role>>(
+    identity + '/roles?size=50&page=' + rolePage + '&q=' + encodeURIComponent(roleQuery),
+  )
   const result = useResource<Grant[]>(path, revision)
   const scope = roles?.data?.items.find(role => role.id === roleId)?.scope
 
@@ -86,12 +91,24 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
         Revoke
       </button>
     </li>)}</ul>
+    <form onSubmit={event => {
+      event.preventDefault()
+      setRoleQuery(roleSearch.trim())
+      setRolePage(0)
+      chooseRole('')
+    }}>
+      <label htmlFor="grant-role-search">Search roles by name or code</label>
+      <input id="grant-role-search" value={roleSearch} onChange={event => setRoleSearch(event.target.value)}
+        type="search" maxLength={120} disabled={working} />
+      <button type="submit" disabled={working}>Find roles</button>
+    </form>
+    {roles?.data?.items.length === 0 && <p>No matching roles.</p>}
     <form aria-labelledby="grant-title" onSubmit={assign}>
       <fieldset disabled={working || !roles?.data}>
         <label htmlFor="grant-role">Role</label>
         <select id="grant-role" value={roleId} required onChange={event => chooseRole(event.target.value)}>
           <option value="">Select role</option>
-          {roles?.data?.items.map(role => <option key={role.id} value={role.id}>{role.name} ({role.scope})</option>)}
+          {roles?.data?.items.map(role => <option key={role.id} value={role.id}>{role.name} ({role.scope}) · {role.code}</option>)}
         </select>
         {scope === 'TENANT' && <><label htmlFor="grant-tenant">Tenant ID</label>
           <input id="grant-tenant" name="tenant" required inputMode="numeric" pattern="[1-9][0-9]{0,18}" /></>}
@@ -100,6 +117,7 @@ function Grants({ user, onClose }: { user: User; onClose: () => void }) {
         <button type="submit" className="primary" disabled={!scope}>Grant role</button>
       </fieldset>
     </form>
+    {roles?.data && <Pager {...roles.data} onPage={page => { setRolePage(page); chooseRole('') }} />}
     {(error || result?.error || roles?.error) && <p className="error-message" role="alert">
       {error || result?.error || roles?.error}</p>}
     <div className="editor-actions"><button onClick={onClose} disabled={working}>Close grants</button></div>

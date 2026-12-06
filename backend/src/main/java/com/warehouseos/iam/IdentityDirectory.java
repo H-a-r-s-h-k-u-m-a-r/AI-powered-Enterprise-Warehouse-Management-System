@@ -75,6 +75,9 @@ public class IdentityDirectory {
                        WHERE link.role_id = role.id ORDER BY permission.code) AS permissions
             FROM iam.role_master role
             """;
+    private static final String ROLE_FILTER = """
+            WHERE strpos(lower(role.code), lower(?)) > 0 OR strpos(lower(role.name), lower(?)) > 0
+            """;
     private static final String GRANT_FIELDS = """
             SELECT grant_role.id, grant_role.user_id, grant_role.role_id, role.code AS role_code,
                    grant_role.tenant_id, grant_role.warehouse_id
@@ -109,11 +112,19 @@ public class IdentityDirectory {
 
     @Transactional(readOnly = true)
     public ResultPage<Role> roles(CatalogPagination pagination) {
+        return roles(pagination, null);
+    }
+
+    @Transactional(readOnly = true)
+    public ResultPage<Role> roles(CatalogPagination pagination, String query) {
         requireAdmin();
         var page = pagination.toPageRequest();
-        var items = jdbc.query(ROLE_FIELDS + " ORDER BY role.code LIMIT ? OFFSET ?", ROLE_MAPPER,
-                page.getPageSize(), page.getOffset());
-        return ResultPage.of(items, page, count("SELECT count(*) FROM iam.role_master"));
+        String term = query == null ? "" : query.strip();
+        var items = jdbc.query(ROLE_FIELDS + ROLE_FILTER + " ORDER BY role.code LIMIT ? OFFSET ?", ROLE_MAPPER,
+                term, term, page.getPageSize(), page.getOffset());
+        long total = jdbc.queryForObject("SELECT count(*) FROM iam.role_master role " + ROLE_FILTER,
+                Long.class, term, term);
+        return ResultPage.of(items, page, total);
     }
 
     @Transactional(readOnly = true)

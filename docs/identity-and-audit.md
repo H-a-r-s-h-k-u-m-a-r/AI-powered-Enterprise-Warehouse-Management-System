@@ -58,7 +58,7 @@ Catalog and IAM routes require `Authorization: Bearer <access_token>`. Health re
 | `GET /api/v1/me/warehouses` | Paginated warehouse choices filtered by catalog read access. |
 | `GET, POST /api/v1/iam/users` | List users and bind a Keycloak subject to a profile. |
 | `PUT /api/v1/iam/users/{id}` | Change display name or enabled status. |
-| `GET, POST /api/v1/iam/roles` | List and create role definitions. |
+| `GET, POST /api/v1/iam/roles` | List and create role definitions. GET uses `page` and `size` and accepts a case-insensitive literal code or name search in `q`. |
 | `PUT /api/v1/iam/roles/{id}` | Edit a custom role's name and permissions. |
 | `GET /api/v1/iam/permissions` | List the stable permission vocabulary. |
 | `GET, POST /api/v1/iam/users/{id}/grants` | List or grant a role at its declared scope. |
