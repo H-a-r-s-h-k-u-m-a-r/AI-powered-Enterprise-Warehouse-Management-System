@@ -50,6 +50,9 @@ const poLine = lookup('poLineId', 'Purchase order line', 'purchase-order-lines')
 const balance = lookup('balanceId', 'Inventory balance', 'inventory-balances')
 const trailer = required('trailerReference', 'Trailer reference')
 
+export const putawayStrategyFields = [code, select('ordering', 'Ordering', 'PRIORITY', 'CONSOLIDATE'),
+  lines('rules', 'Zone rule', [lookup('zoneId', 'Zone', 'zones'), required('priority', 'Priority', 'quantity')], true)]
+
 const create = (label: string, permission: string, route: string, fields: Field[]): Action =>
   ({ label, permission, route, fields, match: false })
 const action = (label: string, permission: string, route: string, states: string[], fields?: Field[]): Action =>
@@ -153,8 +156,7 @@ const all: View[] = [
     filters: ['ACTIVE', 'INACTIVE'] },
   { path: 'putaway-strategies', title: 'Putaway Strategies', permission: 'putaway.read',
     columns: ['code', 'ordering', 'status', 'version'], filters: ['ACTIVE', 'INACTIVE'],
-    create: create('Configure strategy', policy, 'putaway-strategies', [code, select('ordering', 'Ordering', 'PRIORITY', 'CONSOLIDATE'),
-      lines('rules', 'Zone rule', [lookup('zoneId', 'Zone', 'zones'), required('priority', 'Priority', 'quantity')], true)]),
+    create: create('Configure strategy', policy, 'putaway-strategies', putawayStrategyFields),
     actions: [action('Deactivate strategy', policy, 'putaway-strategies/{id}/deactivate', ['ACTIVE'])],
     related: ['putaway-rules'] },
   { path: 'purchase-order-lines', title: 'Purchase Order Lines', permission: inbound,

@@ -16,11 +16,11 @@ import static com.warehouseos.inbound.OpsDatabase.*;
 
 @Service
 @Profile("local")
-class DirectedPutaway {
+public class DirectedPutaway {
     record Plan(@NotNull @Positive Long balanceId) {}
     record Command(@Size(max = 80) String lpn, @Size(max = 80) String destination, @Size(max = 500) String notes) {}
-    record Rule(@NotNull @Positive Long zoneId, @NotNull @Min(1) @Max(999) Integer priority) {}
-    record Strategy(@NotBlank @Size(max = 40) String code, @NotNull @Pattern(regexp = "PRIORITY|CONSOLIDATE") String ordering,
+    public record Rule(@NotNull @Positive Long zoneId, @NotNull @Min(1) @Max(999) Integer priority) {}
+    public record Strategy(@NotBlank @Size(max = 40) String code, @NotNull @Pattern(regexp = "PRIORITY|CONSOLIDATE") String ordering,
             @Size(max = 100) List<@NotNull @Valid Rule> rules) {}
 
     private static final String REQUEST = "putaway.putaway_request";
@@ -169,12 +169,52 @@ class DirectedPutaway {
     public Map<String, Object> strategy(long tenant, long warehouse, Strategy input) {
         var scope = lock(tenant, warehouse, POLICY_WRITE);
         if (strategy(scope) != null) throw conflict("Deactivate the current strategy before creating another.");
-        var strategy = db.insert(STRATEGY, scope, v("code", code(input.code()), "ordering", input.ordering(),
-                "status", "ACTIVE", "actor_id", db.actor()));
-        long id = number(strategy, "id");
+        validateStrategy(scope, input);
+        return install(scope, input, latestRevision(scope) + 1);
+    }
+
+    @Transactional(readOnly = true)
+    public void validateDraft(long tenant, long warehouse, Strategy input) {
+        validateStrategy(db.scope(tenant, warehouse, POLICY_WRITE), input);
+    }
+
+    @Transactional
+    public Map<String,Object> replaceStrategy(long tenant, long warehouse, String expected, Strategy input) {
+        var scope = lock(tenant, warehouse, POLICY_WRITE);
+        long revision = latestRevision(scope);
+        match(expected, revision);
+        validateStrategy(scope, input);
+        if (db.count("""
+                SELECT count(*) FROM putaway.putaway_assignment WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id AND active
+                """, scope, Map.of()) != 0) throw conflict("Complete or release active putaway assignments before replacing the strategy.");
+        var active = strategy(scope);
+        if (active != null) retire(scope, active);
+        return install(scope, input, revision + 1);
+    }
+
+    private long latestRevision(Scope scope) {
+        return db.count("""
+                SELECT coalesce(max(revision),0) FROM putaway.putaway_strategy WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                """, scope, Map.of());
+    }
+
+    private void validateStrategy(Scope scope, Strategy input) {
+        if (db.count("""
+                SELECT count(*) FROM putaway.putaway_strategy WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id AND code=:code
+                """, scope, v("code",code(input.code()))) != 0) throw conflict("Choose a new putaway strategy code.");
+        var zones = new java.util.HashSet<Long>();
         for (var rule : input.rules() == null ? List.<Rule>of() : input.rules()) {
+            if (!zones.add(rule.zoneId())) throw invalid("Select each putaway zone once.");
             db.one("SELECT id FROM facility.warehouse_zone WHERE warehouse_id = :warehouse_id AND id = :id",
                     scope, v("id", rule.zoneId()), "Zone in this warehouse");
+        }
+    }
+
+    private Map<String,Object> install(Scope scope, Strategy input, long revision) {
+        var strategy = db.insert(STRATEGY, scope, v("code", code(input.code()), "ordering", input.ordering(),
+                "status", "ACTIVE", "revision", revision, "actor_id", db.actor()));
+        long id = number(strategy, "id");
+        for (var rule : input.rules() == null ? List.<Rule>of() : input.rules()) {
             var saved = db.insert("putaway.putaway_rule", scope, v("strategy_id", id, "zone_id", rule.zoneId(),
                     "priority", rule.priority(), "status", "ACTIVE", "actor_id", db.actor()));
             db.audit("CREATE", "putaway_rule", scope, null, saved);
@@ -189,9 +229,13 @@ class DirectedPutaway {
         var before = db.find(STRATEGY, scope, id);
         match(revision, number(before, "version"));
         requireStatus(before, "ACTIVE");
+        return present(retire(scope, before));
+    }
+
+    private Map<String,Object> retire(Scope scope, Map<String,Object> before) {
         var after = db.revise(STRATEGY, scope, before, v("status", "INACTIVE"));
         db.audit("DEACTIVATE", "putaway_strategy", scope, before, after);
-        return present(after);
+        return after;
     }
 
     private Map<String, Object> strategy(Scope scope) {

@@ -40,6 +40,8 @@ On 2026-12-06 IST the V77 drill wrote 11,157,240 bytes in 5,904 ms and restored 
 
 The V78 drill on the same date wrote 11,749,371 bytes in 5,524 ms and restored them in 17,749 ms. Catalog, scope, scheduler evidence, migration history and the restored index check passed. Reconciliation found zero disposable databases after the drill.
 
+The V79 drill wrote 12,111,388 bytes in 5,172 ms and restored them in 15,749 ms. It verified the restored catalog, scope, scheduler evidence, Flyway migration history and B-tree cross-check. The drill removed its archive and disposable databases.
+
 ## Maintenance and retention
 
 1. Record the planned scope, owner, start, end and approved change. Use the Console maintenance windows to prevent new scheduled work within the affected scope.
@@ -60,6 +62,14 @@ An operator with `console.job.manage` can preview the next archive batch through
 | Failed deployment | Record the artifact checksum, last healthy configuration, Flyway version and correlated failure first. Restore a previous artifact only after verifying schema compatibility. For an incompatible database change, rehearse the approved recovery in a disposable database and obtain approval before changing service routing or database state. Keep migration repair with the migration owner. |
 | Credential rotation | Identify the consumer and the identity or provider that issued the credential. Issue the replacement through that system, store it using the approved secure setup and update only its consumers. Verify an authorized read and a rejected request with the revoked credential where the issuer supports that check. Restart only affected services in the approved window. Keycloak logout revokes the associated session. An already issued JWT can remain valid until its expiry, so use the application-side disable or revoke control when immediate access removal is required. |
 | Incident escalation | Capture the environment, affected warehouse, UTC observation time, correlation ID and fixed error codes. Check the Console, Integrator and relevant audit records before escalating to the application or database owner. Keep credentials, bearer tokens and unmasked payloads out of tickets and logs. Record decisions and supporting evidence in Support. Business recovery stays subject to the existing review and approval flow. |
+
+### Verified local operating checks
+
+The 2026-12-06 IST V79 run used a checksum-verified, isolated backend package. `start-warehouseos.ps1 -TestDatabase -Ai` verified the backend on 18082, frontend on 5174 and loopback engine on 18083. A signed request through Vite identified `warehouse_os_test` and returned the instance database status `SAMPLED`. The stop command gracefully stopped those three managed services. PostgreSQL, Keycloak, the development backend and frontend and the Oracle listener kept their original listener identities.
+
+The V79 Java suite verified that maintenance suppresses new claims and that a controlled in-flight job can finish during shutdown while another remains queued. It exercised the scoped retention preview without moving logs, instance health and aggregate authorization, and creation and acknowledgement of duplicate-suppressed `JOB_TIMED_OUT` and `MISSING_HOST_HEARTBEAT` alerts. Alert evidence came from the scheduler fixture. The operations Copilot tests read approved configuration, policy, maintenance and database evidence, rechecked permissions after revocation and rejected administrative mutations.
+
+Production deployment, load saturation, multi-node failure recovery, external alert delivery and production retention approvals remain outside these local observations. The intermittent Workbench engine timeout has no confirmed root cause. Test runs use one Edge worker and separate build directories to reduce memory pressure and avoid replacing a running JAR.
 
 First open a maintenance window to prevent new claims for the planned scope. Review active jobs and delivery attempts before shutdown. Scheduler shutdown stops new claims and lets the current handler complete and record its outcome for up to 15 seconds, or until its execution deadline if sooner. It then requests interruption and waits up to two more seconds. A handler that outlasts the wait can leave an expired claim for scheduler recovery. Review expired attempts, delivery acknowledgements and device outcomes before retrying work. The launcher uses graceful console shutdown for processes it owns.
 
@@ -104,6 +114,8 @@ On 2026-11-29 IST, the npm lockfile audit found zero known advisories in product
 | `pytest 9.0.2` | GHSA-6w46-j5rx-g56g. Moderate severity UNIX test temporary-directory handling. [Temporary directory advisory](https://github.com/advisories/GHSA-6w46-j5rx-g56g) | 9.0.3 | `9.0.3`. This is a test dependency. |
 
 On 2026-11-30 IST, the Windows Python 3.12 acceptance environment installed all 49 pins from the patched lock. `python -m pip check` succeeded and `python -m pytest -q` passed all 121 tests. Starlette's test client emitted one AnyIO deprecation warning. OSV returned zero current matches for the exact 49 pins. The project's local virtual environment was also upgraded and passed `pip check`.
+
+On 2026-12-06 IST, installed metadata matched the lock for Starlette 1.3.1, LangGraph SDK 0.4.14 and pytest 9.0.3. The recheck of all 49 pinned versions returned zero matches from OSV. This reverified the three previous package remediations against the advisory database at the time of the check. [Starlette](https://github.com/advisories/GHSA-82w8-qh3p-5jfq) [LangGraph SDK](https://github.com/advisories/GHSA-fvww-7h3r-vfhp) [pytest](https://github.com/advisories/GHSA-6w46-j5rx-g56g)
 
 ### Scheduler plan baseline
 
@@ -173,7 +185,41 @@ On 2026-12-06 IST the V77 run completed 400 writes at 60.17 requests per second 
 | Reserve | 200 | 33.90 | 70.10 | 87.33 |
 | Release | 200 | 24.26 | 48.69 | 64.93 |
 
-The result applies to one synthetic balance, two clients and the local test stack. Sustained mixed writes across wave allocation, picking, shipping, scheduler and integration flows still need workload-specific evidence.
+The result applies to one synthetic balance, two clients and the local test stack. The next benchmark measures other warehouse operations under a mixed read and write workload.
+
+### Mixed receiving-to-dispatch workload
+
+On 2026-12-06 IST, three authenticated Edge workflows used separate, disposable warehouses and a loopback integration receiver. Each window ran two bounded readers while a third client completed the business workflow. It measured 12 inventory reserve-and-release pairs per run and sampled outbound eligibility, wave planning and release, task claim, pick confirmation, packing, staging, shipment confirmation, scheduler and integration operations. Acknowledged shipment deliveries took 612.97 to 2,217.31 ms including browser navigation and polling.
+
+| Measured traffic | Requests | Median ms | P95 ms | P99 ms | Errors |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All sampled traffic | 907 | 39.31 | 96.38 | 217.91 | 0 |
+| Reads | 790 | 38.61 | 82.79 | 150.37 | 0 |
+| Writes | 117 | 41.51 | 222.23 | — | 0 |
+| Inventory reserve | 36 | 38.65 | 77.63 | — | 0 |
+| Inventory release | 36 | 21.87 | 59.87 | — | 0 |
+
+The three measured windows totalled 176.38 seconds and averaged 5.14 sampled requests per second. The other write medians were 84.44 ms for eligibility, 101.34 ms for wave preview, 194.00 ms for wave release, 40.68 ms for task claim, 141.69 ms for pick confirmation, 107.09 ms for packing, 65.65 ms for staging confirmation, 230.69 ms for shipment confirmation, 27.39 ms for scheduler enqueue and 21.22 ms for subscription. These operation samples had three or six observations each.
+
+Backend working set was 334.7 MiB before the benchmark and 313.8 MiB afterward, with an OS-reported process peak of 385 MiB. Available host memory was 742.3 MiB before the first run and 1,474.5 MiB after the three browser workers exited. One during-run host check observed 291 MiB available. Each run verified released reservations, unchanged stock during reservation, conserved allocations through picking and packing, zero unshipped balance after dispatch and acknowledged delivery. During-operation sampling returned 327 database observations with zero timeouts, visible lock waits or pending pool requests. Short waits can fall between samples. The separate same-balance workload observed one lock wait under simultaneous writes.
+
+To repeat the workload, start the isolated Edge verification environment with the local scheduler, receiver and signed identities. Run the following from the repository root in the prepared verification process. The report is generated from an ignored local log.
+
+```powershell
+$env:WAREHOUSE_E2E_MIXED_WORKLOAD = 'true'
+$workloadLog = Join-Path (Get-Location) '.local/mixed-workload.log'
+Push-Location frontend
+try {
+    npm.cmd run test:e2e -- --timeout=240000 --grep "receives, allocates, picks" --repeat-each=3 --workers=1 --max-failures=1 *> $workloadLog
+    if ($LASTEXITCODE -ne 0) { throw 'Mixed workload failed. Review the isolated run log.' }
+} finally {
+    Pop-Location
+    Remove-Item Env:WAREHOUSE_E2E_MIXED_WORKLOAD -ErrorAction SilentlyContinue
+}
+node scripts/summarize-mixed-workload.mjs $workloadLog 3
+```
+
+The benchmark pace includes browser workflows and scheduled read intervals. The mixed workload used one writer and two readers. It did not estimate saturation throughput or production tail latency. Stop the isolated worker processes and remove only the verification fixtures afterward.
 
 ### Workbench timeout investigation
 

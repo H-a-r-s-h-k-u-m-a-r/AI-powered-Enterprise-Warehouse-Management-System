@@ -36,7 +36,7 @@ public class WaveSettings {
             @Size(max=24) String orderType,@Size(max=60) String route,@Size(max=60) String eventCode,@Size(max=60) String destination,
             @Size(max=16) String priority,LocalDate requestedShipDate,LocalDate lateShipDate,
             @NotNull @Min(-365) @Max(365) Integer startDays,@NotNull @Min(-365) @Max(365) Integer endDays) {}
-    record Location(@NotNull Boolean pickFace,@NotNull @Min(1) @Max(999) Integer strategyPriority) {}
+    public record Location(@NotNull Boolean pickFace,@NotNull @Min(1) @Max(999) Integer strategyPriority) {}
 
     private final WaveData data;
 
@@ -121,10 +121,7 @@ public class WaveSettings {
     @Transactional
     public Map<String,Object> location(long tenant,long warehouse,long location,String version,Location input) {
         var scope=data.locked(tenant,warehouse,SETTINGS);
-        if (data.db.count("""
-                SELECT count(*) FROM config.location_profile WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
-                    AND location_id=:id AND kind='STORAGE' AND status='ACTIVE'
-                """,scope,v("id",location))!=1) throw invalid("Choose an active warehouse storage location.");
+        validateLocation(scope,location);
         var old=data.db.optional("""
                 SELECT * FROM wave.pick_location WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
                    AND location_id=:id ORDER BY revision DESC LIMIT 1
@@ -135,6 +132,35 @@ public class WaveSettings {
                 "pick_face",input.pickFace(),"strategy_priority",input.strategyPriority()));
         data.db.audit("CONFIGURE","wave_pick_location",scope,old,row);
         return present(row);
+    }
+
+    @Transactional(readOnly=true)
+    public void validateLocationDraft(long tenant,long warehouse,long location) {
+        validateLocation(data.db.scope(tenant,warehouse,SETTINGS),location);
+    }
+
+    @Transactional
+    public Map<String,Object> publishLocationDraft(long tenant,long warehouse,long location,String version,Location input) {
+        var scope=data.locked(tenant,warehouse,SETTINGS);
+        if (data.db.count("""
+                SELECT count(*) FROM wave.wave_header w
+                WHERE w.tenant_id=:tenant_id AND w.warehouse_id=:warehouse_id
+                  AND (w.status IN ('PLANNING','PLANNED','RELEASING') OR (w.status='HELD' AND w.hold_from='PLANNED'))
+                  AND EXISTS (SELECT 1 FROM wave.allocation_candidate c WHERE c.plan_id=w.active_plan_id AND c.location_id=:id)
+                """,scope,v("id",location)) != 0 || data.db.count("""
+                SELECT count(*) FROM replenishment.request WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                  AND status='PLANNED' AND destination_location_id=:id
+                """,scope,v("id",location)) != 0) {
+            throw conflict("Resolve active plans and replenishment directed to this picking location before activation.");
+        }
+        return location(tenant,warehouse,location,version,input);
+    }
+
+    private void validateLocation(Scope scope,long location) {
+        if (data.db.count("""
+                SELECT count(*) FROM config.location_profile WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                    AND location_id=:id AND kind='STORAGE' AND status='ACTIVE'
+                """,scope,v("id",location))!=1) throw invalid("Choose an active warehouse storage location.");
     }
 
     Map<String,Object> latest(Scope scope,String table,long id) {

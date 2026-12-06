@@ -38,7 +38,7 @@ const templateFields:Field[]=[
   f('requestedShipDate','Requested ship date','date',true),f('lateShipDate','Late ship date','date',true),
   f('startDays','Planning window start in days','quantity'),f('endDays','Planning window end in days','quantity'),
 ]
-const faceFields=[f('pickFace','Eligible pick face','flag'),f('strategyPriority','Allocation priority','quantity')]
+export const faceFields=[f('pickFace','Eligible pick face','flag'),f('strategyPriority','Allocation priority','quantity')]
 const referenceLines:Field={ name:'lines',label:'Order line',type:'lines',
   children:[opt('lineId','Open order line','order-lines'),f('quantity','Selected base quantity','quantity')],
 }

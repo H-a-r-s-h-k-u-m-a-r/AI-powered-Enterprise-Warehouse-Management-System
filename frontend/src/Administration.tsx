@@ -3,11 +3,11 @@ import { Link, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { hasPermission, permits, type Session } from './auth'
 import { request } from './catalog'
 import { EditorPanel, useData, warehouseUrl } from './Inbound'
-import { policyFields as receivingFields, type Action } from './inboundViews'
+import { policyFields as receivingFields, putawayStrategyFields, type Action, type Field } from './inboundViews'
 import { policyFields as inventoryFields } from './inventoryViews'
 import { policyFields as outboundFields } from './outboundViews'
 import { policyFields as shippingFields } from './shippingViews'
-import { policyFields as waveReleaseFields, strategyFields } from './waveViews'
+import { faceFields, policyFields as waveReleaseFields, strategyFields } from './waveViews'
 import { Pager, useResource, type ResultPage } from './WorkspacePages'
 
 type Warehouse = { id: string; tenantId: string; companyId: string; code: string; name: string }
@@ -31,16 +31,26 @@ const draftPolicies = {
   SHIPPING: { permission: 'shipping.configure', fields: shippingFields },
   ALLOCATION: { permission: 'wave.template', fields: strategyFields },
   WAVE_RELEASE: { permission: 'wave.template', fields: waveReleaseFields },
+  PUTAWAY: { permission: 'inbound.policy.write', fields: putawayStrategyFields },
+  PICKING: { permission: 'wave.template', fields: faceFields },
+  AUTOMATION: { permission: 'automation.manage', fields: [
+    { name: 'heartbeatSeconds', label: 'Heartbeat interval in seconds', type: 'quantity' },
+    { name: 'acknowledgementSeconds', label: 'Acknowledgement deadline in seconds', type: 'quantity' },
+    { name: 'queueSeconds', label: 'Queue lifetime in seconds', type: 'quantity' },
+  ] satisfies Field[] },
 }
 type DraftFamily = keyof typeof draftPolicies
-type KeyedFamily = 'ALLOCATION' | 'WAVE_RELEASE'
+type KeyedFamily = 'ALLOCATION' | 'WAVE_RELEASE' | 'PICKING' | 'AUTOMATION'
 type ZoneRule = { zoneId: string; allowed: boolean; priority: string }
 type Draft = {
   id: string; version: string; status: string; base_revision: string; installed_revision: string | null
   created_at: string; creation_correlation_id: string; policy: Record<string, Value | string[] | ZoneRule[]>
 }
 const isDraftFamily = (family: string): family is DraftFamily => Object.hasOwn(draftPolicies, family)
+const numericPolicyKey = { PICKING: 'Location ID', AUTOMATION: 'Controller ID' } as const
+const isNumericPolicy = (family: string): family is keyof typeof numericPolicyKey => Object.hasOwn(numericPolicyKey, family)
 const isKeyedFamily = (family: string): family is KeyedFamily => family === 'ALLOCATION' || family === 'WAVE_RELEASE'
+  || isNumericPolicy(family)
 const label = (code: string) => code.toLowerCase().replaceAll('_', ' ').replace(/^./, character => character.toUpperCase())
 const format = (value?: Value) => value == null ? '—' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)
 
@@ -208,7 +218,8 @@ function Policies({ base, initialFamily, session, warehouse }: {
       Open the linked wave release policy drafts
     </button>}{isKeyedFamily(selected) ? <KeyedPolicyDrafts key={selected} base={base + '/' + selected} family={selected}
       canManage={canManage} lookupRoot={warehouseUrl('waves', warehouse.tenantId, warehouse.id)}/>
-      : isDraftFamily(selected) ? <PolicyDrafts key={selected} base={base + '/' + selected} family={selected} canManage={canManage}/>
+      : isDraftFamily(selected) ? <PolicyDrafts key={selected} base={base + '/' + selected} family={selected} canManage={canManage}
+        lookupRoot={selected === 'PUTAWAY' ? warehouseUrl('inbound', warehouse.tenantId, warehouse.id) : undefined}/>
       : <PolicyRows key={selected} base={base + '/' + selected}/>}</>}
   </>
 }
@@ -235,7 +246,9 @@ function KeyedPolicyDrafts({ base, family, canManage, lookupRoot }: {
   }
   return <>
     <form className="sql-actions" onSubmit={select}>
-      <label>Policy code<input name="code" maxLength={60} required/></label>
+      <label>{isNumericPolicy(family) ? numericPolicyKey[family] : 'Policy code'}
+        <input name="code" inputMode={isNumericPolicy(family) ? 'numeric' : 'text'} maxLength={isNumericPolicy(family) ? 19 : 60} required/>
+      </label>
       <button>Show policy drafts</button>
     </form>
     {code ? <PolicyDrafts key={code} base={base} family={family} canManage={canManage} code={code} lookupRoot={lookupRoot}/>
@@ -254,15 +267,18 @@ function PolicyDrafts({ base, family, canManage, code, lookupRoot }: {
   const current = useResource<ResultPage<Row>>(base + '?size=1' + filter, revision)
   const drafts = useResource<ResultPage<Draft>>(base + '/drafts?page=' + page + filter, revision)
   const installed = current?.data?.items[0]
-  const needsRules = canManage && family === 'ALLOCATION' && Boolean(installed)
-  const activeRules = useData<ResultPage<Row>>(needsRules && lookupRoot && installed
+  const needsAllocationRules = canManage && family === 'ALLOCATION' && Boolean(installed)
+  const needsPutawayRules = canManage && family === 'PUTAWAY' && Boolean(installed)
+  const activeRules = useData<ResultPage<Row>>(needsAllocationRules && lookupRoot && installed
     ? `${lookupRoot}/allocation-rules?parent=${installed.id}&size=100` : '', revision)
+  const putawayRules = useData<Row[]>(needsPutawayRules && installed ? `${base}/${installed.id}/rules` : '', revision)
   function createDraft() {
-    const rules = activeRules?.data?.items.map(rule => ({ zoneId: String(rule.zone_id), allowed: rule.allowed === true,
+    const rules = (activeRules?.data?.items ?? putawayRules?.data)?.map(rule => ({ zoneId: String(rule.zone_id), allowed: rule.allowed === true,
       priority: String(rule.priority) }))
-    const form = code ? fields.map(field => field.name === 'code' ? { ...field, hidden: true } : field) : fields
-    setEditor({ action: { label: 'Create policy draft', permission, route: 'drafts', fields: form, match: 'revision' },
-      row: code ? { ...installed, code } : installed, rules })
+    const form = code && !isNumericPolicy(family) ? fields.map(field => field.name === 'code' ? { ...field, hidden: true } : field) : fields
+    const row = family === 'PUTAWAY' ? { ...installed, code: null } : code ? { ...installed, code } : installed
+    const route = code && isNumericPolicy(family) ? 'drafts?code=' + encodeURIComponent(code) : 'drafts'
+    setEditor({ action: { label: 'Create policy draft', permission, route, fields: form, match: 'revision' }, row, rules })
   }
   function transition(row: Draft, action: 'Validate' | 'Activate' | 'Retire') {
     setEditor({ action: { label: action + ' policy draft', permission,
@@ -274,8 +290,10 @@ function PolicyDrafts({ base, family, canManage, code, lookupRoot }: {
       <h3>Policy drafts{code ? ` for ${code}` : ''}</h3>
       <RequestState result={drafts}/>
       {current?.error && <RequestState result={current}/>}
-      {needsRules && <RequestState result={activeRules}/>}
-      {canManage && current?.data && (!needsRules || activeRules?.data) && !editor && <button onClick={createDraft}>Create policy draft</button>}
+      {needsAllocationRules && <RequestState result={activeRules}/>}
+      {needsPutawayRules && <RequestState result={putawayRules}/>}
+      {canManage && current?.data && (!needsAllocationRules || activeRules?.data) && (!needsPutawayRules || putawayRules?.data)
+        && !editor && <button onClick={createDraft}>Create policy draft</button>}
       {editor && <EditorPanel editor={editor} root={base} referenceRoot={lookupRoot}
         initialValues={editor.rules && { rules: editor.rules }} close={() => setEditor(undefined)} saved={() => {
         setEditor(undefined)
@@ -292,8 +310,9 @@ function PolicyDrafts({ base, family, canManage, code, lookupRoot }: {
             const value = row.policy[field.name]
             return { id: field.name, setting: field.label, value: Array.isArray(value) ? value.join(', ') : value }
           })}/>
-          {family === 'ALLOCATION' && <><h4>Zone rules</h4>
-            <Table columns={['zone_id', 'allowed', 'priority']} rows={(row.policy.rules as ZoneRule[] | null)?.map(rule =>
+          {['ALLOCATION', 'PUTAWAY'].includes(family) && <><h4>Zone rules</h4>
+            <Table columns={family === 'ALLOCATION' ? ['zone_id', 'allowed', 'priority'] : ['zone_id', 'priority']}
+              rows={(row.policy.rules as ZoneRule[] | null)?.map(rule =>
               ({ id: rule.zoneId, zone_id: rule.zoneId, allowed: rule.allowed, priority: rule.priority })) ?? []}/>
           </>}
           {canManage && !editor && <div className="sql-actions">

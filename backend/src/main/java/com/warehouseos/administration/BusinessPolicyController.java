@@ -28,7 +28,7 @@ import static com.warehouseos.inbound.OpsDatabase.invalid;
 public class BusinessPolicyController {
     public enum Family {
         RECEIVING("config.receiving_policy", "inbound.read", "revision", "", ""),
-        PUTAWAY("putaway.putaway_strategy", "putaway.read", "version", "", "p.status='ACTIVE'"),
+        PUTAWAY("putaway.putaway_strategy", "putaway.read", "revision", "", "p.status='ACTIVE'"),
         INVENTORY("inventory.inventory_policy", "inventory.read", "revision", "", ""),
         OUTBOUND("config.outbound_policy", "outbound.read", "revision", "", ""),
         ALLOCATION("wave.allocation_strategy", "wave.read", "revision", "code", ""),
@@ -74,6 +74,20 @@ public class BusinessPolicyController {
         return java.util.Arrays.stream(Family.values()).filter(family -> db.can(scope, family.permission)).toList();
     }
 
+    @GetMapping("/PUTAWAY/{id}/rules")
+    @Transactional(readOnly = true)
+    public List<Map<String,Object>> putawayRules(@PathVariable @Positive long tenant,
+            @PathVariable @Positive long warehouse, @PathVariable @Positive long id) {
+        db.scope(tenant, warehouse, EnterpriseSettings.READ);
+        var scope = db.scope(tenant, warehouse, Family.PUTAWAY.permission);
+        db.find(Family.PUTAWAY.relation, scope, id);
+        return db.rows("""
+                SELECT zone_id,priority FROM putaway.putaway_rule
+                WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id AND strategy_id=:id AND status='ACTIVE'
+                ORDER BY priority,id LIMIT 100
+                """, scope, v("id", id)).stream().map(OpsDatabase::present).toList();
+    }
+
     @GetMapping("/{family}")
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> history(@PathVariable @Positive long tenant, @PathVariable @Positive long warehouse,
@@ -83,12 +97,13 @@ public class BusinessPolicyController {
         var scope = db.scope(tenant, warehouse, family.permission);
         var page = pagination.toPageRequest();
         String scoped = " WHERE p.tenant_id=:tenant_id AND p.warehouse_id=:warehouse_id";
+        Object key = null;
         if (code != null) {
-            if (!"code".equals(family.key)) throw invalid("This policy does not use a policy code.");
-            scoped += " AND p.code=:code";
+            if (family.key.isEmpty()) throw invalid("This policy does not use a policy key.");
+            key = "code".equals(family.key) ? WaveSettings.policyCode(code) : PolicyDrafts.resourceId(code);
+            scoped += " AND p." + family.key + "=:code";
         }
-        var parameters = v("size",page.getPageSize(),"offset",page.getOffset(),
-                "code",code == null ? null : WaveSettings.policyCode(code));
+        var parameters = v("size",page.getPageSize(),"offset",page.getOffset(),"code",key);
         // Only policy relations chosen by the enum above are exposed. Controller service credentials live elsewhere.
         var rows = db.rows("SELECT p.*, " + family.currentPredicate() + " AS current_revision FROM " + family.relation
                 + " p" + scoped + " ORDER BY p.id DESC LIMIT :size OFFSET :offset", scope, parameters).stream().map(row -> {

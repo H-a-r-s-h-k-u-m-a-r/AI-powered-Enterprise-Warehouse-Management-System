@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, request as apiRequest, test as base } from '@playwright/test'
+import { startMixedWorkload } from './fixtures/mixed-workload.mjs'
 
 async function signIn(page, username, password) {
   await page.goto('/catalog')
@@ -49,6 +50,15 @@ const test = base.extend({
       } finally { await context.close() }
     }
   }, { timeout: 120_000 }],
+  mixedWorkload: async ({ protectedApi, baseURL }, use) => {
+    let workload
+    try {
+      await use(async (tenant, warehouse) => {
+        workload = await startMixedWorkload(protectedApi, baseURL, tenant, warehouse)
+        return workload
+      })
+    } finally { await workload?.finish() }
+  },
 })
 
 function fixture() {
@@ -377,10 +387,17 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
   })
 })
 
-test('receives, allocates, picks, packs, ships and dispatches real stock through authenticated workflows', async ({ page, protectedApi: request }) => {
+test('receives, allocates, picks, packs, ships and dispatches real stock through authenticated workflows', async ({
+  page, protectedApi: request, mixedWorkload,
+}) => {
   test.setTimeout(360_000)
   const records = []
   const demo = process.env.WAREHOUSE_DEMO_TENANT_CODE
+  const isWorkload = process.env.WAREHOUSE_E2E_MIXED_WORKLOAD === 'true'
+  if (isWorkload) {
+    expect(demo, 'A benchmark uses its own disposable verification tenant').toBeUndefined()
+    expect(process.env.WAREHOUSE_E2E_OPERATIONS, 'The workload requires a scheduler and loopback receiver').toBe('true')
+  }
   if (demo) {
     expect(demo).toMatch(/^DEMO_[A-F0-9]{8}$/)
     for (const feature of ['OPERATIONS', 'AUTOMATION', 'SUPPORT', 'RECOVERY', 'PREDICTION']) {
@@ -388,15 +405,22 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     }
   }
   const prefix = demo || 'IN_E2E_' + randomUUID().slice(0, 8).toUpperCase()
-  const measure = process.env.WAREHOUSE_E2E_WRITE_SAMPLES === 'true' && !demo
+  const measure = isWorkload || (process.env.WAREHOUSE_E2E_WRITE_SAMPLES === 'true' && !demo)
   const writeSamples = []
   const observedResponses = []
   const observedActions = [
+    ['inventory reserve', /^inventory\/.+\/reservations$/],
+    ['inventory release', /^inventory\/.+\/reservations\/\d+\/release$/],
     ['outbound eligibility', /^outbound\/.+\/eligibility$/],
     ['wave allocation preview', /^waves\/.+\/waves\/\d+\/plan$/],
     ['wave release and reservations', /^waves\/.+\/waves\/\d+\/release$/],
     ['task queue claim', /^execution\/.+\/tasks\/\d+\/claim$/],
     ['task execution start', /^execution\/.+\/tasks\/\d+\/start$/],
+    ['pick confirmation', /^(execution\/.+\/tasks\/\d+\/pick|automation\/.+\/events\/\d+\/apply-pick)$/],
+    ['pack contents', /^execution\/.+\/cartons\/\d+\/pack$/],
+    ['seal carton', /^execution\/.+\/cartons\/\d+\/seal$/],
+    ['staging assignment', /^execution\/.+\/staging$/],
+    ['staging confirmation', /^execution\/.+\/staging\/\d+\/confirm$/],
     ['shipment confirmation', /^shipping\/.+\/shipments\/\d+\/confirm$/],
     ['scheduler enqueue', /^console\/.+\/jobs\/\d+\/run$/],
     ['integration subscription', /^integration\/.+\/subscriptions$/],
@@ -421,6 +445,7 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
   const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, demo ? 'WarehouseOS synthetic demo ' + prefix : 'Inbound verification tenant')
   const company = await createFixture(request, records, '/api/v1/tenants/' + tenant + '/companies', 'CO', 'Company')
   const warehouse = await createFixture(request, records, '/api/v1/companies/' + company + '/warehouses', 'WH', 'Verification warehouse')
+  const workload = isWorkload ? await mixedWorkload(tenant, warehouse) : undefined
   const zone = await createFixture(request, records, '/api/v1/warehouses/' + warehouse + '/zones', 'ZONE', 'Zone')
   const locations = '/api/v1/warehouses/' + warehouse + '/zones/' + zone + '/locations'
   const receiving = await createFixture(request, records, locations, 'RECEIVE', 'Receiving')
@@ -614,6 +639,31 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     expect(response.ok(), path + ' returned ' + response.status() + ': ' + await response.text()).toBeTruthy()
     return await response.json()
   }
+  if (isWorkload) {
+    const inventoryApi = '/api/v1/inventory/tenants/' + tenant + '/warehouses/' + warehouse
+    const { items: [stock] } = await command('GET', inventoryApi + '/availability?q=LIVE-SKU')
+    expect(stock.allocatable_quantity).toBe('1')
+    const reference = 'PH19-MIXED-' + randomUUID()
+    const demand = await command('POST', inventoryApi + '/demands',
+      { itemId: item, quantity: '1', source: 'INTERNAL', reference })
+    for (let round = 0; round < 12; round++) {
+      const reservation = await command('POST', inventoryApi + '/reservations',
+        { demandId: demand.id, balanceId: stock.id, quantity: '1', allowPartial: false,
+          expiresAt: new Date(Date.now() + 600_000).toISOString() },
+        { 'Idempotency-Key': randomUUID() })
+      expect(reservation.reserved_quantity).toBe('1')
+      const released = await command('POST', inventoryApi + '/reservations/' + reservation.id + '/release',
+        undefined, { 'If-Match': '"' + reservation.version + '"' })
+      expect(released.status).toBe('RELEASED')
+    }
+    const verified = await command('GET', inventoryApi + '/details/' + stock.id)
+    expect([verified.quantity, verified.allocatable_quantity, verified.reserved_quantity, verified.held_quantity])
+      .toEqual([stock.quantity, stock.allocatable_quantity, stock.reserved_quantity, stock.held_quantity])
+    const active = await command('GET', inventoryApi + '/reservations?status=ACTIVE&q=' + encodeURIComponent(reference))
+    const released = await command('GET', inventoryApi + '/reservations?status=RELEASED&q=' + encodeURIComponent(reference))
+    expect(active.totalElements).toBe(0)
+    expect(released.totalElements).toBe(12)
+  }
   const day = new Date().toISOString().slice(0, 10)
   const order = await command('POST', outbound + '/orders', {
     code: 'BROWSER-WAVE-DEMAND', header: { type: 'CUSTOMER', priority: 'HIGH', serviceLevel: 'STANDARD',
@@ -764,8 +814,8 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
   await command('POST', execution + '/pick-containers', { code: 'BROWSER-TOTE', orderId: order.id, locationId: buffer },
     { 'Idempotency-Key': randomUUID() })
 
-  await page.goto('/execution/rf-picking' + scope)
-  await expect(page.locator('[data-navigation-id="EXECUTION_RF_PICKING"]')).toBeVisible()
+  await page.goto('/execution/rf-picking' + scope, { waitUntil: 'commit', timeout: 30_000 })
+  await expect(page.locator('[data-navigation-id="EXECUTION_RF_PICKING"]')).toBeVisible({ timeout: 25_000 })
   await edit('Claim pick', 'Save changes')
   await edit('Start pick', 'Save changes')
   if (process.env.WAREHOUSE_E2E_AUTOMATION === 'true') {
@@ -1147,6 +1197,13 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await Promise.all(observedResponses)
     console.log('Synthetic signed write samples ' + JSON.stringify(writeSamples))
   }
+  if (workload) {
+    const report = await workload.finish()
+    console.log('Synthetic mixed workload ' + JSON.stringify({ ...report, writes: writeSamples }))
+    expect(report.samplingErrors).toBe(0)
+    expect(report.samples.filter(([, status]) => status !== 200)).toEqual([])
+    expect(writeSamples.filter(({ status }) => status < 200 || status > 299)).toEqual([])
+  }
 })
 
 test('administers a durable health job through the authenticated Console', async ({ page, protectedApi: request }) => {
@@ -1262,6 +1319,56 @@ test('administers a durable health job through the authenticated Console', async
   const savedRules = await request.get(waves + '/allocation-rules?parent=' + latest.id)
   expect(savedRules.status()).toBe(200)
   expect((await savedRules.json()).items).toEqual([expect.objectContaining({ zone_id: zone, allowed: true, priority: 3 })])
+
+  async function publishCurrentDraft() {
+    await draft.getByRole('button', { name: 'Save changes' }).click()
+    await drafts.locator('summary').filter({ hasText: /· Draft ·/ }).click()
+    await drafts.getByRole('button', { name: 'Validate draft' }).click()
+    await drafts.getByRole('region', { name: 'Validate policy draft', exact: true })
+      .getByRole('button', { name: 'Save changes' }).click()
+    await drafts.locator('summary').filter({ hasText: /· Validated ·/ }).click()
+    await drafts.getByRole('button', { name: 'Activate draft' }).click()
+    await drafts.getByRole('region', { name: 'Activate policy draft', exact: true })
+      .getByRole('button', { name: 'Save changes' }).click()
+    await expect(drafts.locator('summary').filter({ hasText: /· Active ·/ })).toBeVisible()
+  }
+  const inbound = backend.replace('/console/', '/inbound/')
+  expect((await request.post(inbound + '/putaway-strategies', { data: {
+    code: 'BROWSER-PUTAWAY-1', ordering: 'PRIORITY', rules: [{ zoneId: zone, priority: 2 }],
+  } })).status()).toBe(201)
+  await page.getByLabel('Policy family').selectOption('PUTAWAY')
+  await drafts.getByRole('button', { name: 'Create policy draft' }).click()
+  await expect(draft.getByLabel('Zone', { exact: true })).toHaveValue(zone)
+  await expect(draft.getByLabel('Code', { exact: true })).toHaveValue('')
+  await draft.getByLabel('Code', { exact: true }).fill('BROWSER-PUTAWAY-2')
+  await draft.getByLabel('Ordering', { exact: true }).selectOption('CONSOLIDATE')
+  await publishCurrentDraft()
+  await expect(page.getByText('Current revision 2 · BROWSER-PUTAWAY-2', { exact: true })).toBeVisible()
+
+  const storage = await createFixture(request, records, `/api/v1/warehouses/${warehouse}/zones/${zone}/locations`, 'FACE', 'Pick face')
+  expect((await request.put(inbound + '/location-profiles/' + storage, { headers: { 'If-Match': '"0"' }, data: {
+    kind: 'STORAGE', status: 'ACTIVE', capacity: '5', hazmatAllowed: false, priority: 1,
+  } })).status()).toBe(200)
+  await page.getByLabel('Policy family').selectOption('PICKING')
+  await page.getByLabel('Location ID').fill(storage)
+  await page.getByRole('button', { name: 'Show policy drafts' }).click()
+  await drafts.getByRole('button', { name: 'Create policy draft' }).click()
+  await draft.getByLabel('Eligible pick face').check()
+  await draft.getByLabel('Allocation priority').fill('2')
+  await publishCurrentDraft()
+
+  const controller = await request.post(backend.replace('/console/', '/automation/') + '/controllers', { data: {
+    code: 'BROWSER-SCANNER', kind: 'SCANNER', status: 'ENABLED',
+    heartbeatSeconds: 60, acknowledgementSeconds: 30, queueSeconds: 120,
+  } })
+  expect(controller.status()).toBe(200)
+  await page.getByLabel('Policy family').selectOption('AUTOMATION')
+  await page.getByLabel('Controller ID').fill((await controller.json()).id)
+  await page.getByRole('button', { name: 'Show policy drafts' }).click()
+  await drafts.getByRole('button', { name: 'Create policy draft' }).click()
+  await expect(draft.getByLabel('Heartbeat interval in seconds')).toHaveValue('60')
+  await draft.getByLabel('Heartbeat interval in seconds').fill('75')
+  await publishCurrentDraft()
 
   await page.getByLabel('Policy family').selectOption('REPLENISHMENT')
   await page.getByRole('button', { name: 'Open the linked wave release policy drafts' }).click()

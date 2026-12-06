@@ -44,6 +44,37 @@ class MasterMigrationUpgradeTest {
                             SELECT id, 'UPGRADE', 'Preserved warehouse' FROM tenant.company_master WHERE code = 'UPGRADE'
                             """);
                 }
+                var beforePolicyUpgrade = Flyway.configure().dataSource(url, user, password).schemas("warehouseos_meta")
+                        .target(MigrationVersion.fromVersion("78")).load();
+                beforePolicyUpgrade.migrate();
+                try (var owner = DriverManager.getConnection(url, user, password); var sql = owner.createStatement()) {
+                    sql.executeUpdate("""
+                            INSERT INTO config.operating_warehouse(tenant_id,warehouse_id,company_id)
+                            SELECT c.tenant_id,w.id,c.id FROM facility.warehouse_master w JOIN tenant.company_master c ON c.id=w.company_id
+                            WHERE w.code='UPGRADE' ON CONFLICT DO NOTHING
+                            """);
+                    sql.executeUpdate("""
+                            INSERT INTO iam.user_profile(issuer,subject,display_name)
+                            VALUES ('http://127.0.0.1/upgrade', 'seeded-strategy-actor', 'Upgrade verifier')
+                            """);
+                    sql.executeUpdate("""
+                            INSERT INTO putaway.putaway_strategy(tenant_id,warehouse_id,code,ordering,status,version,actor_id)
+                            SELECT w.tenant_id,w.warehouse_id,previous.code,previous.ordering,previous.status,previous.version,actor.id
+                            FROM config.operating_warehouse w JOIN facility.warehouse_master catalog ON catalog.id=w.warehouse_id
+                            CROSS JOIN iam.user_profile actor CROSS JOIN (VALUES
+                                (1,'OLD','PRIORITY','INACTIVE',1), (2,'CURRENT','CONSOLIDATE','ACTIVE',0)
+                            ) previous(ordinal,code,ordering,status,version)
+                            WHERE catalog.code='UPGRADE' AND actor.subject='seeded-strategy-actor'
+                            ORDER BY previous.ordinal
+                            """);
+                    sql.executeUpdate("""
+                            INSERT INTO config.policy_draft(tenant_id,warehouse_id,family,base_revision,payload,created_by,creation_correlation_id)
+                            SELECT w.tenant_id,w.warehouse_id,'SHIPPING',0,'{"allowPartial":false}'::jsonb, actor.id,gen_random_uuid()
+                            FROM config.operating_warehouse w JOIN facility.warehouse_master catalog ON catalog.id=w.warehouse_id
+                            CROSS JOIN iam.user_profile actor
+                            WHERE catalog.code='UPGRADE' AND actor.subject='seeded-strategy-actor'
+                            """);
+                }
                 var upgraded = Flyway.configure().dataSource(url, user, password).schemas("warehouseos_meta").load();
                 upgraded.migrate();
                 upgraded.validate();
@@ -98,8 +129,38 @@ class MasterMigrationUpgradeTest {
                             assertThat(operations.getBoolean(field)).as(field).isTrue();
                         }
                     }
+                    try (var policies = sql.executeQuery("""
+                            SELECT s.code,s.status,s.version,s.revision,
+                                NOT has_column_privilege('warehouse_runtime','putaway.putaway_strategy','revision','UPDATE') AS immutable
+                            FROM putaway.putaway_strategy s JOIN facility.warehouse_master w ON w.id=s.warehouse_id
+                            WHERE w.code='UPGRADE' ORDER BY s.revision
+                            """)) {
+                        assertThat(policies.next()).isTrue();
+                        assertThat(policies.getString("code")).isEqualTo("OLD");
+                        assertThat(policies.getString("status")).isEqualTo("INACTIVE");
+                        assertThat(policies.getInt("version")).isEqualTo(1);
+                        assertThat(policies.getInt("revision")).isEqualTo(1);
+                        assertThat(policies.getBoolean("immutable")).isTrue();
+                        assertThat(policies.next()).isTrue();
+                        assertThat(policies.getString("code")).isEqualTo("CURRENT");
+                        assertThat(policies.getString("status")).isEqualTo("ACTIVE");
+                        assertThat(policies.getInt("version")).isZero();
+                        assertThat(policies.getInt("revision")).isEqualTo(2);
+                        assertThat(policies.next()).isFalse();
+                    }
+                    try (var draft = sql.executeQuery("""
+                            SELECT d.status, d.policy_key, d.payload->>'allowPartial' AS allow_partial
+                            FROM config.policy_draft d JOIN facility.warehouse_master w ON w.id=d.warehouse_id
+                            WHERE w.code='UPGRADE' AND d.family='SHIPPING'
+                            """)) {
+                        assertThat(draft.next()).isTrue();
+                        assertThat(draft.getString("status")).isEqualTo("DRAFT");
+                        assertThat(draft.getString("policy_key")).isEmpty();
+                        assertThat(draft.getString("allow_partial")).isEqualTo("false");
+                        assertThat(draft.next()).isFalse();
+                    }
                 }
-                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("78");
+                assertThat(upgraded.info().current().getVersion().getVersion()).isEqualTo("79");
             } finally {
                 ddl.executeUpdate("DROP DATABASE " + database);
             }

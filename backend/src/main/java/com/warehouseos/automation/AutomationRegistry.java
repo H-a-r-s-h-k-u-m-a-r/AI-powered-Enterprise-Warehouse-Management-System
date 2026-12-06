@@ -15,7 +15,7 @@ import static com.warehouseos.inbound.OpsDatabase.*;
 
 @Service
 @Profile("local")
-class AutomationRegistry {
+public class AutomationRegistry {
     static final String CONTROLLER = "automation.controller";
     static final String STATION = "automation.station";
     static final String ADDRESS = "automation.device_address";
@@ -35,6 +35,9 @@ class AutomationRegistry {
     record Address(@Positive long stationId, @NotNull @Pattern(regexp=CODE) String address) {}
     record Route(@Positive long addressId, @NotBlank @Size(max=60) String destinationCode) {}
     record Status(@NotNull @Pattern(regexp=STATUS) String status) {}
+    public record Timing(@NotNull @Min(2) @Max(300) Integer heartbeatSeconds,
+                         @NotNull @Min(2) @Max(300) Integer acknowledgementSeconds,
+                         @NotNull @Min(10) @Max(3600) Integer queueSeconds) {}
 
     private final OpsDatabase db;
 
@@ -84,6 +87,33 @@ class AutomationRegistry {
                 "queue_seconds", input.queueSeconds())));
         db.audit(id == null ? "REGISTER" : "REVISE", "automation_controller", scope, prior, saved);
         return present(db.find("automation.controller_status", scope, number(saved, "id")));
+    }
+
+    @Transactional(readOnly=true)
+    public void validateTimingDraft(long tenant,long warehouse,long id) {
+        db.find(CONTROLLER, db.scope(tenant, warehouse, "automation.manage"), id);
+    }
+
+    @Transactional
+    public Map<String,Object> publishTimingDraft(long tenant,long warehouse,long id,String version,Timing input) {
+        var scope = lock(tenant, warehouse, "automation.manage");
+        var prior = db.find("automation.controller_status", scope, id);
+        match(version, number(prior, "version"));
+        if (db.count("""
+                SELECT count(*) FROM automation.connection_session WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                  AND controller_id=:id AND ended_at IS NULL
+                """, scope, v("id", id)) != 0 || db.count("""
+                SELECT count(*) FROM automation.command WHERE tenant_id=:tenant_id AND warehouse_id=:warehouse_id
+                  AND controller_id=:id AND status IN ('CREATED','QUEUED','DISPATCHED','ACKNOWLEDGED','OUTCOME_UNKNOWN')
+                """, scope, v("id", id)) != 0) {
+            throw conflict("Disconnect the controller and resolve active or uncertain commands before activation.");
+        }
+        Long account = prior.get("service_account_id") == null ? null : number(prior, "service_account_id");
+        var changed = controller(tenant, warehouse, id, version,
+                new Controller((String) prior.get("code"), (String) prior.get("kind"), (String) prior.get("status"), account,
+                    input.heartbeatSeconds(), input.acknowledgementSeconds(), input.queueSeconds()));
+        changed.put("revision", changed.get("version"));
+        return changed;
     }
 
     private void verifyAccount(Scope scope, Long account) {

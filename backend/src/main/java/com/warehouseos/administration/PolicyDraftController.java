@@ -3,8 +3,10 @@ package com.warehouseos.administration;
 import java.util.Locale;
 import java.util.Map;
 
+import com.warehouseos.automation.AutomationRegistry;
 import com.warehouseos.foundation.CatalogPagination;
 import com.warehouseos.foundation.ResultPage;
+import com.warehouseos.inbound.DirectedPutaway;
 import com.warehouseos.inbound.InboundPolicy;
 import com.warehouseos.inventory.InventoryPolicy;
 import com.warehouseos.outbound.OutboundPolicy;
@@ -90,6 +92,27 @@ class PolicyDraftController {
             @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String expected,
             @RequestBody @Valid WaveSettings.ReleasePolicy input) {
         return response(HttpStatus.CREATED, drafts.createRelease(tenant, warehouse, expected, input));
+    }
+
+    @PostMapping("/PUTAWAY/drafts")
+    ResponseEntity<Map<String,Object>> createPutaway(@PathVariable @Positive long tenant, @PathVariable @Positive long warehouse,
+            @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String expected,
+            @RequestBody @Valid DirectedPutaway.Strategy input) {
+        return response(HttpStatus.CREATED, drafts.createPutaway(tenant, warehouse, expected, input));
+    }
+
+    @PostMapping("/PICKING/drafts")
+    ResponseEntity<Map<String,Object>> createPicking(@PathVariable @Positive long tenant, @PathVariable @Positive long warehouse,
+            @RequestParam @Size(max = 19) String code, @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String expected,
+            @RequestBody @Valid WaveSettings.Location input) {
+        return response(HttpStatus.CREATED, drafts.createPicking(tenant, warehouse, PolicyDrafts.resourceId(code), expected, input));
+    }
+
+    @PostMapping("/AUTOMATION/drafts")
+    ResponseEntity<Map<String,Object>> createAutomation(@PathVariable @Positive long tenant, @PathVariable @Positive long warehouse,
+            @RequestParam @Size(max = 19) String code, @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String expected,
+            @RequestBody @Valid AutomationRegistry.Timing input) {
+        return response(HttpStatus.CREATED, drafts.createAutomation(tenant, warehouse, PolicyDrafts.resourceId(code), expected, input));
     }
 
     @PostMapping("/{family}/drafts/{id}/{action:validate|activate|retire}")

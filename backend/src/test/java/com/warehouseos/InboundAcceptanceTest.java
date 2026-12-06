@@ -461,6 +461,72 @@ class InboundAcceptanceTest {
     }
 
     @Test
+    void protectsActivePutawayAssignmentsAndPublishesVersionedStrategies() throws Exception {
+        var fixture = fixture();
+        policy(fixture, false);
+        long station = location(fixture, "RECEIVING", "RECEIVING", null);
+        location(fixture, "STORAGE", "STORAGE", "12");
+        String strategies = fixture.path + "/putaway-strategies";
+        var options = List.of(Map.of("zoneId", fixture.zone, "priority", 1));
+        var installed = json(call("POST", strategies,
+                Map.of("code","FIRST","ordering","PRIORITY","rules",options), null, null), 201);
+        assertThat(installed.getLong("revision")).isEqualTo(1);
+        long po = createOrder(fixture, product(fixture, false, false), "2");
+        long line = first(fixture, "purchase-order-lines").getLong("id");
+        String receipt = openReceipt(fixture, po, null, station, "PUTAWAY-POLICY");
+        var received = scan(line, "2", "EA", false);
+        received.put("lpnCode", "POLICY-PALLET");
+        long balance = json(call("POST", receipt + "/scan", received, null, "strategy-stock"), 200).getLong("balance_id");
+        long task = json(call("POST", fixture.path + "/putaway-requests", Map.of("balanceId", balance), null, null), 200)
+                .getLong("task_id");
+        String draft = stagePolicyDraft(policyDrafts(fixture, "PUTAWAY"), "",
+                Map.of("code","SECOND","ordering","CONSOLIDATE","rules",options), 1);
+        assertThat(call("POST", draft + "/activate", null, "\"1\"", null).statusCode()).isEqualTo(409);
+        String taskApi = fixture.path + "/putaway-tasks/" + task;
+        json(call("POST", taskApi + "/start", null, "\"0\"", null), 200);
+        json(call("POST", taskApi + "/confirm", Map.of("lpn","POLICY-PALLET","destination","STORAGE"), "\"1\"", null), 200);
+        assertThat(json(call("POST", draft + "/activate", null, "\"1\"", null), 200)
+                .getLong("installed_revision")).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT status FROM putaway.putaway_strategy WHERE id=?", String.class, installed.getLong("id")))
+                .isEqualTo("INACTIVE");
+        var next=first(fixture, "putaway-strategies");
+        json(call("POST", strategies + "/" + next.getLong("id") + "/deactivate", null, "\"0\"", null), 200);
+        assertThat(json(call("GET", draft, null, null, null), 200).getString("status")).isEqualTo("RETIRED");
+        assertStock(fixture, "2");
+    }
+
+    @Test
+    void stagesAutomationTimingWithoutChangingControllerIdentity() throws Exception {
+        var fixture = fixture();
+        var simulator = simulator(automation(fixture), "TIMING", "GENERIC", null, null, 60);
+        String drafts = policyDrafts(fixture, "AUTOMATION");
+        var input = Map.of("heartbeatSeconds", 90, "acknowledgementSeconds", 60, "queueSeconds", 180);
+        assertThat(call("POST", policyDrafts(fixture(), "AUTOMATION") + "?code=" + simulator.controller(),
+                input, "\"0\"", null).statusCode()).isEqualTo(404);
+        String draft = stagePolicyDraft(drafts, "?code=" + simulator.controller(), input, 0);
+        assertThat(call("POST", draft + "/activate", null, "\"1\"", null).statusCode()).isEqualTo(409);
+        jdbc.update("UPDATE automation.connection_session SET last_heartbeat_at=clock_timestamp()-interval '3 minutes' WHERE controller_id=?",
+                simulator.controller());
+        assertThat(jdbc.queryForObject("SELECT connection_status FROM automation.controller_status WHERE id=?",
+                String.class, simulator.controller())).isEqualTo("STALE");
+        assertThat(call("POST", draft + "/activate", null, "\"1\"", null).statusCode()).isEqualTo(409);
+        json(call("POST", simulator.url() + "/disconnect", Map.of("session", simulator.session()), null, null), 200);
+        assertThat(json(call("POST", draft + "/activate", null, "\"1\"", null), 200)
+                .getLong("installed_revision")).isEqualTo(1);
+        var effective = jdbc.queryForMap("SELECT * FROM automation.controller_status WHERE id=?", simulator.controller());
+        assertThat(effective).containsEntry("code", "TIMING").containsEntry("status","ENABLED")
+                .containsEntry("service_account_id", null).containsEntry("heartbeat_seconds",90)
+                .containsEntry("acknowledgement_seconds",60).containsEntry("queue_seconds",180);
+    }
+
+    String stagePolicyDraft(String base,String query,Map<String,?> input,long revision) throws Exception {
+        var draft = json(call("POST", base + query, input, "\"" + revision + "\"", null), 201);
+        String url = base + "/" + draft.getString("id");
+        json(call("POST", url + "/validate", null, "\"0\"", null), 200);
+        return url;
+    }
+
+    @Test
     void stagesWavePoliciesByCodeAndProtectsLivePlansUntilRelease() throws Exception {
         var stored = storeStock("3");
         var fixture = stored.fixture();
@@ -470,6 +536,9 @@ class InboundAcceptanceTest {
         long policy = releasePolicy(waves, "KEYED", false, true);
         long wave = manualWave(waves, "KEYED-WAVE", strategy, policy, openDemand(buyer, "KEYED-DEMAND", "1"));
         readyWave(waves, wave);
+        String pickingDraft = stagePolicyDraft(policyDrafts(fixture,"PICKING"), "?code=" + stored.storage(),
+                Map.of("pickFace",true,"strategyPriority",1), 0);
+        assertThat(call("POST", pickingDraft + "/activate", null, "\"1\"", null).statusCode()).isEqualTo(409);
 
         String allocations = policyDrafts(fixture, "ALLOCATION");
         var rules = List.of(Map.of("zoneId", fixture.zone, "allowed", true, "priority", 2));
@@ -518,6 +587,8 @@ class InboundAcceptanceTest {
                 .getLong("installed_revision")).isEqualTo(2);
         assertThat(json(call("POST", releaseDraft + "/activate", null, "\"1\"", null), 200)
                 .getLong("installed_revision")).isEqualTo(2);
+        assertThat(json(call("POST", pickingDraft + "/activate", null, "\"1\"", null), 200)
+                .getLong("installed_revision")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT policy_id FROM wave.wave_header WHERE id=?", Long.class, wave)).isEqualTo(policy);
         assertThat(jdbc.queryForObject("SELECT strategy_id FROM wave.wave_header WHERE id=?", Long.class, wave)).isEqualTo(strategy);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.reservation WHERE tenant_id=? AND status='ACTIVE'",
