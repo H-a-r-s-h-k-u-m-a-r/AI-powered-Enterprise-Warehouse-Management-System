@@ -19,8 +19,8 @@ import static com.warehouseos.outbound.OutboundData.*;
 
 @Service
 @Profile("local")
-class OutboundPolicy {
-    record Settings(@NotBlank @Size(max=64) String timeZone,@NotNull @Min(0) @Max(365) Integer planningDays,
+public class OutboundPolicy {
+    public record Settings(@NotBlank @Size(max=64) String timeZone,@NotNull @Min(0) @Max(365) Integer planningDays,
             @NotNull Boolean requireRoute,@NotNull @Min(1) @Max(99) Integer maxPriorityRank,
             @NotBlank @Pattern(regexp="BLOCK|WARN") String lateShipAction,@NotNull Boolean allowPartial,
             @NotBlank @Pattern(regexp="BLOCK|PARTIAL|BACKORDER") String shortageAction,@NotNull Boolean allowSplit,
@@ -30,6 +30,7 @@ class OutboundPolicy {
 
     private final OpsDatabase db;
     private final OutboundData data;
+    private record Normalized(String zone, List<String> events) {}
 
     OutboundPolicy(OpsDatabase db,OutboundData data) { this.db=db; this.data=data; }
 
@@ -51,6 +52,23 @@ class OutboundPolicy {
         var before = current(scope);
         long revision = number(before,"revision");
         match(version,revision);
+        var normalized = normalize(scope,input);
+        ActiveLoadPolicyGuard.check(db,scope);
+        var after = db.insert("config.outbound_policy",scope,v("revision",revision+1,"time_zone",normalized.zone(),"planning_days",input.planningDays(),
+                "require_route",input.requireRoute(),"max_priority_rank",input.maxPriorityRank(),"late_ship_action",input.lateShipAction(),
+                "allow_partial",input.allowPartial(),"shortage_action",input.shortageAction(),"allow_split",input.allowSplit(),
+                "cancellation_days_before_ship",input.cancellationDaysBeforeShip(),"allow_backorder",input.allowBackorder(),
+                "age_warning_days",input.ageWarningDays(),"event_codes",String.join(",",normalized.events()),"actor_id",db.actor()));
+        data.change(scope,"CONFIGURE","outbound_policy",null,after);
+        return present(after);
+    }
+
+    @Transactional(readOnly=true)
+    public void validateDraft(long tenant, long warehouse, Settings input) {
+        normalize(db.scope(tenant,warehouse,POLICY),input);
+    }
+
+    private Normalized normalize(Scope scope, Settings input) {
         String zone;
         try {
             zone = ZoneId.of(input.timeZone().strip()).getId();
@@ -69,14 +87,7 @@ class OutboundPolicy {
         if (new HashSet<>(events).size()!=events.size() || events.stream().anyMatch(e -> !e.matches("[A-Z0-9][A-Z0-9._-]{0,59}"))) {
             throw invalid("Supply distinct valid seasonal event codes.");
         }
-        ActiveLoadPolicyGuard.check(db,scope);
-        var after = db.insert("config.outbound_policy",scope,v("revision",revision+1,"time_zone",zone,"planning_days",input.planningDays(),
-                "require_route",input.requireRoute(),"max_priority_rank",input.maxPriorityRank(),"late_ship_action",input.lateShipAction(),
-                "allow_partial",input.allowPartial(),"shortage_action",input.shortageAction(),"allow_split",input.allowSplit(),
-                "cancellation_days_before_ship",input.cancellationDaysBeforeShip(),"allow_backorder",input.allowBackorder(),
-                "age_warning_days",input.ageWarningDays(),"event_codes",String.join(",",events),"actor_id",db.actor()));
-        data.change(scope,"CONFIGURE","outbound_policy",null,after);
-        return present(after);
+        return new Normalized(zone,events);
     }
 
     static LocalDate localDate(Map<String,Object> policy) {

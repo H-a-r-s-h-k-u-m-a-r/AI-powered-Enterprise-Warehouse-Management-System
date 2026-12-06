@@ -766,6 +766,70 @@ class ConsoleAcceptanceTest {
     }
 
     @Test
+    void stagesAuthorizesAndActivatesOnlyCurrentDomainPolicyDrafts() throws Exception {
+        fixture();
+        String policies=base("administration")+"/policies";
+        String shipping=policies+"/SHIPPING/drafts";
+        var shippingInput=Map.of("allowPartial",false,"requireSeal",true,"requireManifest",false);
+        var viewer=System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN");
+        assertThat(call("POST",shipping,"0",null,shippingInput,"").statusCode()).isEqualTo(401);
+        assertThat(call("POST",shipping,"0",null,shippingInput,viewer).statusCode()).isEqualTo(403);
+        request("POST",shipping,null,null,shippingInput,428);
+        request("POST",shipping,"0",null,Map.of("allowPartial",false),400);
+        var first=request("POST",shipping,"0",null,shippingInput,201);
+        assertThat(first.path("status").asString()).isEqualTo("DRAFT");
+        String draft=shipping+"/"+identifier(first);
+        request("POST",draft+"/activate","0",null,null,409);
+        assertThat(request("POST",draft+"/validate","0",null,null,200).path("status").asString()).isEqualTo("VALIDATED");
+        assertThat(request("GET",policies+"/SHIPPING",null,null,null,200).path("items").isEmpty()).isTrue();
+        request("PUT",base("shipping")+"/policies","0",null,shippingInput,200);
+        request("POST",draft+"/activate","1",null,null,412);
+        assertThat(request("POST",draft+"/retire","1",null,null,200).path("status").asString()).isEqualTo("RETIRED");
+
+        var replacement=request("POST",shipping,"1",null,shippingInput,201);
+        String ready=shipping+"/"+identifier(replacement);
+        request("POST",ready+"/validate","0",null,null,200);
+        request("POST",ready+"/activate","0",null,null,412);
+        var active=request("POST",ready+"/activate","1",null,null,200);
+        assertThat(active.path("status").asString()).isEqualTo("ACTIVE");
+        assertThat(active.path("installed_revision").asLong()).isEqualTo(2);
+        request("POST",ready+"/retire","2",null,null,409);
+        assertThat(request("GET",shipping+"?size=1",null,null,null,200).path("totalElements").asInt()).isEqualTo(2);
+        request("PUT",base("shipping")+"/policies","2",null,shippingInput,200);
+        assertThat(request("GET",ready,null,null,null,200).path("status").asString()).isEqualTo("RETIRED");
+        String left=shipping+"/"+identifier(request("POST",shipping,"3",null,shippingInput,201));
+        String right=shipping+"/"+identifier(request("POST",shipping,"3",null,shippingInput,201));
+        request("POST",left+"/validate","0",null,null,200);
+        request("POST",right+"/validate","0",null,null,200);
+        String admin=System.getenv("WAREHOUSE_TEST_ADMIN_TOKEN");
+        try (var callers=Executors.newVirtualThreadPerTaskExecutor()) {
+            var a=callers.submit(()->call("POST",left+"/activate","1",null,null,admin));
+            var b=callers.submit(()->call("POST",right+"/activate","1",null,null,admin));
+            assertThat(List.of(a.get().statusCode(),b.get().statusCode())).containsExactlyInAnyOrder(200,412);
+        }
+        assertThat(request("GET",policies+"/SHIPPING",null,null,null,200).path("items").get(0).path("revision").asLong())
+                .isEqualTo(4);
+
+        String outbound=policies+"/OUTBOUND/drafts";
+        var outboundInput=new java.util.HashMap<String,Object>(Map.ofEntries(Map.entry("timeZone","UTC"),
+                Map.entry("planningDays",7),Map.entry("requireRoute",true),Map.entry("maxPriorityRank",9),
+                Map.entry("lateShipAction","BLOCK"),Map.entry("allowPartial",false),Map.entry("shortageAction","PARTIAL"),
+                Map.entry("allowSplit",true),Map.entry("allowBackorder",true),Map.entry("ageWarningDays",7)));
+        request("POST",outbound,"0",null,outboundInput,400);
+        outboundInput.put("shortageAction","BLOCK");
+        String outboundDraft=outbound+"/"+identifier(request("POST",outbound,"0",null,outboundInput,201));
+        request("POST",outboundDraft+"/validate","0",null,null,200);
+        request("GET",shipping+"/"+outboundDraft.substring(outbound.length()+1),null,null,null,404);
+        assertThat(request("POST",outboundDraft+"/activate","1",null,null,200).path("status").asString()).isEqualTo("ACTIVE");
+        assertThat(request("GET",base("outbound")+"/policy",null,null,null,200).path("require_route").asBoolean()).isTrue();
+        assertThat(sql.queryForObject("""
+                SELECT count(*) FROM audit.audit_event WHERE tenant_id=? AND warehouse_id=? AND entity_type='POLICY_DRAFT'
+                """,Long.class,tenant,warehouse)).isEqualTo(14);
+        assertThat(sql.queryForObject("SELECT has_column_privilege(current_user,'config.policy_draft','payload','UPDATE')",
+                Boolean.class)).isFalse();
+    }
+
+    @Test
     void previewsScopedLogRetentionWithoutMovingAnyRows() throws Exception {
         fixture();
         post(base("console")+"/groups",Map.of("code","RETENTION","name","Retention preview"),200);
@@ -1552,7 +1616,8 @@ class ConsoleAcceptanceTest {
                     "event.delivery_acknowledgement","event.delivery_attempt","event.outbox_delivery","event.delivery_subscription",
                     "integration.message_detail","integration.message_attempt","integration.message_payload","integration.message",
                     "integration.interface_definition","integration.transformation","integration.endpoint","integration.external_system",
-                    "event.operation_key","event.outbox_event","shipping.policy","inbound.purchase_order_schedule","inbound.purchase_order_line","inbound.purchase_order",
+                    "event.operation_key","event.outbox_event","config.policy_draft","shipping.policy","config.outbound_policy",
+                    "inbound.purchase_order_schedule","inbound.purchase_order_line","inbound.purchase_order",
                     "master.item_warehouse","master.item_master","master.supplier_master","audit.security_event","iam.user_role","iam.user_warehouse",
                     "iam.user_tenant","config.operating_warehouse"};
             for (String table:tables) execute(owner,"DELETE FROM "+table+" WHERE tenant_id=?",tenant);

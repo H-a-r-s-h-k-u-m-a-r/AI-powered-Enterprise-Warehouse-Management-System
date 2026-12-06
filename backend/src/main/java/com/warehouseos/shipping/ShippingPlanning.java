@@ -18,10 +18,10 @@ import static com.warehouseos.shipping.ShippingData.*;
 
 @Service
 @Profile("local")
-class ShippingPlanning {
+public class ShippingPlanning {
     private final ShippingData data;
 
-    record PolicyWrite(@NotNull Boolean allowPartial,@NotNull Boolean requireSeal,@NotNull Boolean requireManifest) {}
+    public record PolicyWrite(@NotNull Boolean allowPartial,@NotNull Boolean requireSeal,@NotNull Boolean requireManifest) {}
     record Shipment(@NotBlank @Size(max=80) String code,@NotNull @Positive Long carrierId,
                     @NotEmpty @Size(max=100) List<@NotNull @Positive Long> cartonIds,
                     @NotNull OffsetDateTime startsAt,@NotNull OffsetDateTime endsAt,

@@ -1436,6 +1436,13 @@ class InboundAcceptanceTest {
         var changedShippingPolicy=Map.of("allowPartial",false,"requireSeal",true,"requireManifest",true);
         assertThat(call("PUT",root + "/policies",changedShippingPolicy,"\"1\"",null).statusCode()).isEqualTo(409);
         assertThat(call("PUT",outbound + "/policy",outboundPolicy,"\"1\"",null).statusCode()).isEqualTo(409);
+        String administration="/api/v1/administration/tenants/"+tenant+"/warehouses/"+warehouse+"/policies";
+        String drafts=administration+"/SHIPPING/drafts";
+        long draftId=json(call("POST",drafts,changedShippingPolicy,"\"1\"",null),201).getLong("id");
+        String draft=drafts+"/"+draftId;
+        assertThat(json(call("POST",draft+"/validate",null,"\"0\"",null),200).getString("status")).isEqualTo("VALIDATED");
+        assertThat(call("POST",draft+"/activate",null,"\"1\"",null).statusCode()).isEqualTo(409);
+        assertThat(json(call("GET",draft,null,null,null),200).getLong("version")).isEqualTo(1);
         var missing=json(call("POST",batch + "/verify",null,revision(batch),null),200);
         assertThat(missing.getBoolean("passed")).isFalse();
         assertThat(call("POST",batch + "/close",Map.of("verificationId",missing.getLong("id"),"seal","TR-SEAL"),
@@ -1557,9 +1564,8 @@ class InboundAcceptanceTest {
                 null,null,null),200).getLong("totalElements")).isZero();
         assertThat(json(call("GET",execution + "/diagnostics?parent=" + wave + "&status=MISSING_EXECUTION_EVENT",
                 null,null,null),200).getJSONArray("items").toString()).contains("carton.staged");
-        assertThat(json(call("PUT",root + "/policies",changedShippingPolicy,"\"1\"",null),200).getLong("revision")).isEqualTo(2);
+        assertThat(json(call("POST",draft+"/activate",null,"\"1\"",null),200).getLong("installed_revision")).isEqualTo(2);
         assertThat(json(call("PUT",outbound + "/policy",outboundPolicy,"\"1\"",null),200).getLong("revision")).isEqualTo(2);
-        String administration="/api/v1/administration/tenants/"+tenant+"/warehouses/"+warehouse+"/policies";
         var versions=json(call("GET",administration+"/SHIPPING",null,null,null),200).getJSONArray("items");
         assertThat(versions.length()).isEqualTo(2);
         assertThat(versions.getJSONObject(0).getLong("revision")).isEqualTo(2);
@@ -2839,7 +2845,7 @@ class InboundAcceptanceTest {
                 "inbound.purchase_order", "inventory.inventory_transaction",
                 "inventory.inventory_hold", "inventory.inventory_serial", "inventory.inventory_balance", "inventory.lpn_detail",
                 "inventory.inventory_lot", "inventory.inventory_lpn", "config.receiving_policy", "config.location_profile",
-                "config.outbound_policy", "config.operating_warehouse", "master.item_warehouse", "master.item_barcode", "master.item_packaging",
+                "config.policy_draft", "config.outbound_policy", "config.operating_warehouse", "master.item_warehouse", "master.item_barcode", "master.item_packaging",
                 "master.item_uom", "master.item_dimension",
                 "master.item_master", "master.supplier_master", "master.route_master", "master.store_master",
                 "master.customer_master", "master.carrier_master", "master.address_master", "master.reason_code"}) {
