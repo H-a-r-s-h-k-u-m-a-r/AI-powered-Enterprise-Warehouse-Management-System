@@ -159,7 +159,7 @@ function Control({ field, root, value, change, errors, focus, parent }: {
   </div>
 }
 
-function EditorPanel({ editor, root, close, saved }: {
+export function EditorPanel({ editor, root, close, saved }: {
   editor: Editor; root: string; close: () => void; saved: (result: Row) => void
 }) {
   const { action, row } = editor

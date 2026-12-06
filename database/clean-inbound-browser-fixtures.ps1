@@ -43,6 +43,9 @@ BEGIN
         );
         DELETE FROM config.setting_target WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
     END IF;
+    IF to_regclass('config.policy_draft') IS NOT NULL THEN
+        DELETE FROM config.policy_draft WHERE tenant_id IN (SELECT id FROM inbound_browser_tenant);
+    END IF;
 END
 $settings$;
 DELETE FROM iam.role_master r WHERE r.code ~ '^E2E_[A-F0-9]{8}$'

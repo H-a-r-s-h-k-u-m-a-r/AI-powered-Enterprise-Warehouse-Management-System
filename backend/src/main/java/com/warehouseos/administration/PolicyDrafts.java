@@ -6,7 +6,9 @@ import java.util.Map;
 import com.warehouseos.foundation.CatalogPagination;
 import com.warehouseos.foundation.ResultPage;
 import com.warehouseos.iam.Scope;
+import com.warehouseos.inbound.InboundPolicy;
 import com.warehouseos.inbound.OpsDatabase;
+import com.warehouseos.inventory.InventoryPolicy;
 import com.warehouseos.outbound.OutboundPolicy;
 import com.warehouseos.shipping.ShippingPlanning;
 import org.springframework.context.annotation.Profile;
@@ -21,7 +23,9 @@ import static com.warehouseos.inbound.OpsDatabase.*;
 class PolicyDrafts {
     enum Family {
         SHIPPING("shipping.policy", "shipping.read", "shipping.configure"),
-        OUTBOUND("config.outbound_policy", "outbound.read", "outbound.policy");
+        OUTBOUND("config.outbound_policy", "outbound.read", "outbound.policy"),
+        RECEIVING("config.receiving_policy", "inbound.read", "inbound.policy.write"),
+        INVENTORY("inventory.inventory_policy", "inventory.read", "inventory.policy");
 
         final String relation, read, manage;
 
@@ -46,12 +50,17 @@ class PolicyDrafts {
     private final ObjectMapper json;
     private final OutboundPolicy outbound;
     private final ShippingPlanning shipping;
+    private final InboundPolicy receiving;
+    private final InventoryPolicy inventory;
 
-    PolicyDrafts(OpsDatabase db, ObjectMapper json, OutboundPolicy outbound, ShippingPlanning shipping) {
+    PolicyDrafts(OpsDatabase db, ObjectMapper json, OutboundPolicy outbound, ShippingPlanning shipping,
+                 InboundPolicy receiving, InventoryPolicy inventory) {
         this.db = db;
         this.json = json;
         this.outbound = outbound;
         this.shipping = shipping;
+        this.receiving = receiving;
+        this.inventory = inventory;
     }
 
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
@@ -83,6 +92,18 @@ class PolicyDrafts {
         return create(scope, Family.OUTBOUND, expected, input);
     }
 
+    @Transactional
+    public Map<String,Object> createReceiving(long tenant, long warehouse, String expected, InboundPolicy.Write input) {
+        return create(authorize(tenant, warehouse, Family.RECEIVING, true), Family.RECEIVING, expected, input);
+    }
+
+    @Transactional
+    public Map<String,Object> createInventory(long tenant, long warehouse, String expected, InventoryPolicy.Settings input) {
+        Scope scope = authorize(tenant, warehouse, Family.INVENTORY, true);
+        InventoryPolicy.validateDraft(input);
+        return create(scope, Family.INVENTORY, expected, input);
+    }
+
     private Map<String,Object> create(Scope scope, Family family, String expected, Object input) {
         db.lock(scope);
         long installed = current(scope, family);
@@ -106,23 +127,28 @@ class PolicyDrafts {
         String state = (String) row.get("status");
         long installed = current(scope, family);
         var before = project(row, installed);
+        String payload = (String) row.get("policy_payload");
         Long published = null;
         String next = switch (action) {
             case VALIDATE -> {
                 if (!"DRAFT".equals(state)) throw conflict("Only a draft can be validated.");
                 matchBase(row, installed);
-                if (family == Family.OUTBOUND) outbound.validateDraft(tenant, warehouse,
-                        json.readValue((String) row.get("policy_payload"), OutboundPolicy.Settings.class));
+                switch (family) {
+                    case OUTBOUND -> outbound.validateDraft(tenant, warehouse, json.readValue(payload, OutboundPolicy.Settings.class));
+                    case INVENTORY -> InventoryPolicy.validateDraft(json.readValue(payload, InventoryPolicy.Settings.class));
+                    case SHIPPING, RECEIVING -> { /* Typed payloads are validated when the immutable draft is created. */ }
+                }
                 yield "VALIDATED";
             }
             case ACTIVATE -> {
                 if (!"VALIDATED".equals(state)) throw conflict("Validate the draft before activation.");
                 matchBase(row, installed);
                 String baseEtag = "\"" + installed + "\"";
-                String payload = (String) row.get("policy_payload");
                 var revision = switch (family) {
                     case SHIPPING -> shipping.policy(tenant, warehouse, baseEtag, json.readValue(payload, ShippingPlanning.PolicyWrite.class));
                     case OUTBOUND -> outbound.write(tenant, warehouse, baseEtag, json.readValue(payload, OutboundPolicy.Settings.class));
+                    case RECEIVING -> receiving.revise(tenant, warehouse, baseEtag, json.readValue(payload, InboundPolicy.Write.class));
+                    case INVENTORY -> inventory.write(tenant, warehouse, baseEtag, json.readValue(payload, InventoryPolicy.Settings.class));
                 };
                 published = Long.parseLong(revision.get("revision").toString());
                 yield "ACTIVATED";

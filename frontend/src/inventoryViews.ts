@@ -54,6 +54,15 @@ const planActions = [
 const stockColumns = ['item_code', 'base_uom', 'location_code', 'lpn_code', 'lot_code', 'quantity', 'allocatable_quantity',
   'reserved_quantity', 'held_quantity', 'status']
 
+export const policyFields = [
+  field('adjustmentThreshold', 'Approval threshold (base quantity)', 'quantity'),
+  field('restrictExpired', 'Block expired allocations', 'flag'),
+  field('nearExpiryDays', 'Near-expiry days', 'quantity'),
+  field('ageYoungDays', 'Recent stock cutoff (days)', 'quantity'),
+  field('ageOldDays', 'Old stock cutoff (days)', 'quantity'),
+  field('reconciliationWindowMinutes', 'Reconciliation timing window (minutes)', 'quantity'),
+]
+
 export const inventoryViews: View[] = [
   { ...view('summary', 'Inventory Summary', ['item_code', 'base_uom', 'on_hand', 'available', 'reserved', 'held', 'staged']),
     related: ['availability', 'diagnostics', 'policy-revisions'] },
@@ -156,12 +165,5 @@ export const inventoryViews: View[] = [
     ['kind', 'item_id', 'wms_quantity', 'external_quantity', 'expected_external_quantity', 'observed_delta', 'description'], reconcile),
   related('reconciliation-evidence', 'Reconciliation Evidence', ['item_id', 'transaction_id', 'receipt_id', 'stock_delta', 'occurred_at', 'correlation_id'], reconcile),
   { ...related('policy-revisions', 'Inventory Policy', ['revision', 'adjustment_threshold', 'restrict_expired', 'near_expiry_days', 'age_young_days', 'age_old_days']),
-    create: { label: 'Save inventory policy', route: 'policy', permission: policy, method: 'PUT', match: 'revision', fields: [
-      field('adjustmentThreshold', 'Approval threshold (base quantity)', 'quantity'),
-      field('restrictExpired', 'Block expired allocations', 'flag'),
-      field('nearExpiryDays', 'Near-expiry days', 'quantity'),
-      field('ageYoungDays', 'Recent stock cutoff (days)', 'quantity'),
-      field('ageOldDays', 'Old stock cutoff (days)', 'quantity'),
-      field('reconciliationWindowMinutes', 'Reconciliation timing window (minutes)', 'quantity'),
-    ] } },
+    create: { label: 'Save inventory policy', route: 'policy', permission: policy, method: 'PUT', match: 'revision', fields: policyFields } },
 ]

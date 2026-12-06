@@ -47,7 +47,7 @@ const diagnosticCodes = ['MISSING_STAGED_CARTON', 'MULTIPLE_ACTIVE_LOADS', 'INCO
   'MISSING_SHIPMENT_CONFIRMATION', 'SHIPPED_WITHOUT_DEDUCTION', 'DEDUCTION_WITHOUT_CONFIRMATION', 'OUTSTANDING_RESERVATION_AFTER_SHIP',
   'INCONSISTENT_FULFILLMENT', 'INCOMPLETE_WAVE_EXECUTION', 'MISSING_SHIPMENT_OUTBOX', 'CONFIRMED_WITHOUT_DISPATCH']
 const gateFields = [field('active', 'Active', 'flag')]
-const policyFields = [field('allowPartial', 'Allow partial shipment', 'flag'), field('requireSeal', 'Require seal', 'flag'),
+export const policyFields = [field('allowPartial', 'Allow partial shipment', 'flag'), field('requireSeal', 'Require seal', 'flag'),
   field('requireManifest', 'Require dispatch manifest', 'flag')]
 
 export const shippingViews: View[] = [

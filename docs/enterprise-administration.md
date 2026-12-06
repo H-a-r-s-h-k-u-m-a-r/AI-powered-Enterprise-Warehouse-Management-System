@@ -71,23 +71,23 @@ Use the existing domain editors for receiving, putaway, inventory, outbound, all
 
 `GET /api/v1/administration/tenants/{tenant}/warehouses/{warehouse}/policies` lists readable policy families. Append the family identifier to retrieve recorded revisions. Each history entry marks the current revision for its business key. The read applies both the administration and domain grants. Automatic defaults and in-place putaway changes still follow the individual domain contracts.
 
-### Shipping and outbound policy drafts
+### Warehouse policy drafts
 
-Append `/SHIPPING/drafts` or `/OUTBOUND/drafts` to the scoped policies path. A draft stores an immutable copy of the existing domain write input and the installed policy revision it was based on. The current policy remains effective while a draft is prepared and validated. Change a proposal by retiring it and creating another draft from the current revision.
+Append `/{family}/drafts` to the scoped policies path. The supported identifiers are `RECEIVING`, `INVENTORY`, `OUTBOUND` and `SHIPPING`. A draft stores an immutable copy of the native write input and the installed policy revision it was based on. The current policy remains effective while a draft is prepared and validated. Change a proposal by retiring it and creating another draft from the current revision.
 
 | Request under `/{family}/drafts` | Behavior |
 | --- | --- |
 | `GET /` or `GET /{id}` | Inspect scoped drafts, installed revision and lifecycle status. The list accepts `page` and `size`. |
-| `POST /` | Create a draft using the installed policy revision as `If-Match`. Use `"0"` before any version is installed. Send the same fields as the [Shipping](shipping.md) or [Outbound](outbound.md) policy editor. |
+| `POST /` | Create a draft using the installed policy revision as `If-Match`. Use `"0"` before any version is installed. Send the same fields as the [Receiving](inbound.md), [Inventory](inventory.md), [Outbound](outbound.md) or [Shipping](shipping.md) policy editor. |
 | `POST /{id}/validate` | Check the candidate against its recorded base and the domain requirements. |
 | `POST /{id}/activate` | Publish through the native domain service in the same transaction as the draft transition and its audit. |
 | `POST /{id}/retire` | Withdraw a draft or validated proposal. A published version is retained and reads as retired when a newer native revision supersedes it. |
 
-Transitions use the draft's own version as `If-Match`. Creation and transitions require the management grant in both Administration and the policy's domain. A stale base revision stops validation or activation. Open or closed trailer loads stop activation through the same warehouse lock and guard used for direct publication. Other policy families retain their native workflows.
+Transitions use the draft's own version as `If-Match`. Creation and transitions require the management grant in both Administration and the policy's domain. A stale base revision stops validation or activation. Open or closed trailer loads stop shipping and outbound activation through the same warehouse lock and guard used for direct publication. An open receipt keeps its pinned policy revision. A new inventory approval threshold applies to new requests and preserves the approval requirement on an existing pending adjustment. The other six policy families use their native editors and appear in Administration policy history.
 
 ## Administration workspace
 
-Open **Administration** and select an authorized warehouse. **Effective configuration** shows inherited values, local revisions and the publishing form for authorized operators. **Policy history** reads the domain versions. **Maintenance status** shows the warehouse's Console records. **System and database health** requires the global operations grant and shows aggregate API, connection-pool, lock and index evidence. Access management and audit history open the existing secured workspaces.
+Open **Administration** and select an authorized warehouse. **Effective configuration** shows inherited values, local revisions and the publishing form for authorized operators. **Policy history** shows published versions and supports draft creation, validation, activation and withdrawal for the four supported families. Open a draft to review its inputs, base revision and correlation ID before choosing an action. **Maintenance status** shows the warehouse's Console records. **System and database health** requires the global operations grant and shows aggregate API, connection-pool, lock and index evidence. Access management and audit history open the existing secured workspaces.
 
 In **User administration**, open **Manage grants** and search for a role by name or code. The results are paginated. Each option shows the role code and scope, which helps distinguish roles with the same display name.
 

@@ -247,6 +247,41 @@ class InboundAcceptanceTest {
     }
 
     @Test
+    void preservesAnOpenReceiptPolicyWhenAReceivingDraftActivates() throws Exception {
+        var fixture = fixture();
+        policy(fixture, false);
+        long receiving = location(fixture, "RECEIVE", "RECEIVING", null);
+        var product = product(fixture, false, false);
+        long firstOrder = createOrder(fixture, product, "1");
+        long originalLine = first(fixture, "purchase-order-lines").getLong("id");
+        String originalReceipt = openReceipt(fixture, firstOrder, null, receiving, "PINNED");
+
+        String drafts = policyDrafts(fixture, "RECEIVING");
+        var draft = json(call("POST", drafts, policyInput(true), "\"1\"", null), 201);
+        assertThat(draft.getString("status")).isEqualTo("DRAFT");
+        String proposal = drafts + "/" + draft.getString("id");
+        assertThat(call("GET", policyDrafts(fixture, "INVENTORY") + "/" + draft.getString("id"), null, null, null)
+                .statusCode()).isEqualTo(404);
+        assertThat(json(call("POST", proposal + "/validate", null, "\"0\"", null), 200)
+                .getString("status")).isEqualTo("VALIDATED");
+        assertThat(json(call("GET", fixture.path + "/policy", null, null, null), 200)
+                .getBoolean("require_inspection")).isFalse();
+        var active = json(call("POST", proposal + "/activate", null, "\"1\"", null), 200);
+        assertThat(active.getString("status")).isEqualTo("ACTIVE");
+        assertThat(active.getLong("installed_revision")).isEqualTo(2);
+
+        var existing = json(call("POST", originalReceipt + "/scan", scan(originalLine, "1", "EA", false), null, "pinned"), 200);
+        assertThat(existing.getString("disposition")).isEqualTo("AVAILABLE");
+        long nextOrder = json(call("POST", fixture.path + "/purchase-orders", order(product, "PO-NEXT", "NEXT", "EA", "1"),
+                null, null), 201).getLong("id");
+        long nextLine = jdbc.queryForObject("SELECT id FROM inbound.purchase_order_line WHERE tenant_id=? AND purchase_order_id=?",
+                Long.class, fixture.tenant, nextOrder);
+        String newReceipt = openReceipt(fixture, nextOrder, null, receiving, "NEW-REVISION");
+        var next = json(call("POST", newReceipt + "/scan", scan(nextLine, "1", "EA", false), null, "new-revision"), 200);
+        assertThat(next.getString("disposition")).isEqualTo("QUARANTINE");
+    }
+
+    @Test
     void quarantinesInspectedStockAndRecordsPassedAndFailedDecisions() throws Exception {
         var fixture = fixture();
         policy(fixture, true);
@@ -2147,6 +2182,16 @@ class InboundAcceptanceTest {
         var minus = json(call("POST", root + "/adjustments", adjustment(adjustment, stored.balance, "-3"), null, "minus"), 200);
         String job = root + "/adjustments/" + minus.getString("id");
         assertThat(minus.getString("status")).isEqualTo("PENDING");
+        String drafts = policyDrafts(stored.fixture, "INVENTORY");
+        assertThat(call("POST", drafts, inventoryPolicyInput("4", 90, 30), "\"1\"", null).statusCode()).isEqualTo(400);
+        var draft = json(call("POST", drafts, inventoryPolicyInput("4", 30, 90), "\"1\"", null), 201);
+        String proposal = drafts + "/" + draft.getString("id");
+        json(call("POST", proposal + "/validate", null, "\"0\"", null), 200);
+        assertThat(json(call("GET", root + "/policy", null, null, null), 200).getLong("revision")).isEqualTo(1);
+        assertThat(json(call("POST", proposal + "/activate", null, "\"1\"", null), 200)
+                .getLong("installed_revision")).isEqualTo(2);
+        assertThat(json(call("GET", root + "/policy", null, null, null), 200).getLong("adjustment_threshold")).isEqualTo(4);
+        assertThat(json(call("GET", job, null, null, null), 200).getString("status")).isEqualTo("PENDING");
         assertThat(call("POST", job + "/approve", null, "\"0\"", null).statusCode()).isEqualTo(409);
         String viewer = System.getenv("WAREHOUSE_TEST_VIEWER_TOKEN");
         assertThat(viewer).isNotBlank();
@@ -2431,9 +2476,17 @@ class InboundAcceptanceTest {
     }
 
     void inventoryPolicy(String root, String threshold) throws Exception {
-        json(call("PUT", root + "/policy", Map.of("adjustmentThreshold", threshold, "restrictExpired", true,
-                "nearExpiryDays", 10, "ageYoungDays", 30, "ageOldDays", 90, "reconciliationWindowMinutes", 60),
-                "\"0\"", null), 200);
+        json(call("PUT", root + "/policy", inventoryPolicyInput(threshold, 30, 90), "\"0\"", null), 200);
+    }
+
+    private Map<String, Object> inventoryPolicyInput(String threshold, int young, int old) {
+        return Map.of("adjustmentThreshold", threshold, "restrictExpired", true, "nearExpiryDays", 10,
+                "ageYoungDays", young, "ageOldDays", old, "reconciliationWindowMinutes", 60);
+    }
+
+    private String policyDrafts(Fixture fixture, String family) {
+        return "/api/v1/administration/tenants/" + fixture.tenant + "/warehouses/" + fixture.warehouse
+                + "/policies/" + family + "/drafts";
     }
 
     String grantApprover(Fixture fixture, String viewer) throws Exception {

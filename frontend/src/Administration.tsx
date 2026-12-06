@@ -2,6 +2,11 @@ import { useState, type FormEvent } from 'react'
 import { Link, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { hasPermission, permits, type Session } from './auth'
 import { request } from './catalog'
+import { EditorPanel } from './Inbound'
+import { policyFields as receivingFields, type Action } from './inboundViews'
+import { policyFields as inventoryFields } from './inventoryViews'
+import { policyFields as outboundFields } from './outboundViews'
+import { policyFields as shippingFields } from './shippingViews'
 import { Pager, useResource, type ResultPage } from './WorkspacePages'
 
 type Warehouse = { id: string; tenantId: string; companyId: string; code: string; name: string }
@@ -18,6 +23,18 @@ type SettingCode = keyof typeof fields
 const readPermission = 'administration.config.read'
 const managePermission = 'administration.config.manage'
 const metricsPermission = 'operations.instance.read'
+const draftPolicies = {
+  RECEIVING: { permission: 'inbound.policy.write', fields: receivingFields },
+  INVENTORY: { permission: 'inventory.policy', fields: inventoryFields },
+  OUTBOUND: { permission: 'outbound.policy', fields: outboundFields },
+  SHIPPING: { permission: 'shipping.configure', fields: shippingFields },
+}
+type DraftFamily = keyof typeof draftPolicies
+type Draft = {
+  id: string; version: string; status: string; base_revision: string; installed_revision: string | null
+  created_at: string; creation_correlation_id: string; policy: Record<string, Value | string[]>
+}
+const isDraftFamily = (family: string): family is DraftFamily => Object.hasOwn(draftPolicies, family)
 const label = (code: string) => code.toLowerCase().replaceAll('_', ' ').replace(/^./, character => character.toUpperCase())
 const format = (value?: Value) => value == null ? '—' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)
 
@@ -78,7 +95,7 @@ function ScopedWorkspace({ session, view, currentId, page, policyFamily, changeP
     {view === 'settings' && (warehouse || permits(session, readPermission)) &&
       <Settings key={warehouse?.id ?? 'system'} session={session} warehouse={warehouse}/>}
     {view === 'policies' && warehouse && <Policies key={base + '/' + policyFamily}
-      base={'/api/v1/administration' + base + '/policies'} initialFamily={policyFamily}/>}
+      base={'/api/v1/administration' + base + '/policies'} initialFamily={policyFamily} session={session} warehouse={warehouse}/>}
     {view === 'maintenance' && warehouse && permits(session, 'console.read', warehouse.tenantId, warehouse.id) &&
       <Maintenance base={'/api/v1/console' + base + '/maintenance'}/>}
   </section>
@@ -169,25 +186,78 @@ function SettingDetail({ code, level, warehouse, zone, session }: {
   </>
 }
 
-function Policies({ base, initialFamily }: { base: string; initialFamily: string }) {
+function Policies({ base, initialFamily, session, warehouse }: {
+  base: string; initialFamily: string; session: Session; warehouse: Warehouse
+}) {
   const [family, setFamily] = useState(initialFamily)
   const families = useResource<string[]>(base)
   const selected = families?.data?.find(item => item === family) ?? families?.data?.[0]
   return <><h2>Policy version history</h2><RequestState result={families}/>
     {selected && <><label>Policy family<select value={selected} onChange={event => setFamily(event.target.value)}>
       {families?.data?.map(item => <option key={item} value={item}>{label(item)}</option>)}
-    </select></label><PolicyRows key={selected} base={base + '/' + selected}/></>}
+    </select></label>{isDraftFamily(selected) ? <PolicyDrafts key={selected} base={base + '/' + selected} family={selected}
+      canManage={permits(session, managePermission, warehouse.tenantId, warehouse.id)
+        && permits(session, draftPolicies[selected].permission, warehouse.tenantId, warehouse.id)}/>
+      : <PolicyRows key={selected} base={base + '/' + selected}/>}</>}
   </>
 }
 
-function PolicyRows({ base }: { base: string }) {
+function PolicyRows({ base, revision = 0 }: { base: string; revision?: number }) {
   const [page, setPage] = useState(0)
-  const result = useResource<ResultPage<Row>>(base + '?page=' + page)
+  const result = useResource<ResultPage<Row>>(base + '?page=' + page, revision)
   return <><RequestState result={result}/>{result?.data && <>
     {result.data.items.length === 0 && <p>No published records for this policy family.</p>}
     {result.data.items.map(row => <details key={String(row.id)}><summary>{row.current_revision ? 'Current' : 'Historical'} revision {row.revision ?? row.version}
       {row.code ? ` · ${row.code}` : ''}</summary><Facts row={row}/></details>)}
     <Pager {...result.data} onPage={setPage}/></>}</>
+}
+
+function PolicyDrafts({ base, family, canManage }: { base: string; family: DraftFamily; canManage: boolean }) {
+  const [revision, refresh] = useState(0)
+  const [page, setPage] = useState(0)
+  const [editor, setEditor] = useState<{ action: Action; row?: Row }>()
+  const { fields, permission } = draftPolicies[family]
+  const current = useResource<ResultPage<Row>>(base + '?size=1', revision)
+  const drafts = useResource<ResultPage<Draft>>(base + '/drafts?page=' + page, revision)
+  const installed = current?.data?.items[0]
+  function transition(row: Draft, action: 'Validate' | 'Activate' | 'Retire') {
+    setEditor({ action: { label: action + ' policy draft', permission,
+      route: 'drafts/{id}/' + action.toLowerCase() }, row: { id: row.id, version: row.version } })
+  }
+  return <>
+    <PolicyRows base={base} revision={revision}/>
+    <section aria-label="Policy drafts">
+      <h3>Policy drafts</h3>
+      <RequestState result={drafts}/>
+      {current?.error && <RequestState result={current}/>}
+      {canManage && current?.data && !editor && <button onClick={() => setEditor({
+        action: { label: 'Create policy draft', permission, route: 'drafts', fields, match: 'revision' }, row: installed,
+      })}>Create policy draft</button>}
+      {editor && <EditorPanel editor={editor} root={base} close={() => setEditor(undefined)} saved={() => {
+        setEditor(undefined)
+        setPage(0)
+        refresh(previous => previous + 1)
+      }}/>}
+      {drafts?.data && <>
+        {drafts.data.items.length === 0 && <p>No policy drafts for this family.</p>}
+        {drafts.data.items.map(row => <details key={row.id}>
+          <summary>Draft #{row.id} · {label(row.status)} · Base revision {row.base_revision}</summary>
+          <dl><dt>Published revision</dt><dd>{format(row.installed_revision)}</dd>
+            <dt>Created</dt><dd>{format(row.created_at)}</dd><dt>Correlation ID</dt><dd>{format(row.creation_correlation_id)}</dd></dl>
+          <Table columns={['setting', 'value']} rows={fields.map(field => {
+            const value = row.policy[field.name]
+            return { id: field.name, setting: field.label, value: Array.isArray(value) ? value.join(', ') : value }
+          })}/>
+          {canManage && !editor && <div className="sql-actions">
+            {row.status === 'DRAFT' && <button onClick={() => transition(row, 'Validate')}>Validate draft</button>}
+            {row.status === 'VALIDATED' && <button onClick={() => transition(row, 'Activate')}>Activate draft</button>}
+            {['DRAFT', 'VALIDATED'].includes(row.status) && <button onClick={() => transition(row, 'Retire')}>Retire draft</button>}
+          </div>}
+        </details>)}
+        <Pager {...drafts.data} onPage={setPage}/>
+      </>}
+    </section>
+  </>
 }
 
 function Facts({ row }: { row: Row }) {

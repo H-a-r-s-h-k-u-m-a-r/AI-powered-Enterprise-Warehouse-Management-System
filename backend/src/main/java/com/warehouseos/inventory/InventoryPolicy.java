@@ -12,11 +12,11 @@ import static com.warehouseos.inbound.OpsDatabase.*;
 
 @Service
 @Profile("local")
-class InventoryPolicy {
+public class InventoryPolicy {
     static final String MANAGE = "inventory.policy";
     static final String TABLE = "inventory.inventory_policy";
 
-    record Settings(@NotNull @PositiveOrZero @Digits(integer = 18, fraction = 6) BigDecimal adjustmentThreshold,
+    public record Settings(@NotNull @PositiveOrZero @Digits(integer = 18, fraction = 6) BigDecimal adjustmentThreshold,
             @NotNull Boolean restrictExpired, @NotNull @Min(0) @Max(3650) Integer nearExpiryDays,
             @NotNull @Min(1) @Max(36500) Integer ageYoungDays, @NotNull @Min(2) @Max(36501) Integer ageOldDays,
             @NotNull @Min(0) @Max(10080) Integer reconciliationWindowMinutes) {}
@@ -49,12 +49,16 @@ class InventoryPolicy {
         var before = latest(scope);
         long version = before == null ? 0 : number(before, "revision");
         match(expected, version);
-        if (input.ageYoungDays() >= input.ageOldDays()) throw invalid("Aging cutoffs must be in ascending order.");
+        validateDraft(input);
         var stored = db.insert(TABLE, scope, v("revision", version + 1, "adjustment_threshold", input.adjustmentThreshold(),
                 "restrict_expired", input.restrictExpired(), "near_expiry_days", input.nearExpiryDays(),
                 "age_young_days", input.ageYoungDays(), "age_old_days", input.ageOldDays(),
                 "reconciliation_window_minutes", input.reconciliationWindowMinutes(), "actor_id", db.actor()));
         db.audit("CONFIGURE", "inventory_policy", scope, before, stored);
         return present(stored);
+    }
+
+    public static void validateDraft(Settings input) {
+        if (input.ageYoungDays() >= input.ageOldDays()) throw invalid("Aging cutoffs must be in ascending order.");
     }
 }

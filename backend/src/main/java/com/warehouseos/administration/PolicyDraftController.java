@@ -5,6 +5,8 @@ import java.util.Map;
 
 import com.warehouseos.foundation.CatalogPagination;
 import com.warehouseos.foundation.ResultPage;
+import com.warehouseos.inbound.InboundPolicy;
+import com.warehouseos.inventory.InventoryPolicy;
 import com.warehouseos.outbound.OutboundPolicy;
 import com.warehouseos.shipping.ShippingPlanning;
 import jakarta.validation.Valid;
@@ -56,6 +58,20 @@ class PolicyDraftController {
             @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String expected,
             @RequestBody @Valid OutboundPolicy.Settings input) {
         return response(HttpStatus.CREATED, drafts.createOutbound(tenant, warehouse, expected, input));
+    }
+
+    @PostMapping("/RECEIVING/drafts")
+    ResponseEntity<Map<String,Object>> createReceiving(@PathVariable @Positive long tenant, @PathVariable @Positive long warehouse,
+            @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String expected,
+            @RequestBody @Valid InboundPolicy.Write input) {
+        return response(HttpStatus.CREATED, drafts.createReceiving(tenant, warehouse, expected, input));
+    }
+
+    @PostMapping("/INVENTORY/drafts")
+    ResponseEntity<Map<String,Object>> createInventory(@PathVariable @Positive long tenant, @PathVariable @Positive long warehouse,
+            @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String expected,
+            @RequestBody @Valid InventoryPolicy.Settings input) {
+        return response(HttpStatus.CREATED, drafts.createInventory(tenant, warehouse, expected, input));
     }
 
     @PostMapping("/{family}/drafts/{id}/{action:validate|activate|retire}")

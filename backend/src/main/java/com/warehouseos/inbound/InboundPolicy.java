@@ -13,8 +13,8 @@ import static com.warehouseos.inbound.OpsDatabase.*;
 
 @Service
 @Profile("local")
-class InboundPolicy {
-    record Write(@NotNull @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 4) BigDecimal overReceiptPercent,
+public class InboundPolicy {
+    public record Write(@NotNull @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 4) BigDecimal overReceiptPercent,
             @NotNull @Pattern(regexp = "BLOCK|EXCEPTION") String underReceipt, @NotNull Boolean requireAsn,
             @NotNull Boolean requireInspection, @NotNull Boolean requireLot, @NotNull Boolean requireSerial,
             @NotNull @Min(0) @Max(36500) Integer minExpiryDays, @NotNull Boolean allowItemMix,

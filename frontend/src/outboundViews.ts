@@ -79,6 +79,15 @@ const relatedOrder = ['lines', 'address-snapshots', 'route-snapshots', 'holds', 
 const importFields = [choice('source', 'Source system', 'RMS', 'OMS', 'ERP'), field('controlReference', 'Batch control reference')]
 const csvColumns = 'external_reference,order_type,priority,service_level,customer,store,supplier,destination_warehouse_id,destination,route,event_code,requested_ship_date,late_ship_date,delivery_date,delivery_instructions,line_reference,item,uom,quantity,lot,min_shelf_life_days'
 
+export const policyFields = [
+  field('timeZone', 'Warehouse time zone'), quantity('planningDays', 'Planning days'),
+  field('requireRoute', 'Require route', 'flag'), quantity('maxPriorityRank', 'Lowest eligible priority rank'),
+  choice('lateShipAction', 'Late ship date handling', 'BLOCK', 'WARN'), field('allowPartial', 'Allow partial fulfillment', 'flag'),
+  choice('shortageAction', 'Shortage handling', 'BLOCK', 'PARTIAL', 'BACKORDER'), field('allowSplit', 'Allow demand splitting', 'flag'),
+  quantity('cancellationDaysBeforeShip', 'Cancellation cutoff days', true), field('allowBackorder', 'Allow backorders', 'flag'),
+  quantity('ageWarningDays', 'Aged open order threshold'), field('eventCodes', 'Enabled event codes', 'codes', true),
+]
+
 export const outboundViews: View[] = [
   { ...view('dashboard', 'Outbound Dashboard', ['status', 'order_count', 'eligible_count', 'aged_count']),
     related: ['planner', 'aged-orders', 'diagnostics', 'policy-revisions'], detail: false },
@@ -123,12 +132,5 @@ export const outboundViews: View[] = [
       'INCONSISTENT_FULFILLMENT','MISSING_OUTBOX_EVENT'] },
   { ...view('policy-revisions', 'Outbound Policy', ['revision', 'time_zone', 'planning_days', 'require_route',
     'shortage_action', 'allow_partial', 'age_warning_days'], read, false),
-    create: { label: 'Save outbound policy', permission: policy, route: 'policy', method: 'PUT', match: 'revision', fields: [
-      field('timeZone', 'Warehouse time zone'), quantity('planningDays', 'Planning days'),
-      field('requireRoute', 'Require route', 'flag'), quantity('maxPriorityRank', 'Lowest eligible priority rank'),
-      choice('lateShipAction', 'Late ship date handling', 'BLOCK','WARN'), field('allowPartial','Allow partial fulfillment','flag'),
-      choice('shortageAction', 'Shortage handling', 'BLOCK','PARTIAL','BACKORDER'), field('allowSplit','Allow demand splitting','flag'),
-      quantity('cancellationDaysBeforeShip','Cancellation cutoff days',true), field('allowBackorder','Allow backorders','flag'),
-      quantity('ageWarningDays','Aged open order threshold'), field('eventCodes','Enabled event codes','codes',true),
-    ] } },
+    create: { label: 'Save outbound policy', permission: policy, route: 'policy', method: 'PUT', match: 'revision', fields: policyFields } },
 ]
