@@ -5,18 +5,22 @@ import java.util.Map;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.context.annotation.Profile;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.warehouseos.foundation.CatalogPagination;
 import com.warehouseos.inbound.OpsDatabase;
+import com.warehouseos.wave.WaveSettings;
 
 import static com.warehouseos.inbound.OpsDatabase.v;
+import static com.warehouseos.inbound.OpsDatabase.invalid;
 
 @RestController
 @Profile("local")
@@ -73,20 +77,26 @@ public class BusinessPolicyController {
     @GetMapping("/{family}")
     @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
     public Map<String,Object> history(@PathVariable @Positive long tenant, @PathVariable @Positive long warehouse,
-                                     @PathVariable Family family, @Valid @ModelAttribute CatalogPagination pagination) {
+                                     @PathVariable Family family, @RequestParam(required = false) @Size(max = 60) String code,
+                                     @Valid @ModelAttribute CatalogPagination pagination) {
         db.scope(tenant, warehouse, EnterpriseSettings.READ);
         var scope = db.scope(tenant, warehouse, family.permission);
         var page = pagination.toPageRequest();
         String scoped = " WHERE p.tenant_id=:tenant_id AND p.warehouse_id=:warehouse_id";
+        if (code != null) {
+            if (!"code".equals(family.key)) throw invalid("This policy does not use a policy code.");
+            scoped += " AND p.code=:code";
+        }
+        var parameters = v("size",page.getPageSize(),"offset",page.getOffset(),
+                "code",code == null ? null : WaveSettings.policyCode(code));
         // Only policy relations chosen by the enum above are exposed. Controller service credentials live elsewhere.
         var rows = db.rows("SELECT p.*, " + family.currentPredicate() + " AS current_revision FROM " + family.relation
-                + " p" + scoped + " ORDER BY p.id DESC LIMIT :size OFFSET :offset", scope,
-                v("size",page.getPageSize(),"offset",page.getOffset())).stream().map(row -> {
+                + " p" + scoped + " ORDER BY p.id DESC LIMIT :size OFFSET :offset", scope, parameters).stream().map(row -> {
                     var result = OpsDatabase.present(row);
                     result.put("policy_family", family.name());
                     return result;
                 }).toList();
-        long total = db.count("SELECT count(*) FROM " + family.relation + " p" + scoped, scope, Map.of());
+        long total = db.count("SELECT count(*) FROM " + family.relation + " p" + scoped, scope, parameters);
         return v("items",rows,"totalElements",total,"page",page.getPageNumber(),"size",page.getPageSize());
     }
 }

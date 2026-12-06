@@ -9,8 +9,10 @@ import com.warehouseos.inbound.InboundPolicy;
 import com.warehouseos.inventory.InventoryPolicy;
 import com.warehouseos.outbound.OutboundPolicy;
 import com.warehouseos.shipping.ShippingPlanning;
+import com.warehouseos.wave.WaveSettings;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.Size;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -22,6 +24,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -36,8 +39,9 @@ class PolicyDraftController {
 
     @GetMapping("/{family}/drafts")
     ResultPage<Map<String,Object>> list(@PathVariable @Positive long tenant, @PathVariable @Positive long warehouse,
-                                       @PathVariable PolicyDrafts.Family family, @Valid @ModelAttribute CatalogPagination pagination) {
-        return drafts.list(tenant, warehouse, family, pagination);
+                                       @PathVariable PolicyDrafts.Family family, @RequestParam(required = false) @Size(max = 60) String code,
+                                       @Valid @ModelAttribute CatalogPagination pagination) {
+        return drafts.list(tenant, warehouse, family, code, pagination);
     }
 
     @GetMapping("/{family}/drafts/{id}")
@@ -72,6 +76,20 @@ class PolicyDraftController {
             @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String expected,
             @RequestBody @Valid InventoryPolicy.Settings input) {
         return response(HttpStatus.CREATED, drafts.createInventory(tenant, warehouse, expected, input));
+    }
+
+    @PostMapping("/ALLOCATION/drafts")
+    ResponseEntity<Map<String,Object>> createAllocation(@PathVariable @Positive long tenant, @PathVariable @Positive long warehouse,
+            @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String expected,
+            @RequestBody @Valid WaveSettings.Strategy input) {
+        return response(HttpStatus.CREATED, drafts.createAllocation(tenant, warehouse, expected, input));
+    }
+
+    @PostMapping("/WAVE_RELEASE/drafts")
+    ResponseEntity<Map<String,Object>> createRelease(@PathVariable @Positive long tenant, @PathVariable @Positive long warehouse,
+            @RequestHeader(name = HttpHeaders.IF_MATCH, required = false) String expected,
+            @RequestBody @Valid WaveSettings.ReleasePolicy input) {
+        return response(HttpStatus.CREATED, drafts.createRelease(tenant, warehouse, expected, input));
     }
 
     @PostMapping("/{family}/drafts/{id}/{action:validate|activate|retire}")

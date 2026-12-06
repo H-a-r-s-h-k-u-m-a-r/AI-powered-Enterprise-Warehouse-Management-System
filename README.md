@@ -70,7 +70,7 @@ If port 8080 is occupied, append `--server.port=8082` to the backend command and
 
 The Windows launcher starts the stack from an approved JAR and keeps Flyway disabled. Use `start-warehouseos.ps1 -BackendJar <path> -BackendPort 8082`, `status-warehouseos.ps1`, and `stop-warehouseos.ps1` from the repository root. The [enterprise administration guide](docs/enterprise-administration.md) covers ports, process ownership, creating an authorized demo user, and accessing the dashboard.
 
-The Administration workspace shows effective settings, policy revisions and maintenance status. Its policy editor can stage, validate and activate receiving, inventory, outbound and shipping revisions when the application uses the corresponding schema and the operator has both management grants. [Policy workflow](docs/enterprise-administration.md#warehouse-policy-drafts)
+The Administration workspace shows effective settings, policy revisions and maintenance status. The policy editor can stage, validate and activate receiving, inventory, outbound, shipping, allocation and wave release revisions when the operator has both management grants and the application uses the corresponding schema. [Policy workflow](docs/enterprise-administration.md#warehouse-policy-drafts)
 
 Open **Administration** to inspect effective settings and policy revisions. Authorized operators can use the **System and database health** view for aggregate health and contention evidence. The [production operations runbook](docs/production-operations.md) explains how to drain scheduler work for maintenance, verify backups and run isolated workload checks.
 

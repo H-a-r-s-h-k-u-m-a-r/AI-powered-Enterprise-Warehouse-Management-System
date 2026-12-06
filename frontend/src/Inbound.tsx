@@ -159,12 +159,12 @@ function Control({ field, root, value, change, errors, focus, parent }: {
   </div>
 }
 
-export function EditorPanel({ editor, root, close, saved }: {
-  editor: Editor; root: string; close: () => void; saved: (result: Row) => void
+export function EditorPanel({ editor, root, referenceRoot = root, initialValues, close, saved }: {
+  editor: Editor; root: string; referenceRoot?: string; initialValues?: Values; close: () => void; saved: (result: Row) => void
 }) {
   const { action, row } = editor
   const fields = action.fields ?? []
-  const [values, setValues] = useState(() => defaults(fields, row))
+  const [values, setValues] = useState(() => ({ ...defaults(fields, row), ...initialValues }))
   const [key] = useState(() => crypto.randomUUID())
   const [error, setError] = useState('')
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -215,7 +215,7 @@ export function EditorPanel({ editor, root, close, saved }: {
     {fields.length === 0 && row && <p>Apply this action to {String(row.code ?? row.lpn_code ?? '#' + row.id)}?</p>}
     <form onSubmit={save}>
       <fieldset disabled={pending}>
-        <div className="master-fields">{fields.filter(field => !field.hidden).map(field => <Control key={field.name} root={root} field={field}
+        <div className="master-fields">{fields.filter(field => !field.hidden).map(field => <Control key={field.name} root={referenceRoot} field={field}
           value={values[field.name]} errors={errors} focus={scanner === field.name} parent={row?.id == null ? undefined : String(row.id)}
           change={value => setValues(previous => ({ ...previous, [field.name]: value }))} />)}</div>
         {error && <p className="error-message" role="alert">{error}</p>}

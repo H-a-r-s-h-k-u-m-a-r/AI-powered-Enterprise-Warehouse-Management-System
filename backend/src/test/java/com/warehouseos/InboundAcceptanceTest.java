@@ -461,6 +461,71 @@ class InboundAcceptanceTest {
     }
 
     @Test
+    void stagesWavePoliciesByCodeAndProtectsLivePlansUntilRelease() throws Exception {
+        var stored = storeStock("3");
+        var fixture = stored.fixture();
+        String waves = wave(fixture);
+        var buyer = buyer(fixture, stored.product());
+        long strategy = strategy(waves, "KEYED", "FIFO", "EACH");
+        long policy = releasePolicy(waves, "KEYED", false, true);
+        long wave = manualWave(waves, "KEYED-WAVE", strategy, policy, openDemand(buyer, "KEYED-DEMAND", "1"));
+        readyWave(waves, wave);
+
+        String allocations = policyDrafts(fixture, "ALLOCATION");
+        var rules = List.of(Map.of("zoneId", fixture.zone, "allowed", true, "priority", 2));
+        var input = Map.<String, Object>of("code", "keyed", "ordering", "FEFO", "packaging", "EACH",
+                "preferPickFace", false, "consolidate", false, "rules", rules);
+        var other = fixture();
+        var wrongZone = new java.util.HashMap<>(input);
+        wrongZone.put("rules", List.of(Map.of("zoneId", other.zone, "allowed", true, "priority", 2)));
+        assertThat(call("POST", allocations, wrongZone, "\"1\"", null).statusCode()).isEqualTo(400);
+        var allocation = json(call("POST", allocations, input, "\"1\"", null), 201);
+        assertThat(allocation.getString("policy_key")).isEqualTo("KEYED");
+        String allocationDraft = allocations + "/" + allocation.getString("id");
+        assertThat(json(call("GET", allocations + "?code=keyed", null, null, null), 200)
+                .getLong("totalElements")).isEqualTo(1);
+        assertThat(json(call("GET", allocations + "?code=OTHER", null, null, null), 200)
+                .getLong("totalElements")).isZero();
+        assertThat(call("GET", policyDrafts(other, "ALLOCATION") + "/" + allocation.getString("id"), null, null, null)
+                .statusCode()).isEqualTo(404);
+        json(call("POST", allocationDraft + "/validate", null, "\"0\"", null), 200);
+        assertThat(call("POST", allocationDraft + "/activate", null, "\"1\"", null).statusCode()).isEqualTo(409);
+
+        String releases = policyDrafts(fixture, "WAVE_RELEASE");
+        var release = new java.util.HashMap<String, Object>(Map.of("code", "UNUSED", "allowPartial", true,
+                "shortageAction", "LEAVE_OPEN", "requirePickFace", false, "reservationMinutes", 60,
+                "allowReleasedCancel", false));
+        var independent = json(call("POST", releases, release, "\"0\"", null), 201);
+        String unrelatedDraft = releases + "/" + independent.getString("id");
+        json(call("POST", unrelatedDraft + "/validate", null, "\"0\"", null), 200);
+        assertThat(json(call("POST", unrelatedDraft + "/activate", null, "\"1\"", null), 200)
+                .getLong("installed_revision")).isEqualTo(1);
+        release.put("code", "KEYED");
+        var pending = json(call("POST", releases, release, "\"1\"", null), 201);
+        String releaseDraft = releases + "/" + pending.getString("id");
+        json(call("POST", releaseDraft + "/validate", null, "\"0\"", null), 200);
+        assertThat(call("POST", releaseDraft + "/activate", null, "\"1\"", null).statusCode()).isEqualTo(409);
+
+        var held = json(call("POST", waves + "/waves/" + wave + "/hold",
+                Map.of("notes", "Review keyed policy changes"), "\"2\"", null), 200);
+        assertThat(held.getString("status")).isEqualTo("HELD");
+        assertThat(call("POST", releaseDraft + "/activate", null, "\"1\"", null).statusCode()).isEqualTo(409);
+        var resumed = json(call("POST", waves + "/waves/" + wave + "/resume",
+                Map.of("notes", "Release under the installed policies"), "\"" + held.getLong("version") + "\"", null), 200);
+        assertThat(resumed.getString("status")).isEqualTo("PLANNED");
+        json(releaseWave(waves, wave, "keyed-policy-pinned", "\"" + resumed.getLong("version") + "\""), 200);
+        assertThat(json(call("POST", allocationDraft + "/activate", null, "\"1\"", null), 200)
+                .getLong("installed_revision")).isEqualTo(2);
+        assertThat(json(call("POST", releaseDraft + "/activate", null, "\"1\"", null), 200)
+                .getLong("installed_revision")).isEqualTo(2);
+        assertThat(jdbc.queryForObject("SELECT policy_id FROM wave.wave_header WHERE id=?", Long.class, wave)).isEqualTo(policy);
+        assertThat(jdbc.queryForObject("SELECT strategy_id FROM wave.wave_header WHERE id=?", Long.class, wave)).isEqualTo(strategy);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM inventory.reservation WHERE tenant_id=? AND status='ACTIVE'",
+                Long.class, fixture.tenant)).isEqualTo(1);
+        assertStock(fixture, "3");
+    }
+
+    @Test
     void plansSharedSupplyAndBuildsTemplateWavesWithoutReservations() throws Exception {
         var stored=storeStock("8");
         var buyer=buyer(stored.fixture(),stored.product());

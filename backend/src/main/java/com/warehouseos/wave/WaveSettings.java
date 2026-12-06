@@ -17,16 +17,16 @@ import static com.warehouseos.wave.WaveData.*;
 
 @Service
 @Profile("local")
-class WaveSettings {
+public class WaveSettings {
     static final String STRATEGY = "wave.allocation_strategy";
     static final String POLICY = "wave.release_policy";
     static final String TEMPLATE = "wave.wave_template";
 
-    record Zone(@NotNull @Positive Long zoneId,@NotNull Boolean allowed,@NotNull @Min(1) @Max(999) Integer priority) {}
-    record Strategy(@NotBlank @Size(max=60) String code,@NotBlank @Pattern(regexp="FIFO|FEFO|LOCATION") String ordering,
+    public record Zone(@NotNull @Positive Long zoneId,@NotNull Boolean allowed,@NotNull @Min(1) @Max(999) Integer priority) {}
+    public record Strategy(@NotBlank @Size(max=60) String code,@NotBlank @Pattern(regexp="FIFO|FEFO|LOCATION") String ordering,
             @NotBlank @Pattern(regexp="EACH|CASE|PALLET|MIXED") String packaging,@NotNull Boolean preferPickFace,
             @NotNull Boolean consolidate,@Size(max=100) List<@NotNull @Valid Zone> rules) {}
-    record ReleasePolicy(@NotBlank @Size(max=60) String code,@NotNull Boolean allowPartial,
+    public record ReleasePolicy(@NotBlank @Size(max=60) String code,@NotNull Boolean allowPartial,
             @NotBlank @Pattern(regexp="BLOCK|LEAVE_OPEN|BACKORDER") String shortageAction,@NotNull Boolean requirePickFace,
             @NotNull @Min(5) @Max(10080) Integer reservationMinutes,@NotNull Boolean allowReleasedCancel,@Positive Long backorderReasonId) {}
     record Template(@NotBlank @Size(max=60) String code,@NotNull @Positive Long strategyId,@NotNull @Positive Long policyId,
@@ -45,11 +45,10 @@ class WaveSettings {
     @Transactional
     public Map<String,Object> strategy(long tenant,long warehouse,String version,Strategy input) {
         var scope=data.locked(tenant,warehouse,SETTINGS);
+        validateStrategy(scope,input);
         var saved=version(scope,STRATEGY,input.code(),version,v("ordering",input.ordering(),"packaging",input.packaging(),
                 "prefer_pick_face",input.preferPickFace(),"consolidate",input.consolidate()));
-        var seen=new HashSet<Long>();
         for (var rule : input.rules()==null?List.<Zone>of():input.rules()) {
-            if (!seen.add(rule.zoneId())) throw invalid("Select each allocation zone once.");
             var row=data.add("wave.allocation_rule",scope,v("strategy_id",saved.get("id"),"zone_id",rule.zoneId(),
                     "allowed",rule.allowed(),"priority",rule.priority()));
             data.db.audit("CONFIGURE","allocation_rule",scope,null,row);
@@ -60,6 +59,39 @@ class WaveSettings {
     @Transactional
     public Map<String,Object> policy(long tenant,long warehouse,String version,ReleasePolicy input) {
         var scope=data.locked(tenant,warehouse,SETTINGS);
+        validateRelease(scope,input);
+        return present(version(scope,POLICY,input.code(),version,v("allow_partial",input.allowPartial(),
+                "shortage_action",input.shortageAction(),"require_pick_face",input.requirePickFace(),"reservation_minutes",input.reservationMinutes(),
+                "allow_released_cancel",input.allowReleasedCancel(),"backorder_reason_id",input.backorderReasonId())));
+    }
+
+    public static String policyCode(String code) {
+        return requiredCode(code,60);
+    }
+
+    @Transactional(readOnly=true)
+    public void validateDraft(long tenant,long warehouse,Strategy input) {
+        validateStrategy(data.db.scope(tenant,warehouse,SETTINGS),input);
+    }
+
+    @Transactional(readOnly=true)
+    public void validateDraft(long tenant,long warehouse,ReleasePolicy input) {
+        validateRelease(data.db.scope(tenant,warehouse,SETTINGS),input);
+    }
+
+    private void validateStrategy(Scope scope,Strategy input) {
+        policyCode(input.code());
+        if (input.rules()==null || input.rules().isEmpty()) return;
+        var zones=new HashSet<Long>();
+        for (var rule : input.rules()) {
+            if (!zones.add(rule.zoneId())) throw invalid("Select each allocation zone once.");
+        }
+        if (data.db.count("SELECT count(*) FROM facility.warehouse_zone WHERE warehouse_id=:warehouse_id AND id IN (:zones)",
+                scope,v("zones",zones))!=zones.size()) throw invalid("Choose allocation zones in this warehouse.");
+    }
+
+    private void validateRelease(Scope scope,ReleasePolicy input) {
+        policyCode(input.code());
         boolean backorder="BACKORDER".equals(input.shortageAction());
         if (backorder!=(input.backorderReasonId()!=null) || !input.allowPartial() && !"BLOCK".equals(input.shortageAction())) {
             throw invalid("Partial disposition needs partial release. Backordering requires an active OTHER reason.");
@@ -67,9 +99,6 @@ class WaveSettings {
         if (backorder && data.db.count("""
                 SELECT count(*) FROM master.reason_code WHERE tenant_id=:tenant_id AND id=:id AND status='ACTIVE' AND transaction_type='OTHER'
                 """,scope,v("id",input.backorderReasonId()))!=1) throw invalid("Choose an active OTHER reason.");
-        return present(version(scope,POLICY,input.code(),version,v("allow_partial",input.allowPartial(),
-                "shortage_action",input.shortageAction(),"require_pick_face",input.requirePickFace(),"reservation_minutes",input.reservationMinutes(),
-                "allow_released_cancel",input.allowReleasedCancel(),"backorder_reason_id",input.backorderReasonId())));
     }
 
     @Transactional

@@ -15,7 +15,7 @@ const waveFields=[
   opt('templateId','Wave template','templates',true),opt('strategyId','Allocation strategy','strategies',true),
   opt('policyId','Release policy','policies',true),{...note,optional:true},
 ]
-const strategyFields:Field[]=[
+export const strategyFields:Field[]=[
   f('code','Strategy code'),choice('ordering','Stock order','FEFO','FIFO','LOCATION'),
   choice('packaging','Picking preference','EACH','CASE','PALLET','MIXED'),f('preferPickFace','Prefer pick faces','flag'),
   f('consolidate','Consolidate source locations','flag'),
@@ -23,7 +23,7 @@ const strategyFields:Field[]=[
     opt('zoneId','Zone','zones'),f('allowed','Allow this zone','flag'),f('priority','Zone priority','quantity'),
   ]},
 ]
-const policyFields:Field[]=[
+export const policyFields:Field[]=[
   f('code','Policy code'),f('allowPartial','Allow partial release','flag'),
   choice('shortageAction','Shortage handling','BLOCK','LEAVE_OPEN','BACKORDER'),f('requirePickFace','Require pick face','flag'),
   f('reservationMinutes','Reservation lifetime in minutes','quantity'),f('allowReleasedCancel','Allow released cancellation','flag'),

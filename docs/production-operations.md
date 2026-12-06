@@ -38,6 +38,8 @@ The continuation's V74 drill wrote 10,003,192 bytes in 14,130 ms and restored th
 
 On 2026-12-06 IST the V77 drill wrote 11,157,240 bytes in 5,904 ms and restored them in 19,528 ms. The restored catalog scope, scheduler evidence, migration history and selected B-tree passed. Both disposable databases were removed. The development database remained at V70.
 
+The V78 drill on the same date wrote 11,749,371 bytes in 5,524 ms and restored them in 17,749 ms. Catalog, scope, scheduler evidence, migration history and the restored index check passed. Reconciliation found zero disposable databases after the drill.
+
 ## Maintenance and retention
 
 1. Record the planned scope, owner, start, end and approved change. Use the Console maintenance windows to prevent new scheduled work within the affected scope.
@@ -182,5 +184,7 @@ Three isolated comparisons in a synthetic warehouse with no replenishment rows m
 Run `database/benchmark-replenishment.sql` with `psql` against the isolated `warehouse_os_test` at V72 or later after test workers have drained. Use the authorized cluster administrator only for this session so the script can switch to `warehouse_diagnostics` before measuring. The script creates one synthetic warehouse and scope lease inside a transaction and rolls back both. The plan for the legacy projection can hit its original deadline. The dedicated query must complete under the same limits.
 
 At V74 the same command also measures `MISSING_PICK_TASK`. A V73 full run had returned `STATEMENT_TIMEOUT` for that template. The V74 leased view checks the committed allocation and pick-task evidence directly. On 2026-11-30 IST, the broad and dedicated projections planned in 49.446 ms and 1.417 ms respectively and executed in 0.782 ms and 0.345 ms. The same comparison measured 643.691 ms versus 0.707 ms of planning for replenishment. Both comparisons used a synthetic warehouse with no matching diagnostic rows. All 31 templates passed in the full V74 run at the original limits. Timing for larger work queues and intermittent AI engine failures remains open.
+
+A V76 automation investigation recorded `ENGINE_TIMEOUT` on its registered Workbench parser request. The rerun verified authenticated Python readiness and one approved parser request before starting Java tests. In that run the engine took 35,156 ms to become ready and the preflight took 226 ms. The rerun passed and later V77 parser samples also passed. The measurements separate engine initialization and steady-state parsing from SQL execution. The intermittent failure's cause remains unconfirmed and the application keeps its existing engine, statement and lock deadlines.
 
 Keep verification artifacts in a separate ignored source or build directory when the active Windows backend is serving the development JAR. A development JVM can hold the file open and prevent Maven's Spring Boot repackage step from renaming it. An isolated test database alone does not isolate build outputs.

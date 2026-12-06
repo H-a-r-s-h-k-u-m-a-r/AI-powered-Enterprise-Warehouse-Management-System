@@ -2,11 +2,12 @@ import { useState, type FormEvent } from 'react'
 import { Link, NavLink, useParams, useSearchParams } from 'react-router-dom'
 import { hasPermission, permits, type Session } from './auth'
 import { request } from './catalog'
-import { EditorPanel } from './Inbound'
+import { EditorPanel, useData, warehouseUrl } from './Inbound'
 import { policyFields as receivingFields, type Action } from './inboundViews'
 import { policyFields as inventoryFields } from './inventoryViews'
 import { policyFields as outboundFields } from './outboundViews'
 import { policyFields as shippingFields } from './shippingViews'
+import { policyFields as waveReleaseFields, strategyFields } from './waveViews'
 import { Pager, useResource, type ResultPage } from './WorkspacePages'
 
 type Warehouse = { id: string; tenantId: string; companyId: string; code: string; name: string }
@@ -28,13 +29,18 @@ const draftPolicies = {
   INVENTORY: { permission: 'inventory.policy', fields: inventoryFields },
   OUTBOUND: { permission: 'outbound.policy', fields: outboundFields },
   SHIPPING: { permission: 'shipping.configure', fields: shippingFields },
+  ALLOCATION: { permission: 'wave.template', fields: strategyFields },
+  WAVE_RELEASE: { permission: 'wave.template', fields: waveReleaseFields },
 }
 type DraftFamily = keyof typeof draftPolicies
+type KeyedFamily = 'ALLOCATION' | 'WAVE_RELEASE'
+type ZoneRule = { zoneId: string; allowed: boolean; priority: string }
 type Draft = {
   id: string; version: string; status: string; base_revision: string; installed_revision: string | null
-  created_at: string; creation_correlation_id: string; policy: Record<string, Value | string[]>
+  created_at: string; creation_correlation_id: string; policy: Record<string, Value | string[] | ZoneRule[]>
 }
 const isDraftFamily = (family: string): family is DraftFamily => Object.hasOwn(draftPolicies, family)
+const isKeyedFamily = (family: string): family is KeyedFamily => family === 'ALLOCATION' || family === 'WAVE_RELEASE'
 const label = (code: string) => code.toLowerCase().replaceAll('_', ' ').replace(/^./, character => character.toUpperCase())
 const format = (value?: Value) => value == null ? '—' : typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)
 
@@ -192,19 +198,26 @@ function Policies({ base, initialFamily, session, warehouse }: {
   const [family, setFamily] = useState(initialFamily)
   const families = useResource<string[]>(base)
   const selected = families?.data?.find(item => item === family) ?? families?.data?.[0]
+  const draftFamily = selected && isDraftFamily(selected) ? selected : undefined
+  const canManage = draftFamily ? permits(session, managePermission, warehouse.tenantId, warehouse.id)
+    && permits(session, draftPolicies[draftFamily].permission, warehouse.tenantId, warehouse.id) : false
   return <><h2>Policy version history</h2><RequestState result={families}/>
     {selected && <><label>Policy family<select value={selected} onChange={event => setFamily(event.target.value)}>
       {families?.data?.map(item => <option key={item} value={item}>{label(item)}</option>)}
-    </select></label>{isDraftFamily(selected) ? <PolicyDrafts key={selected} base={base + '/' + selected} family={selected}
-      canManage={permits(session, managePermission, warehouse.tenantId, warehouse.id)
-        && permits(session, draftPolicies[selected].permission, warehouse.tenantId, warehouse.id)}/>
+    </select></label>{selected === 'REPLENISHMENT' && <button type="button" onClick={() => setFamily('WAVE_RELEASE')}>
+      Open the linked wave release policy drafts
+    </button>}{isKeyedFamily(selected) ? <KeyedPolicyDrafts key={selected} base={base + '/' + selected} family={selected}
+      canManage={canManage} lookupRoot={warehouseUrl('waves', warehouse.tenantId, warehouse.id)}/>
+      : isDraftFamily(selected) ? <PolicyDrafts key={selected} base={base + '/' + selected} family={selected} canManage={canManage}/>
       : <PolicyRows key={selected} base={base + '/' + selected}/>}</>}
   </>
 }
 
-function PolicyRows({ base, revision = 0 }: { base: string; revision?: number }) {
+function PolicyRows({ base, revision = 0, code }: { base: string; revision?: number; code?: string }) {
   const [page, setPage] = useState(0)
-  const result = useResource<ResultPage<Row>>(base + '?page=' + page, revision)
+  const query = new URLSearchParams({ page: String(page) })
+  if (code) query.set('code', code)
+  const result = useResource<ResultPage<Row>>(base + '?' + query, revision)
   return <><RequestState result={result}/>{result?.data && <>
     {result.data.items.length === 0 && <p>No published records for this policy family.</p>}
     {result.data.items.map(row => <details key={String(row.id)}><summary>{row.current_revision ? 'Current' : 'Historical'} revision {row.revision ?? row.version}
@@ -212,28 +225,59 @@ function PolicyRows({ base, revision = 0 }: { base: string; revision?: number })
     <Pager {...result.data} onPage={setPage}/></>}</>
 }
 
-function PolicyDrafts({ base, family, canManage }: { base: string; family: DraftFamily; canManage: boolean }) {
+function KeyedPolicyDrafts({ base, family, canManage, lookupRoot }: {
+  base: string; family: KeyedFamily; canManage: boolean; lookupRoot: string
+}) {
+  const [code, setCode] = useState('')
+  function select(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setCode(String(new FormData(event.currentTarget).get('code') ?? '').trim().toUpperCase())
+  }
+  return <>
+    <form className="sql-actions" onSubmit={select}>
+      <label>Policy code<input name="code" maxLength={60} required/></label>
+      <button>Show policy drafts</button>
+    </form>
+    {code ? <PolicyDrafts key={code} base={base} family={family} canManage={canManage} code={code} lookupRoot={lookupRoot}/>
+      : <PolicyRows base={base}/>}
+  </>
+}
+
+function PolicyDrafts({ base, family, canManage, code, lookupRoot }: {
+  base: string; family: DraftFamily; canManage: boolean; code?: string; lookupRoot?: string
+}) {
   const [revision, refresh] = useState(0)
   const [page, setPage] = useState(0)
-  const [editor, setEditor] = useState<{ action: Action; row?: Row }>()
+  const [editor, setEditor] = useState<{ action: Action; row?: Row; rules?: ZoneRule[] }>()
   const { fields, permission } = draftPolicies[family]
-  const current = useResource<ResultPage<Row>>(base + '?size=1', revision)
-  const drafts = useResource<ResultPage<Draft>>(base + '/drafts?page=' + page, revision)
+  const filter = code ? '&code=' + encodeURIComponent(code) : ''
+  const current = useResource<ResultPage<Row>>(base + '?size=1' + filter, revision)
+  const drafts = useResource<ResultPage<Draft>>(base + '/drafts?page=' + page + filter, revision)
   const installed = current?.data?.items[0]
+  const needsRules = canManage && family === 'ALLOCATION' && Boolean(installed)
+  const activeRules = useData<ResultPage<Row>>(needsRules && lookupRoot && installed
+    ? `${lookupRoot}/allocation-rules?parent=${installed.id}&size=100` : '', revision)
+  function createDraft() {
+    const rules = activeRules?.data?.items.map(rule => ({ zoneId: String(rule.zone_id), allowed: rule.allowed === true,
+      priority: String(rule.priority) }))
+    const form = code ? fields.map(field => field.name === 'code' ? { ...field, hidden: true } : field) : fields
+    setEditor({ action: { label: 'Create policy draft', permission, route: 'drafts', fields: form, match: 'revision' },
+      row: code ? { ...installed, code } : installed, rules })
+  }
   function transition(row: Draft, action: 'Validate' | 'Activate' | 'Retire') {
     setEditor({ action: { label: action + ' policy draft', permission,
       route: 'drafts/{id}/' + action.toLowerCase() }, row: { id: row.id, version: row.version } })
   }
   return <>
-    <PolicyRows base={base} revision={revision}/>
+    <PolicyRows base={base} revision={revision} code={code}/>
     <section aria-label="Policy drafts">
-      <h3>Policy drafts</h3>
+      <h3>Policy drafts{code ? ` for ${code}` : ''}</h3>
       <RequestState result={drafts}/>
       {current?.error && <RequestState result={current}/>}
-      {canManage && current?.data && !editor && <button onClick={() => setEditor({
-        action: { label: 'Create policy draft', permission, route: 'drafts', fields, match: 'revision' }, row: installed,
-      })}>Create policy draft</button>}
-      {editor && <EditorPanel editor={editor} root={base} close={() => setEditor(undefined)} saved={() => {
+      {needsRules && <RequestState result={activeRules}/>}
+      {canManage && current?.data && (!needsRules || activeRules?.data) && !editor && <button onClick={createDraft}>Create policy draft</button>}
+      {editor && <EditorPanel editor={editor} root={base} referenceRoot={lookupRoot}
+        initialValues={editor.rules && { rules: editor.rules }} close={() => setEditor(undefined)} saved={() => {
         setEditor(undefined)
         setPage(0)
         refresh(previous => previous + 1)
@@ -244,10 +288,14 @@ function PolicyDrafts({ base, family, canManage }: { base: string; family: Draft
           <summary>Draft #{row.id} · {label(row.status)} · Base revision {row.base_revision}</summary>
           <dl><dt>Published revision</dt><dd>{format(row.installed_revision)}</dd>
             <dt>Created</dt><dd>{format(row.created_at)}</dd><dt>Correlation ID</dt><dd>{format(row.creation_correlation_id)}</dd></dl>
-          <Table columns={['setting', 'value']} rows={fields.map(field => {
+          <Table columns={['setting', 'value']} rows={fields.filter(field => field.type !== 'lines').map(field => {
             const value = row.policy[field.name]
             return { id: field.name, setting: field.label, value: Array.isArray(value) ? value.join(', ') : value }
           })}/>
+          {family === 'ALLOCATION' && <><h4>Zone rules</h4>
+            <Table columns={['zone_id', 'allowed', 'priority']} rows={(row.policy.rules as ZoneRule[] | null)?.map(rule =>
+              ({ id: rule.zoneId, zone_id: rule.zoneId, allowed: rule.allowed, priority: rule.priority })) ?? []}/>
+          </>}
           {canManage && !editor && <div className="sql-actions">
             {row.status === 'DRAFT' && <button onClick={() => transition(row, 'Validate')}>Validate draft</button>}
             {row.status === 'VALIDATED' && <button onClick={() => transition(row, 'Activate')}>Activate draft</button>}
