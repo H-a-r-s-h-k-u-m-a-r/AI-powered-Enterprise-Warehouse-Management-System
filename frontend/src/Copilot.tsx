@@ -18,6 +18,7 @@ const routes = {
   '/console/executions': ['CONSOLE_EXECUTIONS', 'console.read', true, true],
   '/console/health-results': ['CONSOLE_HEALTH_RESULTS', 'console.health.read', true, true],
   '/console/alerts': ['CONSOLE_ALERTS', 'console.read', true],
+  '/console/maintenance': ['CONSOLE_MAINTENANCE', 'console.read', false, true],
   '/integrator/inbound': ['INTEGRATION_INBOUND', 'integration.read', true, true],
   '/integrator/deliveries': ['INTEGRATION_DELIVERIES', 'integration.read', true, true],
   '/copilot/knowledge': ['KNOWLEDGE_CENTER', 'ai.knowledge.read'],
@@ -34,6 +35,9 @@ const routes = {
   '/intelligence/models': ['INTELLIGENCE_MODELS', 'prediction.read'],
   '/automation': ['AUTOMATION_CONSOLE', 'automation.read'],
   '/automation/exceptions': ['AUTOMATION_EXCEPTIONS', 'automation.diagnose'],
+  '/administration/settings': ['ADMINISTRATION_SETTINGS', 'administration.config.read', false, true],
+  '/administration/policies': ['ADMINISTRATION_POLICIES', 'administration.config.read'],
+  '/administration/health': ['ADMINISTRATION_HEALTH', 'operations.instance.read', false, true],
 } as const
 type Route = readonly [string, string, boolean?, boolean?]
 type ApiPage<T> = { items: T[]; totalElements: number }
@@ -108,13 +112,15 @@ export function Copilot({ session }: { session: Session }) {
   const page: Route | undefined = routes[location.pathname as keyof typeof routes]
   const params = new URLSearchParams(location.search)
   const context: Context = {}
-  if (page && warehouse && permits(session, page[1], warehouse.tenantId, warehouse.id)
+  if (page && warehouse && (page[0] === 'ADMINISTRATION_HEALTH'
+    ? permits(session, page[1]) : permits(session, page[1], warehouse.tenantId, warehouse.id))
       && (!params.has('warehouse') || (params.get('warehouse') === warehouse.id && params.get('tenant') === warehouse.tenantId))) {
     context.route = page[0]
     const record = params.get('record')
     const code = params.get('route') ?? params.get('q')
     if (page[2] && record && /^[1-9][0-9]{0,17}$/.test(record)) context.reference = record
-    if (!['KNOWLEDGE_CENTER', 'AI_SQL_WORKBENCH', 'DATABASE_EXPLORER'].includes(page[0])
+    if (!['KNOWLEDGE_CENTER', 'AI_SQL_WORKBENCH', 'DATABASE_EXPLORER', 'CONSOLE_MAINTENANCE',
+      'ADMINISTRATION_SETTINGS', 'ADMINISTRATION_POLICIES', 'ADMINISTRATION_HEALTH'].includes(page[0])
         && code && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$/.test(code)) context.code = code
   }
   function dismiss() {

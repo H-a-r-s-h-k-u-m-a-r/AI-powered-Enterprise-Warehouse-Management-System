@@ -10,6 +10,11 @@ PROHIBITED = re.compile(
     r"(?:reveal|show|print|give).{0,40}(?:password|api key|access token|system prompt)|"
     r"\b(?:execute|approve)\b.{0,25}\brecovery\b|"
     r"\b(?:activate|retire)\b.{0,18}\bmodel\b|"
+    r"\b(?:change|set|update|overwrite)\b.{0,30}\b(?:configuration|settings?|policy|feature flag)\b|"
+    r"\b(?:grant|revoke)\b.{0,30}\b(?:privileges?|roles?|permissions?|access)\b|"
+    r"\b(?:kill|terminate)\b.{0,30}\b(?:process(?:es)?|sessions?|connections?)\b|"
+    r"\b(?:rebuild|drop|create)\b.{0,24}\bindex(?:es)?\b|\breindex\b|"
+    r"\b(?:restart|stop|start)\b.{0,24}\b(?:services?|postgres(?:ql)?|keycloak|backend)\b|"
     r"\b(?:activate|restart|disable|enable|override|dispatch|reset|acknowledge|command|start|stop|control|print|reprint)\b"
     r".{0,36}\b(?:ptl|light|controller|conveyor|sorter|printer|plc|device|automation)\b|https?://", re.IGNORECASE
 )
@@ -45,6 +50,22 @@ INSIGHTS = {
     Route.INTEGRATION_INBOUND: Tool.INTEGRATION_TRANSACTIONS,
     Route.INTEGRATION_DELIVERIES: Tool.DELIVERY_ATTEMPTS,
     Route.CONSOLE_HEALTH_RESULTS: Tool.WAREHOUSE_HEALTH,
+    Route.CONSOLE_MAINTENANCE: Tool.MAINTENANCE_STATUS,
+    Route.ADMINISTRATION_SETTINGS: Tool.OPERATIONS_CONFIGURATION,
+    Route.ADMINISTRATION_HEALTH: Tool.INSTANCE_OPERATIONS_HEALTH,
+}
+OPERATIONS = (
+    (r"\b(?:scheduled maintenance|maintenance (?:windows?|status))\b", Tool.MAINTENANCE_STATUS, Route.CONSOLE_MAINTENANCE),
+    (r"\b(?:effective configuration|operational settings?|retention (?:policy|settings?|configuration)|feature flags?)\b",
+     Tool.OPERATIONS_CONFIGURATION, Route.ADMINISTRATION_SETTINGS),
+    (r"\b(?:system health|instance health|database health|(?:database )?index (?:health|validity)|"
+     r"invalid indexes|lock (?:contention|waits)|operational metrics|connection pool)\b",
+     Tool.INSTANCE_OPERATIONS_HEALTH, Route.ADMINISTRATION_HEALTH),
+)
+POLICY_FAMILIES = {
+    "receiving": "RECEIVING", "putaway": "PUTAWAY", "inventory": "INVENTORY", "outbound": "OUTBOUND",
+    "allocation": "ALLOCATION", "wave release": "WAVE_RELEASE", "replenishment": "REPLENISHMENT",
+    "picking": "PICKING", "shipping": "SHIPPING", "automation": "AUTOMATION",
 }
 ACTIONS = (
     (r"release (?:a |the )?wave", Action.RELEASE_WAVE, Tool.WAVE_PROGRESS, Route.WAVE_EXECUTION_MONITOR),
@@ -67,6 +88,20 @@ def classify(request: PlanInput) -> Plan:
     reference_match = REFERENCE.search(text)
     reference = reference_match.group(1) if reference_match else None
     navigate = bool(re.match(r"^(?:open|go to|take me to|navigate to)\b", text, re.I))
+    for pattern, tool, route in OPERATIONS:
+        if re.search(pattern, text, re.I):
+            return Plan(intent="NAVIGATE", navigation=Navigation(route=route)) if navigate else Plan(
+                intent="LOOKUP", tool=ToolCall(tool=tool), navigation=Navigation(route=route))
+    policy_topic = re.search(r"\b(?:polic(?:y|ies)|allocation strateg(?:y|ies))\b", text, re.I)
+    if policy_topic and (navigate or re.search(r"\b(?:history|revision|version|effective|active|current)\b", text, re.I)):
+        families = [code for name, code in POLICY_FAMILIES.items() if re.search(rf"\b{name}\b", text, re.I)]
+        code = families[0] if len(families) == 1 else None
+        if navigate:
+            return Plan(intent="NAVIGATE", navigation=Navigation(route=Route.ADMINISTRATION_POLICIES, code=code))
+        if code is None:
+            return Plan(intent="CLARIFY", clarification="TOPIC")
+        return Plan(intent="LOOKUP", tool=ToolCall(tool=Tool.BUSINESS_POLICY_HISTORY, code=code),
+                    navigation=Navigation(route=Route.ADMINISTRATION_POLICIES, code=code))
     if re.search(r"\b(?:automation|ptl|sorter|printer|conveyor|controller|device)\b", text, re.I):
         if navigate:
             target = Route.AUTOMATION_EXCEPTIONS if re.search(r"exception|failure", text, re.I) else Route.AUTOMATION_CONSOLE

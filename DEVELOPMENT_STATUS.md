@@ -1,8 +1,8 @@
 # WarehouseOS Development Status
 
-**Last checked:** 2026-11-30, IST
+**Last checked:** 2026-12-06, IST
 
-**Checkout:** `main`. Local commits `c048e00` and `cda486d` record the Phase 3 and Phase 4 baselines. No remote is configured.
+**Checkout:** Phase 19 continuation on `codex/phase19-operations` from the verified `861d8bf` checkpoint. Local commits `c048e00` and `cda486d` record the Phase 3 and Phase 4 baselines. No remote is configured.
 
 Phase 18 Warehouse Automation Gateway passed local simulator acceptance at `554f6b1`. Verified coverage remains **21 of 24 capabilities (87.5%)**.
 
@@ -20,8 +20,8 @@ The three-part brief contains all 19 sections, including the restored synthetic-
 | 19D Workbench reliability follow-up | Verified for the narrowed read | The V73 full run returned `STATEMENT_TIMEOUT` for `MISSING_PICK_TASK`. V74 isolates the committed-allocation check in a scoped diagnostic view and retargets the Workbench and Support reads. All 31 templates passed in the subsequent full run under the unchanged 2,500 ms statement and 200 ms lock deadlines. |
 | 19F Backup and restore | Verified locally | On 2026-11-30 IST, the final V72 `database/verify-postgres-backup.ps1 -CheckIndex` drill backed up 9,447,285 bytes in 25,662 ms and restored it in 76,000 ms. It retained scoped catalog relationships, the synthetic scheduler result and its correlation ID, and ordered successful Flyway entries and checksums. `amcheck` passed on one restored B-tree index. The script removed its disposable databases and archive. |
 | Part B retention preview | Verified locally | Authorized preview found the seeded 120-day fixture at a 90-day cutoff and excluded it at 150 days. An out-of-range cutoff and a viewer were rejected. The source row remained present and the archive remained empty. |
-| Part B operations and governance | Documented with existing checks | The [operations runbook](docs/production-operations.md) covers readiness, shutdown, migration recovery, rotation, incident handling, retention and export. Scheduler tests verified that maintenance blocks new claims. A planned shutdown drill, policy approval and data lifecycle controls beyond the documented boundaries remain open. |
-| 19G and 19H Administration and acceptance | In progress | The route-loaded Administration UI builds with an isolated output and a 9.88 kB minified chunk. Signed Edge published a scoped setting, inspected its revision history and opened policy, maintenance and database health views. Read-only AI operations integration and full acceptance remain open. Capabilities 10 and 23 have no ledger change. |
+| Part B operations and governance | Partially verified | The [operations runbook](docs/production-operations.md) covers readiness, shutdown, migration recovery, rotation, incident handling, retention and export. Signed PostgreSQL tests verified that maintenance blocks new claims and that shutdown drains a controlled in-flight handler, saves its terminal result and leaves another job queued. Policy approval and data lifecycle controls beyond the documented boundaries remain open. |
+| 19G and 19H Administration and acceptance | In progress | The route-loaded Administration UI builds with an isolated output and a 9.99 kB minified chunk. Signed Edge previously published a scoped setting, inspected its revision history and opened policy, maintenance and database health views. Three focused V75 Java tests passed for worker draining, existing Copilot behavior and the new read-only tools with evidence revocation. Latest authenticated Edge and full acceptance are pending. Capabilities 10 and 23 have no ledger change. |
 
 Part B regression used Java 21, PostgreSQL 18.4 and live Keycloak. On 2026-11-29 IST, `mvnw.cmd verify` from an isolated source copy packaged the backend and passed 91 tests with zero failures or skips. This included signed concurrent inventory reservations and idempotent shipment confirmation. `python -m pytest -q` passed 121 tests, `python -m pip check` passed, and `npm.cmd run build` wrote the production frontend to an ignored directory.
 
@@ -31,9 +31,15 @@ The continuation of Phase 19 ran `mvnw.cmd verify` from another isolated source 
 
 The V74 authenticated `npm.cmd run test:e2e -- --timeout=240000` passed all eight Edge scenarios in 4.6 minutes with zero failures or skips. The restored development services retained their own ports and database.
 
+The first V75 run on 2026-11-30 IST passed the seeded V2–V75 upgrade and the signed worker-draining check. It ran 94 Java tests with one failure. The new Copilot test called the wrong shipping policy URL and received HTTP 405. The fixtures now use the installed `/policies` route. The follow-up work also rechecks domain permission when serving retained Copilot policy evidence after revocation. An earlier V75 attempt timed out in Keycloak fixture setup before Maven started. `python -m pytest -q` passed 133 tests with one existing AnyIO deprecation warning, and `python -m pip check` passed. The V75 frontend production build passed with a 9.99 kB minified Administration chunk.
+
+After three focused signed tests passed, the corrected V75 source passed all 94 Java tests with zero failures or skips in `mvnw.cmd verify` on 2026-11-30 at 13:01 IST. Verification used live PostgreSQL and Keycloak, the loopback Python engine and a separate backend build directory. The seeded V2–V75 upgrade passed again and preserved the catalog.
+
+The full V75 Edge run on 2026-11-30 passed seven of eight scenarios, including administration and receiving through dispatch. The viewer scenario reached its overall timeout and raised an error while deleting fixtures. The December 6 rerun safely removed its remaining exact browser fixture. Six of eight scenarios passed in that rerun. The viewer hit its longer timeout, and the receiving-to-dispatch scenario timed out in sign-in setup. Windows reported under 100 MiB of available physical memory during the run. The focused rerun against a prebuilt frontend also timed out during viewer teardown. A separate fixture cleanup budget is being tested before closing browser acceptance.
+
 The synthetic `node scripts/benchmark-warehouse-reads.mjs --engine` run completed 210 reads at 41.6 requests per second and zero errors. Median latency was 36.59 ms and P95 was 82.76 ms. The backend working set changed from 170.8 MiB to 357.9 MiB. Both boundary samples reported zero visible lock waits and pending pool requests. A separate 30-request parser sample measured 6.18 ms median and 11.76 ms P95 with zero errors. [Benchmark details](docs/production-operations.md#signed-api-read-baseline)
 
-The V74 `database/verify-postgres-backup.ps1 -CheckIndex` run wrote 10,003,192 bytes in 14,130 ms and restored them in 36,483 ms. The restored catalog relationships, scheduler evidence, correlation and migration checksums matched the source. The restored B-tree check passed. Verification workers exited, exact-scope demo cleanup and normal browser cleanup passed, and the final check found no matching acceptance fixtures or disposable databases. The staged changes and 147 verification logs and reports returned zero matches for eight configured credential values and signed bearer tokens.
+The V74 `database/verify-postgres-backup.ps1 -CheckIndex` run wrote 10,003,192 bytes in 14,130 ms and restored them in 36,483 ms. The restored catalog relationships, scheduler evidence, correlation and migration checksums matched the source. The restored B-tree check passed. Verification workers exited, exact-scope demo cleanup and normal browser cleanup passed, and the final check found no matching acceptance fixtures or disposable databases. The staged changes and 146 verification logs and reports returned zero matches for eight configured credential values and signed bearer tokens.
 
 The isolated backend, frontend and verification workers exited before fixture cleanup. Read-only reconciliation found zero matching synthetic tenants, roles or scoped workflow records and zero backup and upgrade databases. It confirmed V70 in development and V72 in the isolated test database.
 
@@ -64,9 +70,9 @@ An earlier shared-target Maven run wrote a non-executable JAR before Windows rej
 | 17. Representative performance evaluation | Scheduler and Workbench SQL plans and 210 mixed API reads were measured. Per-route P99 and transient contention need a larger study. Representative write throughput remains open. |
 | 18. Concurrent inventory integrity | Signed isolated regression exercised competing stock reservations and idempotent concurrent shipment confirmations. |
 | 19. Metrics and correlation evidence | The protected instance API returned aggregate evidence and matching response correlation IDs. |
-| 20. Maintenance worker draining | A signed test verified that maintenance prevents new claims. A planned in-flight worker drain drill is pending. |
+| 20. Maintenance worker draining | Signed PostgreSQL tests verified that maintenance prevents new claims. A controlled in-flight job finished and saved its terminal result during the shutdown hook while a second job stayed queued. |
 | 21. Retention preview safety | The cutoff and scope checks passed with no source removal or archive write. |
-| 22. Read-only AI operational diagnostics | Existing warehouse health and incident reads are available. Phase 19 settings, policy, contention and maintenance evidence integration still requires acceptance. |
+| 22. Read-only AI operational diagnostics | A V75 focused test with signed identities verified configuration, current and prior policy revisions, maintenance windows, index status and visible lock waits. It denied warehouse-only instance reads, removed prior policy evidence after revocation and refused administrative mutations. Edge navigation is pending. |
 
 ### Phase 18 checkpoints
 
@@ -299,7 +305,7 @@ The browser fixture cleanup scripts ran successfully. Read-only database checks 
 | --- | --- | --- | --- |
 | 01 | Windows workspace and build setup | Completed | Git, Java 21, Maven Wrapper, Node, and local builds verified. |
 | 02 | Spring Boot startup and health | Completed | Standalone and PostgreSQL profiles passed health checks. |
-| 03 | PostgreSQL and Flyway setup | Completed | The seeded upgrade through V74 and separate owner, runtime and diagnostics grants are verified on isolated PostgreSQL. The development database remains at V70. |
+| 03 | PostgreSQL and Flyway setup | Completed | The seeded upgrade through V75 and separate owner, runtime and diagnostics grants are verified on isolated PostgreSQL. The development database remains at V70. |
 | 04 | Tenant and company catalog | Completed | Signed-token CRUD, conditional writes, and audit snapshots passed on PostgreSQL. |
 | 05 | Warehouse, zone, and location catalog | Completed | Authenticated CRUD, warehouse-scoped filtering, selection, and cross-scope denial passed. |
 | 06 | Catalog API contract | Completed | Signed bearer authentication, paging, validation, restricted deletes, and stale-update rejection passed. |
@@ -319,7 +325,7 @@ The browser fixture cleanup scripts ran successfully. Read-only database checks 
 | 20 | AI Copilot | Completed | Chat, registered reads, navigation, Knowledge Center and contextual analysis passed local regression. Live Gemini smoke, signed gateway checks and the authenticated browser proposal passed with synthetic fixtures. |
 | 21 | Database-aware incident investigation | Completed | Signed PostgreSQL, authenticated Edge and live Gemini samples verified scoped incident management, resumable plans, evidence provenance, qualified findings, impact, review-only resolution, and read-only post-resolution verification. |
 | 22 | Approved incident recovery | Completed | Signed scope and role denials, immutable approval, four real domain actions, replay safety, incident verification, live Gemini proposals and the Edge recovery workflow passed local acceptance. |
-| 23 | Production operations | Pending | Protected metrics, retention preview, scheduler and Workbench query baselines, isolated backup and Python advisory remediation have local verification. Representative write workloads, in-flight worker draining and full acceptance remain open. |
+| 23 | Production operations | Pending | Protected metrics, retention preview, scheduler and Workbench query baselines, isolated backup, Python advisory remediation and signed in-flight worker draining have local verification. Representative write throughput and full production operations acceptance remain open. |
 | 24 | CI/CD and deployment | Pending | Shared build pipeline, deployment configuration, and managed runtime environments. |
 
 ## Repository Structure
@@ -352,7 +358,7 @@ WarehouseOS/
 │       │   ├── recovery/     recovery policies, immutable approvals, execution and verification
 │       │   ├── prediction/   scoped history, model lifecycle, risks and optimization
 │       │   └── automation/   controller registry, simulator transport and durable evidence
-│       ├── main/resources/  profile configuration and db/migration (V1–V74)
+│       ├── main/resources/  profile configuration and db/migration (V1–V75)
 │       └── test/java/com/warehouseos/
 │           ├── CatalogPolicyPostgresTest.java, EnterpriseFoundationTest.java
 │           ├── HealthEndpointTest.java, LocalPostgresTest.java, PostgresTestDatabase.java
@@ -424,6 +430,7 @@ Generated and local directories are excluded from source control. Ignore checks 
 - V71 grants global access to the protected instance diagnostics. V72 adds the scoped replenishment diagnostics view and switches the approved template to it. Both were applied on isolated PostgreSQL. [Production operations](docs/production-operations.md)
 - V73 adds typed append-only configuration targets and revisions with scoped IAM grants. A seeded V2–V73 upgrade preserved its catalog in an isolated database. [Enterprise Administration](docs/enterprise-administration.md)
 - V74 isolates the missing pick task query in a leased view and retargets the approved Workbench template and Support lookup. The seeded V2–V74 upgrade and Workbench coverage passed. [Production operations](docs/production-operations.md)
+- V75 registers four signed, audited read-only Copilot tools for configuration, policy, maintenance and instance health. The seeded V2–V75 upgrade passed in an isolated database. [Copilot](docs/copilot.md)
 
 ## REST APIs and Frontend
 
@@ -690,7 +697,7 @@ Phase 4 keeps the Spring Boot modular monolith, schema ownership, and React Type
 
 **Phase 17 acceptance:** Complete for local development and the authorized Gemini sandbox. The existing 24-capability ledger has no separate predictive intelligence group. Representative production history, calibrated staffing and physical travel distances remain unavailable for production model evaluation. [Intelligence API and limitations](docs/intelligence.md)
 
-**Current milestone** is Phase 19. The next checks cover domain policy lifecycle, representative write workloads, in-flight worker draining and registered AI operations diagnostics. Capability IDs 10, 23 and 24 retain their current statuses. [Production operations checkpoint](docs/production-operations.md)
+**Current milestone** is Phase 19. The remaining checks cover domain policy lifecycle, representative write throughput, and full regression of the registered operations tools and browser navigation. Capability IDs 10, 23 and 24 retain their current statuses. [Production operations checkpoint](docs/production-operations.md)
 
 ## Milestone Maintenance
 

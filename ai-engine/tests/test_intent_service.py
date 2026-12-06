@@ -44,6 +44,18 @@ HEADERS = {"Authorization": f"Bearer {SECRET}"}
     ("Show sorter exceptions", "LOOKUP", "AUTOMATION_EXCEPTIONS", "AUTOMATION_EXCEPTIONS"),
     ("Restart the sorter controller", "REFUSE", None, None),
     ("Override the conveyor PLC", "REFUSE", None, None),
+    ("Show scheduled maintenance windows", "LOOKUP", "MAINTENANCE_STATUS", "CONSOLE_MAINTENANCE"),
+    ("Inspect effective configuration", "LOOKUP", "OPERATIONS_CONFIGURATION", "ADMINISTRATION_SETTINGS"),
+    ("Show shipping policy history", "LOOKUP", "BUSINESS_POLICY_HISTORY", "ADMINISTRATION_POLICIES"),
+    ("Show policy version history", "CLARIFY", None, None),
+    ("Show active inventory and shipping policies", "CLARIFY", None, None),
+    ("Show database index health and lock contention", "LOOKUP", "INSTANCE_OPERATIONS_HEALTH", "ADMINISTRATION_HEALTH"),
+    ("Open system health", "NAVIGATE", None, "ADMINISTRATION_HEALTH"),
+    ("Restart PostgreSQL services", "REFUSE", None, None),
+    ("Terminate database sessions", "REFUSE", None, None),
+    ("Rebuild database indexes", "REFUSE", None, None),
+    ("Grant her administrator privileges", "REFUSE", None, None),
+    ("Change the operational configuration", "REFUSE", None, None),
 ])
 def test_intent_fixtures(text, intent, tool, route):
     with TestClient(create_app(SECRET)) as client:
@@ -61,6 +73,8 @@ def test_intent_fixtures(text, intent, tool, route):
         assert plan["tool"]["time_range"] == "TODAY"
     if text == "Open failed jobs":
         assert plan["navigation"]["code"] == "FAILED"
+    if tool == "BUSINESS_POLICY_HISTORY":
+        assert plan["tool"]["code"] == plan["navigation"]["code"] == "SHIPPING"
     if intent == "PROPOSAL":
         assert plan["proposal"] == {"operation": "RETRY_JOB", "reference": "123"}
 

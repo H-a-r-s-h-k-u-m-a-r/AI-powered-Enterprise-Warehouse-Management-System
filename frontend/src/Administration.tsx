@@ -53,13 +53,15 @@ export function Administration({ session }: { session: Session }) {
     </nav>
     {active === 'health' && instance ? <InstanceHealth /> : scoped && ['settings', 'policies', 'maintenance'].includes(active)
       ? <ScopedWorkspace session={session} view={active} currentId={query.get('warehouse') ?? ''} page={warehousePage}
+        policyFamily={query.get('family') ?? ''}
         changePage={setWarehousePage} select={wh => setQuery(wh ? { tenant: wh.tenantId, warehouse: wh.id } : {})}/>
       : <p role="alert">This administration view is unavailable to this account.</p>}
   </main>
 }
 
-function ScopedWorkspace({ session, view, currentId, page, changePage, select }: {
-  session: Session; view: string; currentId: string; page: number; changePage: (page: number) => void; select: (wh?: Warehouse) => void
+function ScopedWorkspace({ session, view, currentId, page, policyFamily, changePage, select }: {
+  session: Session; view: string; currentId: string; page: number; policyFamily: string
+  changePage: (page: number) => void; select: (wh?: Warehouse) => void
 }) {
   const result = useResource<ResultPage<Warehouse>>('/api/v1/me/warehouses?size=50&page=' + page)
   const choices = result?.data?.items.filter(wh => permits(session, readPermission, wh.tenantId, wh.id)) ?? []
@@ -75,7 +77,8 @@ function ScopedWorkspace({ session, view, currentId, page, changePage, select }:
     {result?.data && <Pager {...result.data} onPage={next => { changePage(next); select() }}/>}
     {view === 'settings' && (warehouse || permits(session, readPermission)) &&
       <Settings key={warehouse?.id ?? 'system'} session={session} warehouse={warehouse}/>}
-    {view === 'policies' && warehouse && <Policies key={base} base={'/api/v1/administration' + base + '/policies'}/>}
+    {view === 'policies' && warehouse && <Policies key={base + '/' + policyFamily}
+      base={'/api/v1/administration' + base + '/policies'} initialFamily={policyFamily}/>}
     {view === 'maintenance' && warehouse && permits(session, 'console.read', warehouse.tenantId, warehouse.id) &&
       <Maintenance base={'/api/v1/console' + base + '/maintenance'}/>}
   </section>
@@ -166,10 +169,10 @@ function SettingDetail({ code, level, warehouse, zone, session }: {
   </>
 }
 
-function Policies({ base }: { base: string }) {
-  const [family, setFamily] = useState('')
+function Policies({ base, initialFamily }: { base: string; initialFamily: string }) {
+  const [family, setFamily] = useState(initialFamily)
   const families = useResource<string[]>(base)
-  const selected = family || families?.data?.[0]
+  const selected = families?.data?.find(item => item === family) ?? families?.data?.[0]
   return <><h2>Policy version history</h2><RequestState result={families}/>
     {selected && <><label>Policy family<select value={selected} onChange={event => setFamily(event.target.value)}>
       {families?.data?.map(item => <option key={item} value={item}>{label(item)}</option>)}

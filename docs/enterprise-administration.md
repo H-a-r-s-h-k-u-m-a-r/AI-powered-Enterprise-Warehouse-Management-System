@@ -59,6 +59,7 @@ Lookup precedence from highest to lowest is zone plus process, zone, warehouse p
 | `GET /api/v1/administration/settings/{code}` | Inspect the local and effective revision, including where the effective value came from. |
 | `GET /api/v1/administration/settings/{code}/history` | Read local revisions, newest first. Use `page` and `size`. |
 | `PUT /api/v1/administration/settings/{code}` | Publish `{"value":120}`, `{"value":false}`, or `{"inherit":true}` with the exact local `If-Match` revision. Use `"0"` for a scope with no local revision. |
+| `GET /api/v1/administration/tenants/{tenant}/warehouses/{warehouse}/summaries/settings` | Read the two allowlisted values effective for the warehouse's operations process. Results include the scope source and any stored revision and correlation ID. |
 
 Use `tenantId`, `companyId`, `warehouseId`, `zoneId` and `process` as applicable, including any ancestors. Omit all query fields for system scope. `administration.config.read` and `administration.config.manage` are checked at the requested scope. Publishing a System revision requires a global grant. The business audit and the setting publish commit in the same transaction.
 
@@ -71,3 +72,5 @@ Use the existing domain editors for receiving, putaway, inventory, outbound, all
 ## Administration workspace
 
 Open **Administration** and select an authorized warehouse. **Effective configuration** shows inherited values, local revisions and the publishing form for authorized operators. **Policy history** reads the domain versions. **Maintenance status** shows the warehouse's Console records. **System and database health** requires the global operations grant and shows aggregate API, connection-pool, lock and index evidence. Access management and audit history open the existing secured workspaces.
+
+Copilot can read effective operational settings, policy revisions, maintenance windows and aggregate instance health. These are fixed read-only tools. Policy questions require a named family, such as **Show shipping policy history**. Its link opens the corresponding family in Administration. The policy read requires both the administration grant and the domain read grant. Instance evidence requires the global `operations.instance.read` grant regardless of the selected Copilot warehouse. [Copilot operations tools](copilot.md)

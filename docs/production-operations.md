@@ -6,6 +6,8 @@ Use `GET /actuator/health` for readiness and the Console Health Check Dashboard 
 
 The instance read reports aggregate HTTP count, error count, mean latency and rolling maximum latency from Micrometer. It reports available Hikari pool gauges, database size, table scan statistics, estimated live tuples, and session waits visible to the database runtime role. Scan counters are PostgreSQL statistics since the last reset. Session counts can understate instance-wide contention because the runtime login lacks elevated activity visibility. Replica recovery describes the connected server. Primary-side streaming health, replication lag and migration history require a separate authorized database operator login.
 
+`GET /api/v1/operations/instance/summary` uses the same global grant and returns the aggregate fields approved for Copilot and workload sampling. It reports the observation time, correlation ID, visible lock waits, long transactions, catalog index validity, pool activity and HTTP counters. The database status indicates whether the query returned data within its bound.
+
 Recent summaries sample at most 256 rows per operational source and identify the source, sample count and flagged count. Timed groups cover scheduler attempts, integration delivery, Support provider responses, SQL Workbench and predictive serving. Automation counts failed, timed-out and ambiguous commands. Copilot counts provider-prefixed failures. A bounded group reports `TIMED_OUT` when its query exceeds the sampling deadline. Other gauges and groups can still be used. These are process and database aggregates. A sample with zero observations supplies no availability or latency conclusion.
 
 The instance index check measures PostgreSQL catalog validity and readiness flags. PostgreSQL's `amcheck` can examine B-tree structure and verify the presence of heap tuples in the index. Keep physical checks in a DBA-approved maintenance procedure. The instance endpoint returns aggregate evidence and has no index maintenance command or raw SQL interface. [PostgreSQL 18 amcheck documentation](https://www.postgresql.org/docs/18/amcheck.html)
@@ -55,7 +57,7 @@ An operator with `console.job.manage` can preview the next archive batch through
 | Credential rotation | Identify the consumer and the identity or provider that issued the credential. Issue the replacement through that system, store it using the approved secure setup and update only its consumers. Verify an authorized read and a rejected request with the revoked credential where the issuer supports that check. Restart only affected services in the approved window. Keycloak logout revokes the associated session. An already issued JWT can remain valid until its expiry, so use the application-side disable or revoke control when immediate access removal is required. |
 | Incident escalation | Capture the environment, affected warehouse, UTC observation time, correlation ID and fixed error codes. Check the Console, Integrator and relevant audit records before escalating to the application or database owner. Keep credentials, bearer tokens and unmasked payloads out of tickets and logs. Record decisions and supporting evidence in Support. Business recovery stays subject to the existing review and approval flow. |
 
-The signed scheduler regression checked that maintenance prevented new claims, that simultaneous claimants could claim a waiting execution only once and that an expired claim could not complete a newer attempt. The worker shutdown hook currently requests interruption and shuts down its executor without waiting for a job to record its terminal result. Plan maintenance by preventing claims and waiting for active work to finish before stopping the backend. The launcher tested graceful HTTP shutdown with verification workers disabled. An in-flight worker drain still needs a dedicated implementation and drill.
+First open a maintenance window to prevent new claims for the planned scope. Review active jobs and delivery attempts before shutdown. Scheduler shutdown stops new claims and lets the current handler complete and record its outcome for up to 15 seconds, or until its execution deadline if sooner. It then requests interruption and waits up to two more seconds. A handler that outlasts the wait can leave an expired claim for scheduler recovery. Review expired attempts, delivery acknowledgements and device outcomes before retrying work. The launcher uses graceful console shutdown for processes it owns.
 
 ### Data retention and export
 
@@ -122,6 +124,21 @@ On 2026-11-30 IST, `node scripts/benchmark-warehouse-reads.mjs --engine` complet
 The optional local Workbench parser probe completed all 30 fixed validation requests without error. Its median was 6.18 ms and P95 was 11.76 ms. It used the patched Python engine with an internal bearer. The measurement covers the fixed parser request under the isolated test conditions. The intermittent `ENGINE_TIMEOUT` observed earlier did not recur during these probes.
 
 To repeat the benchmark, run the signed receiving-to-dispatch browser scenario with the controlled delivery worker and receiver. Keep the isolated services and fixture running for the benchmark, set `WAREHOUSE_BENCHMARK_ORIGIN` to the test Vite origin and supply the verification bearer in `WAREHOUSE_TEST_ADMIN_TOKEN`. The script checks the database, exact fixture marker and populated read collections before sampling. `--engine` uses the isolated engine port and internal bearer already present in the verification process. Stop workers and remove their fixture after collecting the results. Repeatable benchmarks for mutation throughput and higher contention remain open.
+
+### Signed workflow write samples
+
+Set `WAREHOUSE_E2E_WRITE_SAMPLES=true` in the isolated authenticated Edge run to record responses for the receiving-to-dispatch workflow. The test checks the database context before opening fixtures. The 2026-11-30 IST workflow passed and recorded eight successful responses. The timings include local request and response handling.
+
+| Operation | Samples | Observed time |
+| --- | ---: | ---: |
+| Outbound eligibility | 1 | 165.88 ms |
+| Wave allocation preview | 2 | 94.23–237.02 ms |
+| Wave release with inventory reservations | 2 | 331.11–377.32 ms |
+| Shipment confirmation | 1 | 181.71 ms |
+| Integration subscription | 1 | 62.07 ms |
+| Scheduler enqueue | 1 | 52.89 ms |
+
+The shipment delivery reached acknowledged status after 1,057.07 ms including browser navigation and polling. This run did not sample a direct task assignment write. Use the separate read baseline for task queue latency. These samples provide individual operation durations. Sustained write throughput, tail latency and contention under competing write workloads still require larger controlled runs.
 
 ### Workbench timeout investigation
 

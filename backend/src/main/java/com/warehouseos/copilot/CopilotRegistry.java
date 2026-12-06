@@ -4,7 +4,9 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import com.warehouseos.administration.BusinessPolicyController.Family;
 import com.warehouseos.iam.Scope;
+import com.warehouseos.inbound.OpsDatabase;
 import org.springframework.web.util.UriComponentsBuilder;
 import static com.warehouseos.inbound.OpsDatabase.invalid;
 
@@ -48,7 +50,12 @@ final class CopilotRegistry {
         AUTOMATION_PENDING("automation","summaries/pending","automation.read",false,"DIAGNOSTIC","kind,status,controller_id,lease_until,correlation_id"),
         AUTOMATION_HEARTBEATS("automation","summaries/heartbeats","automation.read",false,"DIAGNOSTIC","code,connection_status,created_at,heartbeat_seconds"),
         AUTOMATION_EXCEPTIONS("automation","summaries/exceptions","automation.diagnose",false,"DIAGNOSTIC","code,controller_code,command_id,event_status,correlation_id"),
-        AUTOMATION_MISSING_ACKS("automation","summaries/missing-acks","automation.diagnose",false,"DIAGNOSTIC","code,controller_code,command_id,command_status,lease_until,correlation_id");
+        AUTOMATION_MISSING_ACKS("automation","summaries/missing-acks","automation.diagnose",false,"DIAGNOSTIC","code,controller_code,command_id,command_status,lease_until,correlation_id"),
+        MAINTENANCE_STATUS("console","maintenance","console.read",false,"DIAGNOSTIC","active,starts_at,ends_at,group_id"),
+        OPERATIONS_CONFIGURATION("administration","summaries/settings","administration.config.read",false,"DIAGNOSTIC","code,value,source,revision,correlation_id"),
+        BUSINESS_POLICY_HISTORY("administration","policies","administration.config.read",false,"DIAGNOSTIC","policy_family,id,code,revision,version,current_revision,created_at"),
+        INSTANCE_OPERATIONS_HEALTH("operations","instance/summary","operations.instance.read",false,"DIAGNOSTIC",
+                "observed_at,correlation_id,database_status,long_visible_transactions,visible_lock_waits,catalog_invalid_indexes,replica_recovery,activity_visibility,index_check,pool_active,pool_pending,pool_max,http_requests,http_errors,http_mean_ms");
 
         final String area,resource,permission,classification;
         final boolean detail;
@@ -59,6 +66,13 @@ final class CopilotRegistry {
         }
 
         void validate(CopilotContract.ToolCall call) {
+            if (this==MAINTENANCE_STATUS || this==OPERATIONS_CONFIGURATION || this==BUSINESS_POLICY_HISTORY || instance()) {
+                if (call.reference()!=null || call.query()!=null || call.today() || this!=BUSINESS_POLICY_HISTORY && call.code()!=null) {
+                    throw invalid("Invalid operations read arguments.");
+                }
+                if (this==BUSINESS_POLICY_HISTORY) policyFamily(call.code());
+                return;
+            }
             if ("automation".equals(area)) {
                 if (call.query()!=null || call.code()!=null || call.today() || call.reference()!=null) {
                     throw invalid("Invalid automation summary arguments.");
@@ -98,9 +112,26 @@ final class CopilotRegistry {
 
         boolean workbench() {return this==WORKBENCH_METADATA || this==WORKBENCH_TEMPLATES;}
 
+        boolean instance() { return this==INSTANCE_OPERATIONS_HEALTH; }
+
+        boolean sourceAllowed(OpsDatabase db, Scope scope) {
+            return db.can(instance()?Scope.global():scope, permission);
+        }
+
+        boolean permitsEvidence(OpsDatabase db, Scope scope, Map<String,String> values) {
+            if (!sourceAllowed(db, scope)) return false;
+            if (this!=BUSINESS_POLICY_HISTORY) return true;
+            var family = findPolicyFamily(values.get("policy_family"));
+            return family!=null && db.can(scope, family.permission());
+        }
+
         String path(Scope scope,CopilotContract.ToolCall call,LocalDate date,ZoneId zone) {
+            if (instance()) return "/api/v1/operations/instance/summary";
             var uri=UriComponentsBuilder.fromPath("/api/v1").pathSegment(area,"tenants",scope.tenantId().toString(),
                     "warehouses",scope.warehouseId().toString()).pathSegment(resource.split("/"));
+            if (this==BUSINESS_POLICY_HISTORY) {
+                return uri.pathSegment(policyFamily(call.code()).name()).queryParam("size",5).build().encode().toUriString();
+            }
             if (this==SUPPORT_FINDINGS) return uri.pathSegment(call.reference().toString(),"findings").build().encode().toUriString();
             if (this==SUPPORT_RUNBOOKS || this==SUPPORT_KNOWN_ERRORS) {
                 uri.queryParam("kind",this==SUPPORT_RUNBOOKS?"RUNBOOK":"KNOWN_ERROR");
@@ -150,7 +181,11 @@ final class CopilotRegistry {
         INTELLIGENCE_LABOR("/intelligence/labor","Labor capacity and optimization","prediction.read",true,null),
         INTELLIGENCE_MODELS("/intelligence/models","Intelligence model registry","prediction.read",false,null),
         AUTOMATION_CONSOLE("/automation","Automation Console","automation.read",false,null),
-        AUTOMATION_EXCEPTIONS("/automation/exceptions","Automation Exceptions","automation.diagnose",false,null);
+        AUTOMATION_EXCEPTIONS("/automation/exceptions","Automation Exceptions","automation.diagnose",false,null),
+        CONSOLE_MAINTENANCE("/console/maintenance","Maintenance Windows","console.read",false,null),
+        ADMINISTRATION_SETTINGS("/administration/settings","Effective configuration","administration.config.read",false,null),
+        ADMINISTRATION_POLICIES("/administration/policies","Policy history","administration.config.read",false,"family"),
+        ADMINISTRATION_HEALTH("/administration/health","System and database health","operations.instance.read",false,null);
 
         final String path,label,permission,codeParameter;
         final boolean record;
@@ -158,11 +193,18 @@ final class CopilotRegistry {
             this.path=path;this.label=label;this.permission=permission;this.record=record;this.codeParameter=codeParameter;
         }
 
+        boolean instance() { return this==ADMINISTRATION_HEALTH; }
+
+        boolean permitted(OpsDatabase db, Scope scope) {
+            return db.can(instance()?Scope.global():scope, permission);
+        }
+
         CopilotContract.Link link(Scope scope,CopilotContract.Navigation navigation,LocalDate date,ZoneId zone) {
             if (navigation.reference()!=null && !record || navigation.code()!=null && codeParameter==null
                     || navigation.today() && this!=CONSOLE_EXECUTIONS && this!=INTEGRATION_INBOUND) {
                 throw invalid("The navigation target does not accept those parameters.");
             }
+            if (this==ADMINISTRATION_POLICIES && navigation.code()!=null) policyFamily(navigation.code());
             var uri=UriComponentsBuilder.fromPath(path).queryParam("tenant",scope.tenantId()).queryParam("warehouse",scope.warehouseId());
             if (this==SUPPORT_INCIDENT_CREATE) uri.queryParam("source","COPILOT");
             if (navigation.reference()!=null) uri.queryParam("record",navigation.reference());
@@ -175,6 +217,21 @@ final class CopilotRegistry {
             }
             return new CopilotContract.Link(name(),label,uri.build().encode().toUriString());
         }
+    }
+
+    private static Family policyFamily(String code) {
+        var family = findPolicyFamily(code);
+        if (family==null) throw invalid("Choose a registered policy family.");
+        return family;
+    }
+
+    private static Family findPolicyFamily(String code) {
+        if (code!=null) {
+            for (var family : Family.values()) {
+                if (family.name().equals(code)) return family;
+            }
+        }
+        return null;
     }
 
     enum Action {

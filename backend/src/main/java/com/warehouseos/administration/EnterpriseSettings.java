@@ -73,6 +73,8 @@ public class EnterpriseSettings {
     record Effective(Object value, String source, Context sourceContext, Revision revision) {}
     record Inspection(Setting code, String type, Object defaultValue, long localVersion, Revision local, Effective effective) {}
     record Change(Boolean inherit, JsonNode value) {}
+    record Summary(Setting code, Object value, String source, Long revision,
+                   @com.fasterxml.jackson.annotation.JsonProperty("correlation_id") UUID correlationId) {}
 
     private static final String EXACT = """
             t.code=:code AND t.tenant_id IS NOT DISTINCT FROM :tenant AND t.company_id IS NOT DISTINCT FROM :company
@@ -109,6 +111,18 @@ public class EnterpriseSettings {
     public Inspection inspect(Setting setting, Context context) {
         authorize(context, READ);
         return inspection(setting, context, current(setting, context));
+    }
+
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public List<Summary> summaries(long tenant, long warehouse) {
+        var context = Context.operations(operations.scope(tenant, warehouse, READ));
+        return List.of(Setting.OPERATIONS_LOG_RETENTION_DAYS, Setting.OPERATIONS_RETENTION_PREVIEW).stream()
+                .map(code -> {
+                    var result = effective(code, context);
+                    var revision = result.revision();
+                    return new Summary(code, result.value(), result.source(), revision == null ? null : revision.revision(),
+                            revision == null ? null : revision.correlationId());
+                }).toList();
     }
 
     @Transactional(readOnly = true)

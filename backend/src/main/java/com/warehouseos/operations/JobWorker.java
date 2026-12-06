@@ -1,9 +1,13 @@
 package com.warehouseos.operations;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Configuration;
@@ -16,6 +20,10 @@ import org.springframework.stereotype.Component;
 @Profile("local")
 @ConditionalOnProperty(name="warehouse.operations.worker-enabled",havingValue="true")
 class JobWorker {
+    private static final Logger log = LoggerFactory.getLogger(JobWorker.class);
+    private static final long DRAIN_MILLIS = 15_000;
+    private static final long INTERRUPTION_MILLIS = 2_000;
+
     @Configuration(proxyBeanMethods=false)
     @Profile("local")
     @ConditionalOnProperty(name="warehouse.operations.worker-enabled",havingValue="true")
@@ -28,6 +36,7 @@ class JobWorker {
     private final String host;
     private final ExecutorService executor=Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().name("warehouse-operations").factory());
     private Work active;
+    private volatile boolean draining;
 
     private static class Work {
         final JobQueue.Claim claim;
@@ -56,11 +65,12 @@ class JobWorker {
 
     @Scheduled(fixedDelay=15000)
     void monitor() {
-        alerts.observe();
+        if (!draining) alerts.observe();
     }
 
     @Scheduled(fixedDelayString="${warehouse.operations.poll-millis:1000}")
-    void tick() {
+    synchronized void tick() {
+        if (draining) return;
         var now=Instant.now();
         queue.heartbeat(host);
         if (active!=null && !active.done) {
@@ -107,7 +117,25 @@ class JobWorker {
 
     @PreDestroy
     void close() {
-        if (active!=null) active.interrupt();
-        executor.shutdown();
+        Work current;
+        synchronized (this) {
+            if (draining) return;
+            draining = true;
+            current = active;
+            executor.shutdown();
+        }
+        if (current == null) return;
+        long beforeDeadline = Duration.between(Instant.now(), current.claim.deadline()).toMillis();
+        try {
+            if (executor.awaitTermination(Math.clamp(beforeDeadline, 0, DRAIN_MILLIS), TimeUnit.MILLISECONDS)) return;
+            current.interrupt();
+            if (!executor.awaitTermination(INTERRUPTION_MILLIS, TimeUnit.MILLISECONDS)) {
+                log.warn("Scheduler execution {} did not drain. An expired lease can be recovered by the scheduler.",
+                        current.claim.execution());
+            }
+        } catch (InterruptedException interrupted) {
+            current.interrupt();
+            Thread.currentThread().interrupt();
+        }
     }
 }

@@ -70,6 +70,8 @@ If port 8080 is occupied, append `--server.port=8082` to the backend command and
 
 The Windows launcher starts the stack from an approved JAR and keeps Flyway disabled. Use `start-warehouseos.ps1 -BackendJar <path> -BackendPort 8082`, `status-warehouseos.ps1`, and `stop-warehouseos.ps1` from the repository root. The [enterprise administration guide](docs/enterprise-administration.md) covers ports, process ownership, creating an authorized demo user, and accessing the dashboard.
 
+Open **Administration** to inspect effective settings and policy revisions. Authorized operators can use the **System and database health** view for aggregate health and contention evidence. The [production operations runbook](docs/production-operations.md) explains how to drain scheduler work for maintenance, verify backups and run isolated workload checks.
+
 ## 4. Connect local PostgreSQL and run Flyway
 
 The active development database is on V70. Keep using its approved Phase 18 JAR with Flyway disabled. Apply newer migrations only to an isolated database or as a separately authorized development change. The following manual startup with migration credentials is for an approved initial setup or upgrade.

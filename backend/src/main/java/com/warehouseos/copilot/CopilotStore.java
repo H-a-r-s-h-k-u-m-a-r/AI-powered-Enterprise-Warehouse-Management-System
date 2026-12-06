@@ -116,7 +116,9 @@ class CopilotStore {
             throw invalid("Select a registered page before supplying page context.");
         }
         if (input.route()!=null) {
-            db.scope(tenant,warehouse,input.route().permission);
+            if (!input.route().permitted(db,scope)) {
+                throw new org.springframework.security.access.AccessDeniedException("The registered page is unavailable.");
+            }
             if (input.reference()!=null && !input.route().record || input.code()!=null && input.route().codeParameter==null) {
                 throw invalid("The page does not accept those filters.");
             }
@@ -368,12 +370,12 @@ class CopilotStore {
             var tool=CopilotRegistry.Tool.valueOf(row.source());
             if (tool==CopilotRegistry.Tool.SUPPORT_FINDINGS) return true;
             if (tool.workbench() && !workbench.visible(scope,row.values().get("relation"))) return true;
-            return !db.can(scope,tool.permission) || (tool==CopilotRegistry.Tool.KNOWLEDGE_SEARCH
+            return !tool.permitsEvidence(db,scope,row.values()) || (tool==CopilotRegistry.Tool.KNOWLEDGE_SEARCH
                     ?row.reference()==null || !knowledge.canReadChunk(scope,Long.parseLong(row.reference())):!db.can(scope,TOOLS));
         });
         var navigation=item.navigation();
         var proposal=item.proposal();
-        boolean restricted=evidenceLost || navigation!=null && !db.can(scope,CopilotRegistry.Route.valueOf(navigation.identifier()).permission)
+        boolean restricted=evidenceLost || navigation!=null && !CopilotRegistry.Route.valueOf(navigation.identifier()).permitted(db,scope)
                 || proposal!=null && (!db.can(scope,PROPOSE) || !db.can(scope,proposal.permission()));
         return restricted?new CopilotContract.Reply(item.requestId(),item.correlationId(),item.status(),"UNKNOWN",
                 "The evidence or navigation is no longer authorized.",null,item.provider(),item.model(),null,List.of(),null,null):item;

@@ -28,6 +28,17 @@ Use **Prepare a recovery proposal for incident #123**, **Explain recovery approv
 
 Use **Open AI Intelligence**, **Demand forecast #123**, **Explain inventory shortage risk**, **Compare optimization scenarios**, or **Explain model limitations**. The registered tools read stored warehouse-scoped results and link to their evidence in the Intelligence workspace. [Predictive evidence and model lifecycle](intelligence.md)
 
+V75 registers four read-only operations tools. The warehouse settings read returns two operational setting values with their scope source and revision. Policy reads require a registered family and report revision and current status. Maintenance reads show scheduled windows and active status. The global system health read reports bounded PostgreSQL catalog, visible lock waits, pool and HTTP metrics. Index validity describes catalog state and the database runtime login limits which transactions and waits the read can observe.
+
+| Example question | Registered tool | Required source permission |
+| --- | --- | --- |
+| Inspect effective configuration | `OPERATIONS_CONFIGURATION` | Scoped `administration.config.read` |
+| Show shipping policy history | `BUSINESS_POLICY_HISTORY` | Scoped `administration.config.read` and the policy family's domain read permission |
+| Show scheduled maintenance windows | `MAINTENANCE_STATUS` | Scoped `console.read` |
+| Show database index health and lock contention | `INSTANCE_OPERATIONS_HEALTH` | Global `operations.instance.read` |
+
+The operations tools still require `ai.tools.read` in the selected conversation's warehouse. The browser exposes the returned navigation links and Spring rechecks the underlying permissions. Copilot declines requests to change settings, grant privileges, terminate sessions, rebuild indexes or restart services. Use the existing database and application incident categories in AI Support Engineer to investigate actual evidence through authorized templates. [Production operations](production-operations.md)
+
 All inventory and execution reads use existing domain authorization. A valid Keycloak token and persisted IAM scope are required. Warehouse routes below use `/api/v1/copilot/tenants/{tenant}/warehouses/{warehouse}`. `GET /api/v1/copilot/warehouses` lists warehouses visible through AI grants.
 
 | Route and method | Permission or behavior |
@@ -44,7 +55,7 @@ All inventory and execution reads use existing domain authorization. A valid Key
 | `DELETE /knowledge/documents/{id}` | `ai.knowledge.manage` and the current `If-Match`. Deactivates publication and removes its excerpts from subsequent Copilot history reads |
 | `GET /knowledge/search?q=…` | `ai.knowledge.read`. Returns at most five approved passages |
 
-An individual business tool requires `ai.tools.read` and the source permission. Knowledge uses its own read permission. An action proposal also requires `ai.propose` and the underlying mutation's permission. The gateway issues GET requests to fixed local warehouse routes, forwards the operator JWT only to the same Spring server, and sends the engine a separate internal bearer. The engine receives neither the JWT nor raw tool or knowledge results.
+An individual business tool requires `ai.tools.read` and the source permission. Knowledge uses its own read permission. An action proposal also requires `ai.propose` and the underlying mutation's permission. The gateway issues GET requests to fixed local application routes, forwards the operator JWT only to the same Spring server, and sends the engine a separate internal bearer. The engine receives neither the JWT nor raw tool or knowledge results.
 
 Limit each turn to one tool and five evidence records. The Python request limit is 8 KiB. Spring caps each response it reads at 96 KiB. It waits up to 8.8 seconds for local planning, 12.8 seconds for an opted-in Gemini turn and 2.5 seconds for a business GET. The Python graph has a fixed recursion limit and deadlines of eight seconds for local planning and 12 seconds for Gemini. The Gemini adapter reuses a bounded connection pool with a two-second connect timeout and a ten-second read timeout. Spring accepts one active turn per conversation, up to ten turns per minute per operator per warehouse and up to fifty active conversations per operator per warehouse. A repeated request key returns the stored reply with current permission checks. Changing inputs for the same key returns a conflict.
 

@@ -62,7 +62,7 @@ class CopilotService {
                 .map(row->{
                     var tool=CopilotRegistry.Tool.valueOf((String)row.get("code"));
                     var result=OpsDatabase.present(row);
-                    result.put("scope","TENANT_AND_WAREHOUSE");
+                    result.put("scope",tool.instance()?"INSTANCE":"TENANT_AND_WAREHOUSE");
                     result.put("outputFields",tool.fields);
                     result.put("requiredPermission",tool.permission);
                     result.put("supportsReference",tool.detail || hasParentFilter(tool));
@@ -74,11 +74,11 @@ class CopilotService {
     private Link navigation(CopilotStore.Turn turn,Navigation nav) {
         if (nav==null) return null;
         var link=nav.route().link(turn.scope(),nav,turn.date(),turn.zone());
-        return db.can(turn.scope(),nav.route().permission)?link:null;
+        return nav.route().permitted(db,turn.scope())?link:null;
     }
 
     private boolean registered(Scope scope,CopilotRegistry.Tool tool) {
-        if (!db.can(scope,tool.permission) || tool!=CopilotRegistry.Tool.KNOWLEDGE_SEARCH && !db.can(scope,CopilotStore.TOOLS)) return false;
+        if (!tool.sourceAllowed(db,scope) || tool!=CopilotRegistry.Tool.KNOWLEDGE_SEARCH && !db.can(scope,CopilotStore.TOOLS)) return false;
         return db.count("SELECT count(*) FROM ai.tool_definition WHERE code=:code AND permission_code=:permission",
                 scope,OpsDatabase.v("code",tool.name(),"permission",tool.permission))==1;
     }

@@ -21,8 +21,8 @@ import static com.warehouseos.inbound.OpsDatabase.v;
 @RestController
 @Profile("local")
 @RequestMapping("/api/v1/administration/tenants/{tenant}/warehouses/{warehouse}/policies")
-class BusinessPolicyController {
-    enum Family {
+public class BusinessPolicyController {
+    public enum Family {
         RECEIVING("config.receiving_policy", "inbound.read", "revision", "", ""),
         PUTAWAY("putaway.putaway_strategy", "putaway.read", "version", "", "p.status='ACTIVE'"),
         INVENTORY("inventory.inventory_policy", "inventory.read", "revision", "", ""),
@@ -47,6 +47,8 @@ class BusinessPolicyController {
             this.key = key;
             this.state = state;
         }
+
+        public String permission() { return permission; }
 
         String currentPredicate() {
             if (!state.isEmpty()) return state;
@@ -79,7 +81,11 @@ class BusinessPolicyController {
         // Only policy relations chosen by the enum above are exposed. Controller service credentials live elsewhere.
         var rows = db.rows("SELECT p.*, " + family.currentPredicate() + " AS current_revision FROM " + family.relation
                 + " p" + scoped + " ORDER BY p.id DESC LIMIT :size OFFSET :offset", scope,
-                v("size",page.getPageSize(),"offset",page.getOffset())).stream().map(OpsDatabase::present).toList();
+                v("size",page.getPageSize(),"offset",page.getOffset())).stream().map(row -> {
+                    var result = OpsDatabase.present(row);
+                    result.put("policy_family", family.name());
+                    return result;
+                }).toList();
         long total = db.count("SELECT count(*) FROM " + family.relation + " p" + scoped, scope, Map.of());
         return v("items",rows,"totalElements",total,"page",page.getPageNumber(),"size",page.getPageSize());
     }

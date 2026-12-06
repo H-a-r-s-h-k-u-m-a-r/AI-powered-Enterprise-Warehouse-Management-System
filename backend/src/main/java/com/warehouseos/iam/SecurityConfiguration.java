@@ -59,7 +59,8 @@ class SecurityConfiguration {
                                 "/api/v1/outbound/**", "/api/v1/waves/**", "/api/v1/execution/**",
                                 "/api/v1/shipping/**", "/api/v1/console/**", "/api/v1/integration/**", "/api/v1/copilot/**", "/api/v1/support/**",
                                 "/api/v1/recovery/**", "/api/v1/prediction/**", "/api/v1/automation/**",
-                                "/api/v1/operations/instance", "/api/v1/administration/**").authenticated()
+                                "/api/v1/operations/instance", "/api/v1/operations/instance/summary",
+                                "/api/v1/administration/**").authenticated()
                         .anyRequest().denyAll())
                 .exceptionHandling(errors -> errors
                         .authenticationEntryPoint((request, response, exception) -> reject(audit, response, 401))

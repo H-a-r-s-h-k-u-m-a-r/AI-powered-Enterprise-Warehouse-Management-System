@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -91,7 +92,7 @@ class InstanceDiagnostics {
     }
 
     @GetMapping("/api/v1/operations/instance")
-    public Map<String,Object> read(@RequestAttribute(CorrelationFilter.HEADER) java.util.UUID correlation) {
+    public Map<String,Object> read(@RequestAttribute(CorrelationFilter.HEADER) UUID correlation) {
         access.require("operations.instance.read", Scope.global());
         var result = new LinkedHashMap<String,Object>();
         result.put("observed_at", Instant.now());
@@ -103,17 +104,50 @@ class InstanceDiagnostics {
         result.put("activity_visibility", "RUNTIME_DATABASE_ROLE");
         result.put("index_check", "CATALOG_VALIDITY");
         result.put("migration_access", "OWNER_CHECK_REQUIRED");
-        result.put("connection_pool", Map.of("active", gauge("hikaricp.connections.active"),
+        result.put("connection_pool", pool());
+        result.put("http", http());
+        return result;
+    }
+
+    @GetMapping("/api/v1/operations/instance/summary")
+    public Map<String,Object> summary(@RequestAttribute(CorrelationFilter.HEADER) UUID correlation) {
+        access.require("operations.instance.read", Scope.global());
+        var result = new LinkedHashMap<String,Object>();
+        result.put("observed_at", Instant.now());
+        result.put("correlation_id", correlation);
+        var database = sample(SUMMARY);
+        result.put("database_status", database.getOrDefault("status", "SAMPLED"));
+        for (var name : List.of("long_visible_transactions", "visible_lock_waits", "catalog_invalid_indexes",
+                "replica_recovery")) {
+            if (database.containsKey(name)) result.put(name, database.get(name));
+        }
+        result.put("activity_visibility", "RUNTIME_DATABASE_ROLE");
+        result.put("index_check", "CATALOG_VALIDITY");
+        var pool = pool();
+        result.put("pool_active", pool.get("active"));
+        result.put("pool_pending", pool.get("pending"));
+        result.put("pool_max", pool.get("max"));
+        var requests = http();
+        result.put("http_requests", requests.get("requests"));
+        result.put("http_errors", requests.get("errors"));
+        result.put("http_mean_ms", requests.get("mean_ms"));
+        return result;
+    }
+
+    private Map<String,Object> pool() {
+        return Map.of("active", gauge("hikaricp.connections.active"),
                 "idle", gauge("hikaricp.connections.idle"), "pending", gauge("hikaricp.connections.pending"),
-                "max", gauge("hikaricp.connections.max")));
+                "max", gauge("hikaricp.connections.max"));
+    }
+
+    private Map<String,Object> http() {
         var requests = meters.find("http.server.requests").timers();
         var errors = meters.find("http.server.requests").timers().stream().filter(InstanceDiagnostics::error).toList();
         long count = requests.stream().mapToLong(Timer::count).sum();
         double total = requests.stream().mapToDouble(timer -> timer.totalTime(TimeUnit.MILLISECONDS)).sum();
-        result.put("http", Map.of("requests", count, "errors", errors.stream().mapToLong(Timer::count).sum(),
+        return Map.of("requests", count, "errors", errors.stream().mapToLong(Timer::count).sum(),
                 "mean_ms", count == 0 ? 0 : total / count,
-                "max_ms", requests.stream().mapToDouble(timer -> timer.max(TimeUnit.MILLISECONDS)).max().orElse(0)));
-        return result;
+                "max_ms", requests.stream().mapToDouble(timer -> timer.max(TimeUnit.MILLISECONDS)).max().orElse(0));
     }
 
     private Map<String,Object> sample(String query) {

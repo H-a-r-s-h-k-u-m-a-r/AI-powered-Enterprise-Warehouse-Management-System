@@ -372,6 +372,35 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     }
   }
   const prefix = demo || 'IN_E2E_' + randomUUID().slice(0, 8).toUpperCase()
+  const measure = process.env.WAREHOUSE_E2E_WRITE_SAMPLES === 'true' && !demo
+  const writeSamples = []
+  const observedResponses = []
+  const observedActions = [
+    ['outbound eligibility', /^outbound\/.+\/eligibility$/],
+    ['wave allocation preview', /^waves\/.+\/waves\/\d+\/plan$/],
+    ['wave release and reservations', /^waves\/.+\/waves\/\d+\/release$/],
+    ['task queue assignment', /^execution\/.+\/tasks\/\d+\/assign$/],
+    ['shipment confirmation', /^shipping\/.+\/shipments\/\d+\/confirm$/],
+    ['scheduler enqueue', /^console\/.+\/jobs\/\d+\/run$/],
+    ['integration subscription', /^integration\/.+\/subscriptions$/],
+  ]
+  function observedAction(path, method) {
+    if (!measure || method !== 'POST') return undefined
+    const endpoint = path.startsWith('/api/v1/') ? path.slice('/api/v1/'.length) : ''
+    return observedActions.find(([, pattern]) => pattern.test(endpoint))?.[0]
+  }
+  if (measure) page.on('response', response => {
+    const sent = response.request()
+    const name = observedAction(new URL(response.url()).pathname, sent.method())
+    if (!name) return
+    observedResponses.push(response.finished().then(() => {
+      const timing = sent.timing()
+      if (timing.requestStart >= 0 && timing.responseEnd >= timing.requestStart) {
+        writeSamples.push({ name, status: response.status(),
+          milliseconds: Number((timing.responseEnd - timing.requestStart).toFixed(2)) })
+      }
+    }))
+  })
   const tenant = await createFixture(request, records, '/api/v1/tenants', prefix, demo ? 'WarehouseOS synthetic demo ' + prefix : 'Inbound verification tenant')
   const company = await createFixture(request, records, '/api/v1/tenants/' + tenant + '/companies', 'CO', 'Company')
   const warehouse = await createFixture(request, records, '/api/v1/companies/' + company + '/warehouses', 'WH', 'Verification warehouse')
@@ -561,7 +590,10 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
   const outbound = '/api/v1/outbound/tenants/' + tenant + '/warehouses/' + warehouse
   const wave = '/api/v1/waves/tenants/' + tenant + '/warehouses/' + warehouse
   async function command(method, path, data, headers) {
+    const name = observedAction(path, method)
+    const start = name ? performance.now() : 0
     const response = await request.fetch(path, { method, data, headers })
+    if (name) writeSamples.push({ name, status: response.status(), milliseconds: Number((performance.now() - start).toFixed(2)) })
     expect(response.ok(), path + ' returned ' + response.status() + ': ' + await response.text()).toBeTruthy()
     return await response.json()
   }
@@ -1063,11 +1095,14 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
       code: 'E2E-DELIVERY', handler: 'OUTBOX_DELIVERY', hostId: host.id, parameters: {},
       priority: 10, timeoutSeconds: 25, graceSeconds: 30, maxAttempts: 2,
     })
+    const dispatchStarted = performance.now()
     await command('POST', scheduler + '/jobs/' + job.id + '/run', { confirmed: true, reason: 'Verify shipment delivery' },
       { ...initialMatch, 'Idempotency-Key': randomUUID() })
     await page.goto('/integrator/deliveries' + scope)
     await expect.poll(async () => (await command('GET', integration + '/deliveries?type=shipment.confirmed')).items[0]?.status,
       { timeout: 35_000 }).toBe('ACKNOWLEDGED')
+    if (measure) console.log('Verified scheduler to integration acknowledgement after ' +
+      (performance.now() - dispatchStarted).toFixed(2) + ' ms including browser navigation and polling.')
     await page.getByLabel('Status', { exact: true }).selectOption('ACKNOWLEDGED')
     await expect(row(page, 'SIMULATED-TMS')).toContainText('ACKNOWLEDGED')
     expect((await command('GET', root + '/inventory-balances')).items.reduce((sum, stock) => sum + Number(stock.quantity), 0)).toBe(0)
@@ -1090,6 +1125,10 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
         description: 'Review the acknowledged shipment delivery in the Integrator.', origin: 'MANUAL' })
       console.log(`Demo ${demo} is scoped to tenant ${tenant} and warehouse ${warehouse}.`)
     }
+  }
+  if (measure) {
+    await Promise.all(observedResponses)
+    console.log('Synthetic signed write samples ' + JSON.stringify(writeSamples))
   }
 })
 
@@ -1153,6 +1192,21 @@ test('administers a durable health job through the authenticated Console', async
   await expect(page.getByRole('heading', { name: 'Maintenance status' })).toBeVisible()
   await page.getByRole('link', { name: 'System and database health' }).click()
   await expect(page.getByRole('heading', { name: 'Database diagnostics' })).toBeVisible()
+
+  if (process.env.WAREHOUSE_E2E_COPILOT === 'true') {
+    const shipping = backend.replace('/console/', '/shipping/')
+    const policy = await request.put(shipping + '/policies', { headers: { 'If-Match': '"0"' },
+      data: { allowPartial: false, requireSeal: true, requireManifest: false } })
+    expect(policy.status()).toBe(200)
+    await page.getByRole('button', { name: 'AI Copilot', exact: true }).click()
+    const copilot = page.getByLabel('AI Copilot', { exact: true })
+    await expect(copilot.getByRole('combobox', { name: 'Copilot warehouse', exact: true })).toHaveValue(warehouse)
+    await copilot.getByLabel('Ask the Copilot').fill('Show shipping policy history')
+    await copilot.getByRole('button', { name: 'Send question' }).click()
+    await copilot.getByRole('link', { name: 'Policy history', exact: true }).click()
+    await expect(page.getByLabel('Policy family')).toHaveValue('SHIPPING')
+    await expect(page.getByText('Current revision 1', { exact: true })).toBeVisible()
+  }
 })
 
 test('creates outbound demand, previews selected orders and reviews a live import batch', async ({ page, protectedApi: request }) => {
