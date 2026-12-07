@@ -2,13 +2,21 @@
 
 **Last checked:** 2026-12-07, IST
 
-**Checkout:** Phase 20 release candidate on `codex/phase20-release` from the accepted Phase 19 commit `808f2a8`. The Java upgrade checkout and the Phase 19 branch remain separate.
+**Checkout:** `codex/consolidated-release` in the original WarehouseOS workspace. The accepted Phase 19 and Phase 20 refs, the Java upgrade branch, and the local stash retain their original history.
 
 Phase 18 Warehouse Automation Gateway passed local simulator acceptance at `554f6b1`. Phase 19 passed local acceptance at isolated migration V79 on 2026-12-06 IST. Verified coverage is **23 of 24 capabilities (95.83%)**.
 
+### Original project consolidation
+
+On 2026-12-07 IST, the original checkout moved to a canonical copy of the accepted release tree at `9be610c`, including the enterprise UI and both packaging UAT fixes. The Java upgrade branch had no unique commits. The existing stash and the untracked consolidated UAT report were retained locally. The publication ancestry uses a project-only commit identity and initially matched the accepted Git tree byte for byte. The original Git ancestry remains available locally. The release history was scanned with Gitleaks and checked for the private UAT markers before publishing.
+
+PostgreSQL 18 on port 55432 retained the original `warehouse_os` database. A V70 custom archive was checksummed, inspected and restored to a separately named database. Flyway applied V71 through V79 there first. After a final backup with the old backend stopped, the same migrations ran in place under the migration identity. All 19 protected table fingerprints matched across backup, restore, rehearsal and cutover. The retained records included the original tenant and warehouse, item and supplier, purchase order and line, and scoped permissions. The source had zero ASN headers or lines before the upgrade. The archive and fingerprints are in the operator's protected local state.
+
+The original React app serves on 5173, Spring Boot on 8082, existing Keycloak on 8180, and FastAPI on 8093. The original database is now V79, and the backend launcher has Flyway disabled. A new shared loopback credential connects Spring and FastAPI. The existing Keycloak realm serves the branded login and PKCE. The configured sandbox credential can read metadata for `gemini-3.1-flash-lite`. The isolated reviewer environment remains separate from the original data and realm.
+
 ### Public demo restoration
 
-On 2026-12-07 IST, the previous Quick Tunnel hostname returned NXDOMAIN and the running connector logged `Unauthorized: Tunnel not found`. The local demo services were still listening. The old supervisor honored its shutdown marker. The PowerShell launcher started a separate V79 PostgreSQL cluster, generated a new HTTPS origin and rendered matching Keycloak issuer, redirect and web-origin settings. Caddy serves the existing same-origin React build and forwards to the isolated backend and application realm. The disposable `GFG_user` credentials were reused through Windows DPAPI for a new reviewer identity in the synthetic realm. Development and UAT remained at V70. [Current public demo](https://dallas-however-recruitment-blowing.trycloudflare.com)
+On 2026-12-07 IST, the previous Quick Tunnel hostname returned NXDOMAIN and the running connector logged `Unauthorized: Tunnel not found`. The local demo services were still listening. The old supervisor honored its shutdown marker. The PowerShell launcher started a separate V79 PostgreSQL cluster, generated a new HTTPS origin and rendered matching Keycloak issuer, redirect and web-origin settings. Caddy served the existing same-origin React build and forwarded to the isolated backend and application realm. The disposable `GFG_user` credentials were reused through Windows DPAPI for a new reviewer identity in the synthetic realm. Development and UAT remained at V70 at that checkpoint. The tunnel was retired during original project consolidation.
 
 The signed Edge receiving-to-dispatch workflow passed in 4.9 minutes. The first attempt reached the support workflow and hit HTTP 401 on a fixture call using the token captured at sign-in. The verified rerun followed the browser's refreshed authorization. Keycloak retained its five-minute access token lifetime. The reviewer signed in and could read the assigned synthetic warehouse’s item and purchase orders. IAM, cross-tenant and cross-warehouse reads and item writes were denied. Both database archives were restored into isolated databases and reconciled. The public HTTPS, scope and signed reviewer checks passed again after PostgreSQL, Keycloak, Spring Boot, FastAPI and Caddy restarted.
 
@@ -409,7 +417,7 @@ The browser fixture cleanup scripts ran successfully. Read-only database checks 
 | --- | --- | --- | --- |
 | 01 | Windows workspace and build setup | Completed | Git, Java 21, Maven Wrapper, Node, and local builds verified. |
 | 02 | Spring Boot startup and health | Completed | Standalone and PostgreSQL profiles passed health checks. |
-| 03 | PostgreSQL and Flyway setup | Completed | The seeded upgrade through V79 and separate owner, runtime and diagnostics grants are verified on isolated PostgreSQL. The development database remains at V70. |
+| 03 | PostgreSQL and Flyway setup | Completed | The seeded upgrade through V79 and separate owner, runtime and diagnostics grants are verified on isolated PostgreSQL. The original development database was backed up, rehearsed and upgraded to V79. |
 | 04 | Tenant and company catalog | Completed | Signed-token CRUD, conditional writes, and audit snapshots passed on PostgreSQL. |
 | 05 | Warehouse, zone, and location catalog | Completed | Authenticated CRUD, warehouse-scoped filtering, selection, and cross-scope denial passed. |
 | 06 | Catalog API contract | Completed | Signed bearer authentication, paging, validation, restricted deletes, and stale-update rejection passed. |
@@ -805,7 +813,7 @@ Phase 4 keeps the Spring Boot modular monolith, schema ownership, and React Type
 
 **Phase 17 acceptance:** Complete for local development and the authorized Gemini sandbox. The existing 24-capability ledger has no separate predictive intelligence group. Representative production history, calibrated staffing and physical travel distances remain unavailable for production model evaluation. [Intelligence API and limitations](docs/intelligence.md)
 
-**Current milestone** is Phase 20 release acceptance. The temporary public demonstration passed. Complete GitHub sign-in and zero-cost hosted CI verification before marking capability 24 complete. The isolated and demonstration databases use V79 and the development environment uses V70. [Deployment guide](docs/deployment.md)
+**Current milestone** is Phase 20 release acceptance. GitHub publishing and zero-cost hosted CI verification are required for capability 24. The original development database and isolated deployment schema both use V79. [Deployment guide](docs/deployment.md)
 
 ## Milestone Maintenance
 

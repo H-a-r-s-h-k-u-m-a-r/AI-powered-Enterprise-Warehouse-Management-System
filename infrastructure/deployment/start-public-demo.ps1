@@ -4,6 +4,7 @@ param(
     [string]$FrontendDist,
     [string]$BackendJar,
     [string]$ReviewerCredentialFile,
+    [switch]$AdoptStoppedController,
     [ValidateRange(0, 1200)][int]$WaitSeconds = 0
 )
 $ErrorActionPreference = 'Stop'
@@ -12,9 +13,17 @@ Initialize-PublicDemoControl
 
 $lock = [IO.File]::Open((Join-Path $PublicDemoControl 'start.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 try {
-    $launch = Read-PublicDemoLaunch
+    $launch = Read-PublicDemoLaunch -AllowOtherCheckout:$AdoptStoppedController
     $process = Get-PublicDemoProcess $launch
+    if ($process -and $launch.repository -ne $PublicDemoRepo) {
+        throw 'Stop the active public demo from its own checkout before moving the controller.'
+    }
     if (!$process) {
+        if ($launch -and $launch.repository -eq $PublicDemoRepo) {
+            if (!$ArtifactsRoot) { $ArtifactsRoot = $launch.artifactsRoot }
+            if (!$FrontendDist) { $FrontendDist = $launch.frontendDist }
+            if (!$BackendJar) { $BackendJar = $launch.backendJar }
+        }
         if (!$ArtifactsRoot) {
             $ArtifactsRoot = Join-Path $PublicDemoRepo '.local'
             if (!(Test-Path -LiteralPath (Join-Path $ArtifactsRoot 'phase20/cloudflared.exe'))) {
@@ -72,6 +81,9 @@ try {
                     started = $process.StartTime.ToUniversalTime().ToString('o')
                     runId = $runId
                     repository = $PublicDemoRepo
+                    artifactsRoot = $ArtifactsRoot
+                    frontendDist = (Resolve-Path -LiteralPath $FrontendDist).Path
+                    backendJar = (Resolve-Path -LiteralPath $BackendJar).Path
                     stdout = $stdout
                     stderr = $stderr
                 }

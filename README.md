@@ -83,13 +83,15 @@ If port 8080 is occupied, append `--server.port=8082` to the backend command and
 
 The Windows launcher starts the stack from an approved JAR and keeps Flyway disabled. Use `start-warehouseos.ps1 -BackendJar <path> -BackendPort 8082`, `status-warehouseos.ps1`, and `stop-warehouseos.ps1` from the repository root. The [enterprise administration guide](docs/enterprise-administration.md) covers ports, process ownership, creating an authorized demo user, and accessing the dashboard.
 
+Add `-Ai` to start FastAPI and share a fresh loopback credential with Spring. Use `-PythonPath` if the locked Python environment lives outside the default project venv. To enable Gemini for an authorized sandbox, also pass `-GeminiCredentialFile` pointing to its Windows DPAPI file. The default model is `gemini-3.1-flash-lite`. Use synthetic prompts for the free-tier sandbox. `-OperationsWorker` enables the local scheduler with the configured host code. [Copilot configuration](docs/copilot.md)
+
 The Administration workspace shows effective settings, policy revisions and maintenance status. The policy editor can stage, validate and activate receiving, putaway, inventory, outbound, shipping, allocation, wave release, picking and automation revisions. Replenishment uses the wave release policy. Draft actions require both management grants and the corresponding schema. [Policy workflow](docs/enterprise-administration.md#warehouse-policy-drafts)
 
 Open **Administration** to inspect effective settings and policy revisions. Authorized operators can use the **System and database health** view for aggregate health and contention evidence. The [production operations runbook](docs/production-operations.md) explains how to drain scheduler work for maintenance, verify backups and run isolated workload checks.
 
 ## 4. Connect local PostgreSQL and run Flyway
 
-The active development database is on V70. Keep using its approved Phase 18 JAR with Flyway disabled. Apply newer migrations only to an isolated database or as a separately authorized development change. The following manual startup with migration credentials is for an approved initial setup or upgrade.
+The consolidated development installation uses V79. Its V70 database was backed up and upgraded in place after a successful isolated restore and migration. The Windows launcher uses the verified schema with Flyway disabled. Test future upgrades on an isolated restore before applying them to development.
 
 ### Start the project database
 
@@ -159,7 +161,7 @@ WHERE version IS NOT NULL
 ORDER BY installed_rank;
 ```
 
-After migration in an authorized database, expect successful versions `1` through `51` and the schemas listed above. Clear both database passwords from the terminal environment after stopping the backend.
+After migration in an authorized database, expect successful SQL versions `1` through `79` and the schemas listed above. Clear both database passwords from the terminal environment after stopping the backend.
 
 ## 5. Run the PostgreSQL and browser tests
 

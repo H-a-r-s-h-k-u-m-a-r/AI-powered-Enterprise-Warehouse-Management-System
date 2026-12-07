@@ -12,9 +12,12 @@ function Initialize-PublicDemoControl {
 }
 
 function Read-PublicDemoLaunch {
+    param([switch]$AllowOtherCheckout)
     if (Test-Path -LiteralPath $PublicDemoLaunch) {
         $launch = Get-Content -LiteralPath $PublicDemoLaunch -Raw | ConvertFrom-Json
-        if ($launch.repository -ne $PublicDemoRepo) { throw 'The public demo belongs to a different checkout.' }
+        if ($launch.repository -ne $PublicDemoRepo -and !$AllowOtherCheckout) {
+            throw 'The public demo belongs to a different checkout.'
+        }
         $launch
     }
 }

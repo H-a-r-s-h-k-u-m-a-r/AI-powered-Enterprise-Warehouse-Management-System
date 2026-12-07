@@ -3,7 +3,7 @@ name: WarehouseOS CI
 on:
   pull_request:
   push:
-    branches: [main, "codex/phase20-release"]
+    branches: [main, "codex/consolidated-release"]
   workflow_dispatch:
   workflow_call:
 

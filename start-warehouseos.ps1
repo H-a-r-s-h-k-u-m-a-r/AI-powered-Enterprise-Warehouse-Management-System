@@ -9,9 +9,13 @@ param(
     [ValidatePattern('^[a-zA-Z0-9-]{1,32}$')][string]$Instance = 'development',
     [string]$KeycloakHome = '.local/keycloak/keycloak-26.8.2',
     [string]$JavaHome = $env:JAVA_HOME,
+    [string]$PythonPath = (Join-Path $PSScriptRoot 'ai-engine/.venv/Scripts/python.exe'),
     [string]$PostgresBin = (Join-Path $env:ProgramFiles 'PostgreSQL/18/bin'),
+    [string]$GeminiCredentialFile,
+    [ValidatePattern('^gemini-[a-z0-9][a-z0-9.-]{2,79}$')][string]$GeminiModel = 'gemini-3.1-flash-lite',
     [switch]$TestDatabase,
     [switch]$Ai,
+    [switch]$OperationsWorker,
     [switch]$Open
 )
 
@@ -23,7 +27,9 @@ if ((@($BackendPort,$FrontendPort,$KeycloakPort,$AiPort,55432) | Sort-Object -Un
 if (!$JavaHome) { $JavaHome = Join-Path $env:ProgramFiles 'Java/jdk-21' }
 $java = Join-Path $JavaHome 'bin/java.exe'
 $node = (Get-Command node.exe).Source
-$python = Join-Path $PSScriptRoot 'ai-engine/.venv/Scripts/python.exe'
+if ($GeminiCredentialFile -and !$Ai) { throw 'Use -Ai to configure the local Gemini adapter.' }
+$python = if ($Ai) { (Resolve-Path -LiteralPath $PythonPath).Path }
+$geminiCredential = if ($GeminiCredentialFile) { (Resolve-Path -LiteralPath $GeminiCredentialFile).Path }
 $keycloak = (Resolve-Path -LiteralPath $KeycloakHome).Path
 $frontend = Join-Path $PSScriptRoot 'frontend'
 $jar = (Resolve-Path -LiteralPath $BackendJar).Path
@@ -121,15 +127,33 @@ try {
 
     $env:WAREHOUSE_OIDC_ISSUER = "$keycloakOrigin/realms/$Realm"
     $env:WAREHOUSE_OIDC_AUDIENCE = 'warehouseos-api'
-    $env:WAREHOUSE_OPERATIONS_WORKER_ENABLED = 'false'
+    $env:WAREHOUSE_OPERATIONS_WORKER_ENABLED = "$([bool]$OperationsWorker)".ToLowerInvariant()
+    if ($OperationsWorker -and !$env:WAREHOUSE_OPERATIONS_HOST_CODE) { $env:WAREHOUSE_OPERATIONS_HOST_CODE = 'LOCAL' }
     if ($Ai) {
         $env:WAREHOUSE_COPILOT_ENGINE_PORT = "$AiPort"
         $bytes = New-Object byte[] 32
         $random = [Security.Cryptography.RandomNumberGenerator]::Create()
         try { $random.GetBytes($bytes) } finally { $random.Dispose() }
         $env:WAREHOUSE_COPILOT_INTERNAL_TOKEN = [BitConverter]::ToString($bytes).Replace('-', '')
-        $env:WAREHOUSE_COPILOT_GEMINI_ENABLED = 'false'
-        Start-WarehouseChild 'AI' $python "-m uvicorn warehouse_copilot.service:app_factory --factory --host 127.0.0.1 --port $AiPort --no-access-log" (Join-Path $PSScriptRoot 'ai-engine')
+        $env:WAREHOUSE_COPILOT_GEMINI_ENABLED = "$([bool]$geminiCredential)".ToLowerInvariant()
+        try {
+            if ($geminiCredential) {
+                $encrypted = (Get-Content -Raw -LiteralPath $geminiCredential).Trim()
+                if ($encrypted -notmatch '^[0-9a-f]{100,}$') { throw 'Expected the Windows DPAPI-protected Gemini credential.' }
+                $secret = ConvertTo-SecureString -String $encrypted
+                try { $env:WAREHOUSE_COPILOT_GEMINI_KEY = [Net.NetworkCredential]::new('', $secret).Password }
+                finally { $secret.Dispose() }
+                $env:WAREHOUSE_COPILOT_GEMINI_MODEL = $GeminiModel
+            }
+            Start-WarehouseChild 'AI' $python "-m uvicorn warehouse_copilot.service:app_factory --factory --host 127.0.0.1 --port $AiPort --no-access-log" (Join-Path $PSScriptRoot 'ai-engine')
+            if ($geminiCredential) {
+                $health = Invoke-RestMethod -Uri "http://127.0.0.1:$AiPort/internal/health" -TimeoutSec 5 `
+                    -Headers @{Authorization="Bearer $env:WAREHOUSE_COPILOT_INTERNAL_TOKEN"}
+                if (!$health.external_available) { throw 'The local AI engine did not enable the configured Gemini adapter.' }
+            }
+        } finally {
+            Remove-Item Env:WAREHOUSE_COPILOT_GEMINI_KEY,Env:WAREHOUSE_COPILOT_GEMINI_MODEL,Env:WAREHOUSE_COPILOT_GEMINI_ENABLED -ErrorAction SilentlyContinue
+        }
     }
     if (!$owners.ContainsKey('Backend')) {
         $runtimeJar = Join-Path $logs 'warehouseos.jar'

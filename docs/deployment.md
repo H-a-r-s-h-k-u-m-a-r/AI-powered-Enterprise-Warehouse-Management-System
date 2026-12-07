@@ -34,6 +34,8 @@ The start script runs the demo in the background. Starting again while the super
 
 If the hostname no longer resolves or the status reports `Degraded`, run the stop command, wait for `Stopped`, and run the start command again. Share the URL returned by the URL command. A replacement tunnel creates a new HTTPS origin, Keycloak issuer and redirect configuration, and a fresh synthetic database. The same disposable reviewer login is provisioned for that run. A stopped or sleeping laptop can interrupt the link.
 
+When moving the demo to a different checkout, stop it from the previous checkout first. Then start it from the canonical checkout with `-AdoptStoppedController` to reuse the protected controller credential.
+
 The protected controller directory is `%LOCALAPPDATA%\WarehouseOS\public-controller`. It retains the encrypted reviewer credential and launcher logs. Pass `-ReviewerCredentialFile` with the previous run’s `reviewer-password.dpapi` if configuring this controller for the first time. Status reports the demo ports, the result of the public health and issuer checks, and the protected run directory. Read `tunnel.log` there if Cloudflare reports a registration failure. The shutdown command signals the owned run and leaves its backups and evidence available. During provisioning it can take until the current step finishes.
 
 ### Build artifacts or start a private reviewer demo
