@@ -2,7 +2,7 @@
 
 The hackathon demo contains fictional warehouse records. The public landing page shows the disposable reviewer credentials after the operator verifies the account. A private demo uses a reviewer credential provided separately by the project owner. The demo is reachable while the Windows laptop and its services are online. An assigned ngrok Free hostname remains the same after a restart once the operator has configured it. [Windows deployment guide](deployment.md#set-up-the-ngrok-free-domain)
 
-The canonical release demo was deployed on 2026-12-07 IST. The landing page displays the dedicated `GFG_user` reviewer credentials. [Open WarehouseOS](https://jvc-presented-george-utah.trycloudflare.com)
+The canonical release demo uses its assigned ngrok Free hostname. The landing page displays the dedicated `GFG_user` reviewer credentials. [Open WarehouseOS](https://cilantro-apple-cardinal.ngrok-free.dev)
 
 1. Open the current HTTPS link in Edge or another modern browser. If ngrok shows its first-visit notice, choose **Visit Site**. Choose **Sign in with Keycloak** on the WarehouseOS landing page.
 2. Use the reviewer credentials displayed on the demo landing page or shared privately for a private run.

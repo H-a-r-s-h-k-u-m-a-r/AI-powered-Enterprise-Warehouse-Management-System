@@ -4,6 +4,8 @@
 
 The Phase 20 budget is ₹0. The Windows demo supports an ngrok Free account-assigned HTTPS hostname for a repeatable submission URL. The laptop and demo services must be online to serve it. The existing Cloudflare Quick Tunnel is available as a temporary fallback.
 
+The canonical release uses `cilantro-apple-cardinal.ngrok-free.dev`. [Public WarehouseOS demo](https://cilantro-apple-cardinal.ngrok-free.dev)
+
 | Option | Approximate recurring charge and suitability |
 | --- | --- |
 | ngrok Free from the existing laptop | ₹0 in hosting fees. Includes one account-assigned development domain, 20,000 HTTP requests and 1 GB outbound per month, and up to three concurrent endpoints. This demo uses one HTTPS endpoint. The assigned URL survives agent restarts. [Free plan limits](https://ngrok.com/docs/pricing-limits/free-plan-limits) |
@@ -43,7 +45,7 @@ The start script runs the demo in the background. Starting again while the super
 .\infrastructure\deployment\stop-public-demo.ps1
 ```
 
-If status reports `Degraded`, stop the demo, wait for `Stopped`, and start it again. The ngrok hostname and Keycloak issuer remain the same. Each new run rebuilds the isolated synthetic database and reviewer grant with the existing disposable login. Initial provisioning and signed browser checks can take several minutes. The reviewed development V79 database stays on its separate local PostgreSQL instance.
+If ngrok shows `ERR_NGROK_3200`, check the Windows sign-in and demo status. Start the demo if it has stopped. If status continues to report `Degraded`, stop the demo, wait for `Stopped`, and start it again. The ngrok hostname and Keycloak issuer remain the same. Each new run rebuilds the isolated synthetic database and reviewer grant with the existing disposable login. Initial provisioning and signed browser checks can take several minutes. The reviewed development V79 database stays on its separate local PostgreSQL instance.
 
 To verify the complete restart, capture the verified URL, stop the stack, start it again, and compare the verified URLs:
 
@@ -55,7 +57,7 @@ if ($before -cne $after) { throw 'The verified public URL changed.' }
 $after
 ```
 
-The ngrok Free interstitial may appear before the first page in each visitor’s browser. The visitor can choose **Visit Site** to continue. A browser cookie suppresses the warning on that hostname for seven days. Automated health checks use ngrok’s client header, and the public reviewer check also exercises the ordinary browser flow. [ngrok browser warning](https://ngrok.com/docs/faq/browser-warning)
+The ngrok Free interstitial may appear before the first page in each visitor’s browser. The visitor can choose **Visit Site** to continue. A browser cookie suppresses the warning on that hostname for seven days. Automated health and signed acceptance checks use ngrok’s client header. The acceptance run also verifies the first-visit flow separately in a clean Edge session. [ngrok browser warning](https://ngrok.com/docs/faq/browser-warning)
 
 When moving the demo to a different checkout, stop it from the previous checkout first. Then start it from the canonical checkout with `-AdoptStoppedController` to reuse the protected controller credential.
 
@@ -68,6 +70,13 @@ The protected controller directory is `%LOCALAPPDATA%\WarehouseOS\public-control
 ```
 
 Windows Task Scheduler starts the isolated demo after the Windows account that owns the DPAPI profile signs in. The task uses that account’s interactive session and limited privileges. Use `register-public-demo-startup.ps1 -Disable` to disable future automatic launches. The ordinary stop command closes the current instance. Keep the laptop online and awake while sharing the demo.
+
+To exercise the registered task in your current Windows session, run the following after stopping the demo. Wait for the status command to report `Ready` before sharing the link.
+
+```powershell
+Start-ScheduledTask -TaskName 'WarehouseOS Public Demo (ngrok)' -TaskPath '\'
+.\infrastructure\deployment\get-public-demo-status.ps1
+```
 
 ### Use the Cloudflare fallback
 
@@ -137,4 +146,4 @@ Record each check with the actual URL, UTC or IST time, commit or build identity
 | 05–09 | Master records, PO and ASN, receiving and putaway, wave release, picking, packing, staging and shipping with inventory invariants |
 | 10–11 | Scheduler execution and acknowledged Integrator delivery to the approved synthetic receiver |
 | 12–17 | Bounded Copilot tools, read-only Workbench, evidence-linked Support, approval-gated Recovery, advisory predictions and simulator automation |
-| 18–22 | Administrator denial, controlled restart, backup and restore, health checks and absence of public credentials or private listeners |
+| 18–22 | Administrator denial, controlled restart, backup and restore, health checks and protection of administrative credentials, service credentials and private listeners |

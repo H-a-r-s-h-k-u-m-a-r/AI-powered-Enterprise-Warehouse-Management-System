@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, request as apiRequest, test as base } from '@playwright/test'
 import { startMixedWorkload } from './fixtures/mixed-workload.mjs'
+import { isNgrokDemoOrigin } from './fixtures/public-demo-origin.mjs'
 
 async function signIn(page, username, password) {
   await page.goto('/catalog')
@@ -29,7 +30,9 @@ const test = base.extend({
       ? 'Bearer ' + process.env.WAREHOUSE_TEST_ADMIN_TOKEN
       : await response.request().headerValue('Authorization')
     if (!authorization) throw new Error('Authenticated browser request is missing its bearer token.')
-    const authenticated = await apiRequest.newContext({ baseURL, extraHTTPHeaders: { Authorization: authorization } })
+    const headers = { Authorization: authorization }
+    if (isNgrokDemoOrigin(baseURL)) headers['ngrok-skip-browser-warning'] = '1'
+    const authenticated = await apiRequest.newContext({ baseURL, extraHTTPHeaders: headers })
     try {
       const fixtureSession = await authenticated.get('/api/v1/me')
       expect(fixtureSession.status()).toBe(200)

@@ -1,6 +1,7 @@
 """Check the public HTTPS surface and exact OIDC issuer without credentials."""
 import argparse
 import json
+import socket
 import ssl
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
@@ -16,10 +17,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("origin")
     parser.add_argument("--ca-file")
+    parser.add_argument("--ipv4", action="store_true", help="Use IPv4 for readiness on the demo host.")
     args = parser.parse_args()
     url = urlsplit(args.origin)
     if url.scheme != "https" or not url.hostname or url.username or url.port or url.path or url.query or url.fragment:
         parser.error("use a bare HTTPS origin on the standard TLS port")
+    if args.ipv4:
+        resolve = socket.getaddrinfo
+
+        def resolve_origin(host, port, family=0, type=0, proto=0, flags=0):
+            if host == url.hostname:
+                family = socket.AF_INET
+            return resolve(host, port, family, type, proto, flags)
+
+        socket.getaddrinfo = resolve_origin
     client = build_opener(NoRedirects(), HTTPSHandler(context=ssl.create_default_context(cafile=args.ca_file)))
     probe_headers = {"ngrok-skip-browser-warning": "1"} if url.hostname.endswith(
         (".ngrok-free.app", ".ngrok-free.dev")) else {}

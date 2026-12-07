@@ -6,7 +6,7 @@ WarehouseOS is an enterprise warehouse management system. The PostgreSQL-backed 
 
 WarehouseOS uses React and TypeScript for the operator console, a Java 21 and Spring Boot modular monolith for warehouse operations, PostgreSQL and Flyway for enterprise data, Keycloak for OpenID Connect, and a private FastAPI engine for bounded AI tools and analytical calculations.
 
-- The current verified demo uses the temporary Cloudflare link while the ngrok account profile is configured. [Open WarehouseOS](https://jvc-presented-george-utah.trycloudflare.com)
+- The public demo uses the assigned ngrok Free HTTPS address. The address stays the same across restarts, and the demo is available while the laptop and services are online. [Open WarehouseOS](https://cilantro-apple-cardinal.ngrok-free.dev)
 - Configure the free static ngrok domain, start or stop the demo, and enable Windows sign-in startup. [Public demo commands](docs/deployment.md#set-up-the-ngrok-free-domain)
 - Follow the reviewer sign-in, synthetic sample workflows and known limitations. [Demo guide](docs/demo-guide.md)
 - See the application boundaries, warehouse domains and database design. [System architecture](docs/architecture.md) · [Relational foundation](docs/enterprise-foundation.md)

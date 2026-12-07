@@ -2,6 +2,7 @@
 import argparse
 import csv
 import hashlib
+from ipaddress import IPv4Address
 import json
 import os
 from pathlib import Path
@@ -360,9 +361,37 @@ COMMIT;
 
     def wait_public(self, name):
         smoke = [sys.executable, HERE / "check-public.py", self.origin]
-        deadline(100, lambda: subprocess.run(smoke, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0,
-                 "The public HTTPS edge did not pass readiness and route isolation checks.")
-        self.run(name, smoke)
+        if self.args.ngrok:
+            smoke.append("--ipv4")
+
+        def verify():
+            self.check_stop()
+            with (self.folder / (name + ".log")).open("wb") as output:
+                try:
+                    result = subprocess.run(smoke, stdout=output, stderr=subprocess.STDOUT, timeout=45,
+                                            creationflags=subprocess.CREATE_NO_WINDOW, env=self.env)
+                except subprocess.TimeoutExpired:
+                    output.write(b"Public HTTPS readiness checks exceeded 45 seconds.\n")
+                    return False
+            return result.returncode == 0
+
+        deadline(100, verify, f"The public HTTPS edge failed readiness or route isolation. Review {name}.log.")
+
+    def ngrok_ipv4(self):
+        def find_address():
+            self.check_stop()
+            result = subprocess.run(["curl.exe", "--ipv4", "--fail", "--silent", "--show-error", "--max-time", "10",
+                                     "--output", "NUL", "--write-out", "%{remote_ip}", self.origin + "/actuator/health"],
+                                    capture_output=True, encoding="ascii", env=self.env,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+            if result.returncode != 0:
+                return None
+            address = IPv4Address(result.stdout.strip())
+            if not address.is_global:
+                raise RuntimeError("ngrok did not report a public IPv4 address.")
+            return str(address)
+
+        return deadline(35, find_address, "ngrok did not answer the IPv4 readiness probe.")
 
     def start_backend(self):
         self.start("backend", [self.args.java, "-Xms96m", "-Xmx384m", "-jar", self.args.jar,
@@ -375,6 +404,11 @@ COMMIT;
         browser = dict(self.env, WAREHOUSE_E2E_URL=self.origin, WAREHOUSE_E2E_BROWSER="msedge",
                        WAREHOUSE_E2E_USERNAME="demo-operator", WAREHOUSE_E2E_PASSWORD=self.actors["demo-operator"][1],
                        WAREHOUSE_DEMO_TENANT_CODE=code)
+        if self.args.ngrok:
+            # Playwright's Node API client can select an IPv6 path that resets on the Windows host.
+            browser["NODE_OPTIONS"] = "--dns-result-order=ipv4first --no-network-family-autoselection"
+            # Use the IPv4 edge that answered the HTTPS readiness probe in the isolated Edge tests.
+            browser["WAREHOUSE_E2E_NGROK_IPV4"] = self.ngrok_ipv4()
         for feature in ("OPERATIONS", "COPILOT", "WORKBENCH", "SUPPORT", "RECOVERY", "PREDICTION", "AUTOMATION"):
             browser["WAREHOUSE_E2E_" + feature] = "true"
         self.run("seed-browser", ["node.exe", "node_modules/@playwright/test/cli.js", "test", "--grep",
@@ -389,6 +423,8 @@ COMMIT;
         self.check_stop()
         self.backup_and_restart()
         self.check_stop()
+        if self.args.ngrok:
+            reviewer_env["WAREHOUSE_E2E_NGROK_IPV4"] = self.ngrok_ipv4()
         self.run("reviewer-after-restart", [*reviewer_test, "--verify-existing"], reviewer_env, REPO / "frontend")
         self.check_stop()
         if self.args.public_reviewer:
@@ -396,7 +432,23 @@ COMMIT;
             temporary = self.folder / "demo-access.tmp"
             temporary.write_text(json.dumps(access), encoding="utf-8")
             temporary.replace(self.public_directory / "demo-access.json")
-            if body(self.origin + "/demo-access.json") != access:
+            if self.args.ngrok:
+                def access_matches():
+                    self.check_stop()
+                    result = subprocess.run(
+                        ["curl.exe", "--ipv4", "--fail", "--silent", "--max-time", "8",
+                         self.origin + "/demo-access.json"], capture_output=True, env=self.env,
+                        creationflags=subprocess.CREATE_NO_WINDOW,
+                    )
+                    if result.returncode != 0:
+                        return False
+                    try:
+                        return json.loads(result.stdout) == access
+                    except (json.JSONDecodeError, UnicodeError):
+                        return False
+
+                deadline(25, access_matches, "The isolated public reviewer manifest did not validate.")
+            elif body(self.origin + "/demo-access.json") != access:
                 raise RuntimeError("The isolated public reviewer manifest did not validate.")
             self.run("public-landing-browser", [*reviewer_test, "--verify-landing"], reviewer_env, REPO / "frontend")
         metadata = self.folder / "public.tmp"

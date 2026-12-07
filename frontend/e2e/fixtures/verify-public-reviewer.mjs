@@ -1,31 +1,42 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { chromium, expect, request } from '@playwright/test'
-import { isNgrokDemoOrigin, isPublicDemoOrigin } from './public-demo-origin.mjs'
+import { setTimeout as delay } from 'node:timers/promises'
+import { chromium, expect as playwrightExpect, request } from '@playwright/test'
+import { isNgrokDemoOrigin, isPublicDemoOrigin, ngrokBrowserArgs } from './public-demo-origin.mjs'
 
 const origin = process.env.WAREHOUSE_E2E_URL
 if (!isPublicDemoOrigin(origin)) {
   throw new Error('This verification requires the isolated public HTTPS demo origin.')
 }
 const ngrok = isNgrokDemoOrigin(origin)
+const tunnelHeaders = ngrok ? { 'ngrok-skip-browser-warning': '1' } : {}
+const expect = ngrok ? playwrightExpect.configure({ timeout: 30_000 }) : playwrightExpect
 
-async function openPublicDemo(page, url) {
-  await page.goto(url)
-  if (ngrok) {
-    const visit = page.getByText(/^Visit Site$/i)
-    if (await visit.isVisible()) {
-      await visit.click()
-      console.log('A fresh Edge session displayed the ngrok browser warning. The Visit Site button opened WarehouseOS.')
+const browser = await chromium.launch({
+  channel: 'msedge',
+  args: ngrokBrowserArgs(origin, process.env.WAREHOUSE_E2E_NGROK_IPV4),
+})
+
+async function openDemoPage(page, target) {
+  const attempts = ngrok ? 4 : 1
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const response = await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 25_000 })
+      if (attempt === attempts || ![502, 503, 504].includes(response?.status())) return
+    } catch (failure) {
+      const transient = /net::ERR_(?:CONNECTION_(?:CLOSED|RESET|TIMED_OUT)|TIMED_OUT|HTTP2_PROTOCOL_ERROR)/.test(failure.message)
+      if (attempt === attempts || !transient) throw failure
     }
+    console.log('Retrying read-only navigation after a transient ngrok connection failure.')
+    await delay(attempt * 1250)
   }
 }
 
-const browser = await chromium.launch({ channel: 'msedge' })
 if (process.argv.includes('--verify-landing')) {
   try {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, extraHTTPHeaders: tunnelHeaders })
     await page.emulateMedia({ colorScheme: 'dark' })
-    await openPublicDemo(page, origin)
+    await openDemoPage(page, origin)
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
     const credentials = page.getByRole('region', { name: 'Demo credentials' })
     await expect(credentials).toBeVisible()
@@ -43,9 +54,9 @@ if (process.argv.includes('--verify-landing')) {
 }
 
 async function signIn(username, password) {
-  const session = await browser.newContext({ baseURL: origin })
+  const session = await browser.newContext({ baseURL: origin, extraHTTPHeaders: tunnelHeaders })
   const page = await session.newPage()
-  await openPublicDemo(page, '/catalog')
+  await openDemoPage(page, '/catalog')
   await page.getByRole('button', { name: 'Sign in with Keycloak' }).click()
   await page.locator('#username').fill(username)
   try { await page.locator('#password').fill(password) }
@@ -58,9 +69,7 @@ async function signIn(username, password) {
   const identity = await response.json()
   expect(identity.testDatabase, 'Demo verification requires the isolated test database').toBe(true)
   const authorization = await response.request().headerValue('Authorization')
-  const headers = { Authorization: authorization }
-  if (ngrok) headers['ngrok-skip-browser-warning'] = '1'
-  const api = await request.newContext({ baseURL: origin, extraHTTPHeaders: headers })
+  const api = await request.newContext({ baseURL: origin, extraHTTPHeaders: { ...tunnelHeaders, Authorization: authorization } })
   return { api, identity, page, session }
 }
 
@@ -115,11 +124,11 @@ try {
   const { page } = reviewer
   const query = '?tenant=' + tenant.id + '&warehouse=' + warehouse.id
   const screenshots = process.env.WAREHOUSE_DEMO_SCREENSHOTS
-  await page.goto('/master/items' + query)
+  await openDemoPage(page, '/master/items' + query)
   await expect(page.getByText('LIVE-SKU', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Add item', exact: true })).toHaveCount(0)
   if (screenshots) await page.screenshot({ path: join(screenshots, 'reviewer-item-master.png') })
-  await page.goto('/inbound/purchase-orders' + query)
+  await openDemoPage(page, '/inbound/purchase-orders' + query)
   await expect(page.getByText('DEMO-INCOMING', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Create purchase order', exact: true })).toHaveCount(0)
   if (screenshots) await page.screenshot({ path: join(screenshots, 'reviewer-purchase-orders.png') })

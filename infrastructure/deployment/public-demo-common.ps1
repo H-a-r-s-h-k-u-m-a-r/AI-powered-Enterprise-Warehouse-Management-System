@@ -83,16 +83,31 @@ function Read-PublicDemoPublication($Run) {
     }
 }
 
+function Get-PublicDemoNgrokDocument([string]$Origin, [string]$Path) {
+    $lines = @(& curl.exe --ipv4 --silent --fail --connect-timeout 5 --max-time 8 `
+        --header 'ngrok-skip-browser-warning: 1' --write-out '\n%{http_code}' "$Origin$Path")
+    if ($LASTEXITCODE -ne 0 -or $lines.Count -lt 2 -or $lines[-1] -cne '200') {
+        throw "The ngrok HTTPS check failed for $Path."
+    }
+    $lines[0..($lines.Count - 2)] -join "`n"
+}
+
 function Test-PublicDemoHttps($Publication) {
     try {
         $origin = $Publication.url
-        $headers = @{}
-        if ($origin -match '\.ngrok-free\.(?:app|dev)$') { $headers['ngrok-skip-browser-warning'] = '1' }
+        if ($origin -match '\.ngrok-free\.(?:app|dev)$') {
+            # Use the same verified IP family as the public acceptance checks on Windows.
+            $landing = Get-PublicDemoNgrokDocument $origin '/'
+            $health = Get-PublicDemoNgrokDocument $origin '/actuator/health' | ConvertFrom-Json
+            $oidc = Get-PublicDemoNgrokDocument $origin '/realms/warehouseos/.well-known/openid-configuration' | ConvertFrom-Json
+            return ($landing -like '*<title>WarehouseOS</title>*' -and $health.status -eq 'UP' -and
+                $oidc.issuer -ceq "$origin/realms/warehouseos")
+        }
         $landing = Invoke-WebRequest -Uri "$origin/" -TimeoutSec 8 -MaximumRedirection 0 `
-            -UseBasicParsing -Headers $headers -ErrorAction Stop
-        $health = Invoke-RestMethod -Uri "$origin/actuator/health" -Headers $headers -TimeoutSec 8 -MaximumRedirection 0 -ErrorAction Stop
+            -UseBasicParsing -ErrorAction Stop
+        $health = Invoke-RestMethod -Uri "$origin/actuator/health" -TimeoutSec 8 -MaximumRedirection 0 -ErrorAction Stop
         $oidc = Invoke-RestMethod -Uri "$origin/realms/warehouseos/.well-known/openid-configuration" `
-            -Headers $headers -TimeoutSec 8 -MaximumRedirection 0 -ErrorAction Stop
+            -TimeoutSec 8 -MaximumRedirection 0 -ErrorAction Stop
         $landing.StatusCode -eq 200 -and $landing.Content -like '*<title>WarehouseOS</title>*' -and
             $health.status -eq 'UP' -and $oidc.issuer -ceq "$origin/realms/warehouseos"
     } catch {
