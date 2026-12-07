@@ -2,7 +2,7 @@
 
 The hackathon demo contains fictional warehouse records. The public landing page shows the disposable reviewer credentials after the operator verifies the account. A private demo uses a reviewer credential provided separately by the project owner. A Cloudflare Quick Tunnel link is tied to one demo process and stops when the Windows laptop disconnects, sleeps or closes the tunnel. Ask the owner for the current link if an older link stops responding.
 
-The redesigned public demo was restored on 2026-12-07 IST. The landing page displays the dedicated `GFG_user` reviewer credentials. [Open WarehouseOS](https://dallas-however-recruitment-blowing.trycloudflare.com)
+The canonical release demo was deployed on 2026-12-07 IST. The landing page displays the dedicated `GFG_user` reviewer credentials. [Open WarehouseOS](https://jvc-presented-george-utah.trycloudflare.com)
 
 1. Open the current HTTPS link in Edge or another modern browser. Choose **Sign in with Keycloak**.
 2. Use the reviewer credentials displayed on the demo landing page or shared privately for a private run.
