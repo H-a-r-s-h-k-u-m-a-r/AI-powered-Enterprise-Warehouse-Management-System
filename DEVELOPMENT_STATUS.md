@@ -6,6 +6,14 @@
 
 Phase 18 Warehouse Automation Gateway passed local simulator acceptance at `554f6b1`. Phase 19 passed local acceptance at isolated migration V79 on 2026-12-06 IST. Verified coverage is **23 of 24 capabilities (95.83%)**.
 
+### ngrok static public domain preparation
+
+On 2026-12-07 IST, the Windows demo launcher gained support for a free account-assigned ngrok HTTPS hostname. The portable ngrok 3.39.13 executable passed Windows Authenticode verification. The protected profile keeps the authtoken in Windows DPAPI, and the launcher gives it only to the ngrok process environment. The ngrok inspector and remote agent management are disabled. Only the loopback Caddy origin is forwarded. The existing isolated database, Keycloak realm and reviewer provisioning paths remain separate from the original V79 development database.
+
+`ngrok config check`, Python compilation, Node syntax and origin checks, PowerShell parsing, Keycloak realm rendering, and the React production build passed. Two local Caddy launches with the same ngrok-format hostname served the redesigned landing, returned 401 for anonymous identity requests, and denied all six tested private routes. Local DPAPI storage and rotation checks passed without contacting an ngrok account. Windows Task Scheduler registered the limited-privilege sign-in task and successfully ran its unconfigured startup guard. The existing Cloudflare supervisor remained healthy, and development still reported V79.
+
+The real ngrok account profile is pending. The assigned public URL, signed reviewer and logout checks at that origin, and unchanged URL across a full stack restart still require live verification. The verified Cloudflare link remains the current public demo during setup. [ngrok setup and verification](docs/deployment.md#set-up-the-ngrok-free-domain)
+
 ### Original project consolidation
 
 On 2026-12-07 IST, the original checkout moved to a canonical copy of the accepted release tree at `9be610c`, including the enterprise UI and both packaging UAT fixes. The Java upgrade branch had no unique commits. The existing stash and the untracked consolidated UAT report were retained locally. The publication ancestry uses a project-only commit identity and initially matched the accepted Git tree byte for byte. The original Git ancestry remains available locally. The release history was scanned with Gitleaks and checked for the private UAT markers before publishing.

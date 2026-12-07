@@ -1,4 +1,4 @@
-"""Run a temporary HTTPS demo backed by a dedicated Windows PostgreSQL cluster."""
+"""Run an HTTPS demo backed by a dedicated Windows PostgreSQL cluster."""
 import argparse
 import csv
 import hashlib
@@ -11,6 +11,7 @@ import shutil
 import socket
 import subprocess
 import sys
+from threading import Thread
 import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
@@ -20,7 +21,17 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 PORTS = {"edge": 18880, "backend": 18881, "identity": 18882, "ai": 18883, "postgres": 18884}
-PRIVATE_PREFIXES = ("WAREHOUSE_", "PG", "KC_", "VITE_", "SPRING_", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS")
+PRIVATE_PREFIXES = ("WAREHOUSE_", "PG", "KC_", "NGROK_", "VITE_", "SPRING_", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS")
+NGROK_ORIGIN = re.compile(r"https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ngrok-free\.(?:app|dev)")
+NGROK_AGENT_CONFIG = """version: 3
+agent:
+  web_addr: false
+  remote_management: false
+  update_check: false
+  log: stdout
+  log_format: json
+  log_level: info
+"""
 
 
 def local(service):
@@ -62,6 +73,27 @@ def ready(url, headers=None):
         return False
 
 
+def ngrok_started(log, expected):
+    for line in log.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict) or event.get("msg") != "started tunnel":
+            continue
+        if event.get("url") != expected:
+            raise RuntimeError("ngrok started an endpoint with an unexpected hostname.")
+        return expected
+    return None
+
+
+def write_redacted_log(stream, path, secret):
+    with stream, path.open("wb") as output:
+        for line in stream:
+            output.write(line.replace(secret, b"[redacted]"))
+            output.flush()
+
+
 class Demo:
     def __init__(self, args):
         self.args = args
@@ -80,6 +112,9 @@ class Demo:
         self.identity_password = secrets.token_hex(24)
         self.engine_token = secrets.token_hex(32)
         self.postgres_running = False
+        self.ngrok_authtoken = os.environ.pop("NGROK_AUTHTOKEN", "") if args.ngrok else ""
+        if args.ngrok and not re.fullmatch(r"[A-Za-z0-9_-]{20,512}", self.ngrok_authtoken):
+            raise ValueError("Provide the user's protected ngrok agent authtoken.")
         self.reviewer_name = "demo-reviewer"
         self.reviewer_password = secrets.token_urlsafe(30)
         if args.public_reviewer:
@@ -92,12 +127,18 @@ class Demo:
             self.reviewer_name, self.reviewer_password = username, password
         self.public_directory = self.folder / "public"
 
-    def start(self, name, command, environment=None, cwd=None):
-        self.commands[name] = (command, environment, cwd)
-        with (self.folder / (name + ".log")).open("wb") as output:
-            child = subprocess.Popen([str(arg) for arg in command], cwd=cwd, env=environment or self.env,
-                                     stdout=output, stderr=subprocess.STDOUT,
-                                     stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+    def start(self, name, command, environment=None, cwd=None, redact=None):
+        arguments = [str(arg) for arg in command]
+        kwargs = dict(cwd=cwd, env=environment or self.env, stderr=subprocess.STDOUT,
+                      stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+        log = self.folder / (name + ".log")
+        if redact:
+            child = subprocess.Popen(arguments, stdout=subprocess.PIPE, **kwargs)
+            Thread(target=write_redacted_log, args=(child.stdout, log, redact.encode("ascii"))).start()
+        else:
+            self.commands[name] = (command, environment, cwd)
+            with log.open("wb") as output:
+                child = subprocess.Popen(arguments, stdout=output, **kwargs)
         self.children[name] = child
         return child
 
@@ -110,7 +151,7 @@ class Demo:
             raise RuntimeError(f"{name} failed with exit {result.returncode}. See {name}.log.")
 
     def initialize(self):
-        for port in (*PORTS.values(), 2016):
+        for port in (*PORTS.values(), 18885, 2016):
             with socket.socket() as listener:
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
                 try:
@@ -119,7 +160,9 @@ class Demo:
                     raise RuntimeError(f"Demo port {port} is already in use or unavailable.") from None
         checksums = {name: digest for digest, name in
                      (line.split() for line in (HERE / "windows-tools.sha256").read_text(encoding="ascii").splitlines())}
-        for name in ("keycloak", "caddy", "cloudflared"):
+        if self.args.ngrok:
+            checksums["ngrok"] = self.args.ngrok_sha256.lower()
+        for name in ("keycloak", "caddy", "ngrok" if self.args.ngrok else "cloudflared"):
             path = getattr(self.args, name)
             if sha256(path) != checksums[name]:
                 raise RuntimeError(f"Release tool SHA256 mismatch for {path.name}.")
@@ -164,7 +207,7 @@ class Demo:
         return [self.pg / "psql.exe", "-X", "-w", "-h", "127.0.0.1", "-p", PORTS["postgres"],
                 "-U", role, "-d", database, "-v", "ON_ERROR_STOP=1"]
 
-    def start_identity(self):
+    def start_cloudflare(self):
         config = self.folder / "cloudflared.yml"
         config.write_text("{}\n", encoding="utf-8")
         tunnel = self.start("tunnel", [self.args.cloudflared, "tunnel", "--config", config, "--no-autoupdate",
@@ -172,6 +215,7 @@ class Demo:
                                        "--http-host-header", f"127.0.0.1:{PORTS['edge']}"])
 
         def public_origin():
+            self.check_stop()
             if tunnel.poll() is not None:
                 raise RuntimeError("Cloudflare exited before registering. Review tunnel.log.")
             notice = (self.folder / "tunnel.log").read_text(encoding="utf-8", errors="replace")
@@ -180,7 +224,30 @@ class Demo:
                 return origin.group(0)
             return None
 
-        self.origin = deadline(75, public_origin, "Cloudflare did not register within 75 seconds.")
+        return deadline(75, public_origin, "Cloudflare did not register within 75 seconds.")
+
+    def start_ngrok(self):
+        config = self.folder / "ngrok.yml"
+        config.write_text(NGROK_AGENT_CONFIG, encoding="utf-8")
+        token = self.ngrok_authtoken
+        self.ngrok_authtoken = ""
+        tunnel = self.start("tunnel", [self.args.ngrok, "http", local("edge"), "--config", config,
+                                       "--url", self.args.ngrok_origin, "--inspect=false"],
+                            dict(self.env, NGROK_AUTHTOKEN=token), redact=token)
+        log = self.folder / "tunnel.log"
+
+        def public_origin():
+            self.check_stop()
+            if tunnel.poll() is not None:
+                raise RuntimeError("ngrok exited before registering. Review the protected tunnel.log.")
+            if log.is_file():
+                return ngrok_started(log.read_text(encoding="utf-8", errors="replace"), self.args.ngrok_origin)
+            return None
+
+        return deadline(75, public_origin, "ngrok did not register the assigned domain within 75 seconds.")
+
+    def start_identity(self):
+        self.origin = self.start_ngrok() if self.args.ngrok else self.start_cloudflare()
         self.hostname = urlsplit(self.origin).hostname
         self.issuer = self.origin + "/realms/warehouseos"
         with ZipFile(self.args.keycloak) as archive:
@@ -276,8 +343,9 @@ COMMIT;
             WAREHOUSE_OPERATIONS_WORKER_ENABLED="true", WAREHOUSE_OPERATIONS_HOST_CODE="LOCAL",
             WAREHOUSE_ENDPOINT_EDGE_RECEIVER=f"http://127.0.0.1:{receiver_port}/warehouse-events")
         self.start_backend()
+        edge_site = f"http://{self.hostname}:{PORTS['edge']}" if self.args.ngrok else local("edge")
         self.start("edge", [self.args.caddy, "run", "--adapter", "caddyfile", "--config", REPO / "frontend/Caddyfile"],
-                   dict(self.env, WAREHOUSE_PUBLIC_HOST=self.hostname, WAREHOUSE_EDGE_SITE=local("edge"),
+                   dict(self.env, WAREHOUSE_PUBLIC_HOST=self.hostname, WAREHOUSE_EDGE_SITE=edge_site,
                         WAREHOUSE_EDGE_BIND="127.0.0.1", WAREHOUSE_EDGE_BACKEND=urlsplit(local("backend")).netloc,
                         WAREHOUSE_EDGE_IDENTITY=urlsplit(local("identity")).netloc,
                         WAREHOUSE_EDGE_ROOT=self.args.dist.as_posix(), XDG_CONFIG_HOME=str(self.folder / "edge-config"),
@@ -334,6 +402,7 @@ COMMIT;
         metadata = self.folder / "public.tmp"
         metadata.write_text(json.dumps({
             "url": self.origin, "reviewer": self.reviewer_name, "tenantCode": code,
+            "provider": "ngrok" if self.args.ngrok else "cloudflare",
         }), encoding="utf-8")
         metadata.replace(self.folder / "public.json")
         print(f"Verified public demo {self.origin} with synthetic tenant {code}.", flush=True)
@@ -415,8 +484,16 @@ def main():
     if os.name != "nt":
         raise SystemExit("This launcher requires Windows.")
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("java", "python", "postgres-bin", "keycloak", "caddy", "cloudflared", "jar", "dist"):
-        parser.add_argument("--" + name, required=True, type=lambda path: Path(path).resolve(strict=True))
+    def existing_path(path):
+        return Path(path).resolve(strict=True)
+
+    for name in ("java", "python", "postgres-bin", "keycloak", "caddy", "jar", "dist"):
+        parser.add_argument("--" + name, required=True, type=existing_path)
+    tunnel = parser.add_mutually_exclusive_group(required=True)
+    tunnel.add_argument("--cloudflared", type=existing_path)
+    tunnel.add_argument("--ngrok", type=existing_path)
+    parser.add_argument("--ngrok-origin")
+    parser.add_argument("--ngrok-sha256")
     parser.add_argument("--schema-version", required=True)
     parser.add_argument("--run-id", help="Run identifier assigned by the Windows public demo controller.")
     parser.add_argument("--public-reviewer", action="store_true",
@@ -424,6 +501,11 @@ def main():
     args = parser.parse_args()
     if args.run_id and not re.fullmatch(r"[0-9a-f]{12}", args.run_id):
         parser.error("--run-id requires twelve lowercase hexadecimal characters")
+    if args.ngrok and (not NGROK_ORIGIN.fullmatch(args.ngrok_origin or "")
+                       or not re.fullmatch(r"[0-9a-fA-F]{64}", args.ngrok_sha256 or "")):
+        parser.error("--ngrok requires the account-assigned free HTTPS origin and verified executable SHA256")
+    if args.cloudflared and (args.ngrok_origin or args.ngrok_sha256):
+        parser.error("ngrok configuration applies only to the ngrok agent")
     demo = Demo(args)
     try:
         demo.initialize()

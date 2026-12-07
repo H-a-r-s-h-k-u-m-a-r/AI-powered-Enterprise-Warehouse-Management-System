@@ -1,14 +1,21 @@
 [CmdletBinding()]
 param(
+    [ValidateSet('ngrok','cloudflare')][string]$Provider = 'ngrok',
     [string]$ArtifactsRoot,
     [string]$FrontendDist,
     [string]$BackendJar,
     [string]$ReviewerCredentialFile,
     [switch]$AdoptStoppedController,
+    [switch]$Monitor,
     [ValidateRange(0, 1200)][int]$WaitSeconds = 0
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'public-demo-common.ps1')
+if ($Monitor -and $Provider -eq 'ngrok' -and !(Test-Path -LiteralPath $PublicDemoNgrokConfig)) {
+    'Automatic startup is waiting for the Windows user to configure ngrok.'
+    return
+}
+$ngrok = if ($Provider -eq 'ngrok') { Read-PublicDemoNgrok }
 Initialize-PublicDemoControl
 
 $lock = [IO.File]::Open((Join-Path $PublicDemoControl 'start.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
@@ -18,6 +25,12 @@ try {
     if ($process -and $launch.repository -ne $PublicDemoRepo) {
         throw 'Stop the active public demo from its own checkout before moving the controller.'
     }
+    if ($process) {
+        $activeProvider = if ($launch.provider) { $launch.provider } else { 'cloudflare' }
+        if ($activeProvider -ne $Provider -or ($ngrok -and $launch.origin -cne $ngrok.origin)) {
+            throw 'Stop the active public demo before switching its tunnel or hostname.'
+        }
+    }
     if (!$process) {
         if ($launch -and $launch.repository -eq $PublicDemoRepo) {
             if (!$ArtifactsRoot) { $ArtifactsRoot = $launch.artifactsRoot }
@@ -26,7 +39,7 @@ try {
         }
         if (!$ArtifactsRoot) {
             $ArtifactsRoot = Join-Path $PublicDemoRepo '.local'
-            if (!(Test-Path -LiteralPath (Join-Path $ArtifactsRoot 'phase20/cloudflared.exe'))) {
+            if (!(Test-Path -LiteralPath (Join-Path $ArtifactsRoot 'phase20/caddy.exe'))) {
                 $ArtifactsRoot = Join-Path (Split-Path $PublicDemoRepo -Parent) 'Wms  Manager/.local'
             }
         }
@@ -50,13 +63,18 @@ try {
             'postgres-bin' = 'C:/Program Files/PostgreSQL/18/bin'
             keycloak = Join-Path $ArtifactsRoot 'keycloak/keycloak-26.8.2.zip'
             caddy = Join-Path $ArtifactsRoot 'phase20/caddy.exe'
-            cloudflared = Join-Path $ArtifactsRoot 'phase20/cloudflared.exe'
             jar = $BackendJar
             dist = $FrontendDist
         }
         $runId = [Guid]::NewGuid().ToString('N').Substring(0, 12)
         $arguments = @('-u', (Join-Path $PSScriptRoot 'windows-demo.py'), '--public-reviewer',
             '--schema-version', '79', '--run-id', $runId)
+        if ($ngrok) {
+            $paths['ngrok'] = $ngrok.executable
+            $arguments += '--ngrok-origin', $ngrok.origin, '--ngrok-sha256', $ngrok.sha256
+        } else {
+            $paths['cloudflared'] = Join-Path $ArtifactsRoot 'phase20/cloudflared.exe'
+        }
         $secure = $encrypted | ConvertTo-SecureString -ErrorAction Stop
         try {
             foreach ($path in $paths.GetEnumerator()) {
@@ -68,7 +86,13 @@ try {
             if ($source -ne $PublicDemoCredential) { Copy-Item -LiteralPath $source -Destination $PublicDemoCredential }
             $previousUser = $env:WAREHOUSE_DEMO_PUBLIC_USERNAME
             $previousPassword = $env:WAREHOUSE_DEMO_PUBLIC_PASSWORD
+            $previousNgrokToken = $env:NGROK_AUTHTOKEN
             try {
+                if ($ngrok) {
+                    $tunnelSecret = $ngrok.encryptedAuthtoken | ConvertTo-SecureString -ErrorAction Stop
+                    try { $env:NGROK_AUTHTOKEN = [Net.NetworkCredential]::new('', $tunnelSecret).Password }
+                    finally { $tunnelSecret.Dispose() }
+                }
                 $env:WAREHOUSE_DEMO_PUBLIC_USERNAME = 'GFG_user'
                 $env:WAREHOUSE_DEMO_PUBLIC_PASSWORD = [Net.NetworkCredential]::new('', $secure).Password
                 $stdout = Join-Path $PublicDemoControl "$runId.log"
@@ -81,6 +105,8 @@ try {
                     started = $process.StartTime.ToUniversalTime().ToString('o')
                     runId = $runId
                     repository = $PublicDemoRepo
+                    provider = $Provider
+                    origin = $ngrok.origin
                     artifactsRoot = $ArtifactsRoot
                     frontendDist = (Resolve-Path -LiteralPath $FrontendDist).Path
                     backendJar = (Resolve-Path -LiteralPath $BackendJar).Path
@@ -97,6 +123,7 @@ try {
             } finally {
                 $env:WAREHOUSE_DEMO_PUBLIC_USERNAME = $previousUser
                 $env:WAREHOUSE_DEMO_PUBLIC_PASSWORD = $previousPassword
+                $env:NGROK_AUTHTOKEN = $previousNgrokToken
             }
         } finally {
             $secure.Dispose()
@@ -104,6 +131,14 @@ try {
     }
 } finally {
     $lock.Dispose()
+}
+
+if ($Monitor) {
+    $process.WaitForExit()
+    if ($null -ne $process.ExitCode -and $process.ExitCode -ne 0) {
+        throw "The public demo exited with code $($process.ExitCode). See $($launch.stderr)."
+    }
+    return
 }
 
 if (!$WaitSeconds) {

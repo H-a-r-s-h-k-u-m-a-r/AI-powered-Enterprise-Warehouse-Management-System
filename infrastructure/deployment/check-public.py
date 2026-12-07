@@ -4,7 +4,7 @@ import json
 import ssl
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 
 
 class NoRedirects(HTTPRedirectHandler):
@@ -21,9 +21,11 @@ def main():
     if url.scheme != "https" or not url.hostname or url.username or url.port or url.path or url.query or url.fragment:
         parser.error("use a bare HTTPS origin on the standard TLS port")
     client = build_opener(NoRedirects(), HTTPSHandler(context=ssl.create_default_context(cafile=args.ca_file)))
+    probe_headers = {"ngrok-skip-browser-warning": "1"} if url.hostname.endswith(
+        (".ngrok-free.app", ".ngrok-free.dev")) else {}
 
     def check(path, expected):
-        request = args.origin + path
+        request = Request(args.origin + path, headers=probe_headers)
         try:
             with client.open(request, timeout=8) as response:
                 status, body = response.status, response.read(262144)

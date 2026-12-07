@@ -22,7 +22,8 @@ if ($process.HasExited) {
 if (!$run) { throw "The supervisor has yet to create its run directory. See $($launch.stderr)." }
 New-Item -ItemType File -Path (Join-Path $run 'stop') -Force | Out-Null
 if ($WaitSeconds -and $process.WaitForExit($WaitSeconds * 1000)) {
-    'Public demo supervisor stopped.'
+    $provider = if ($launch.provider) { $launch.provider } else { 'cloudflare' }
+    "Public demo supervisor and its owned $provider tunnel stopped."
 } else {
     'Public demo shutdown requested. The current provisioning step may still be finishing.'
 }

@@ -2,26 +2,37 @@
 
 ## Hosting and cost
 
-The Phase 20 budget is ₹0. The current fallback is a temporary Cloudflare Quick Tunnel to an isolated Windows demonstration. Oracle Cloud Always Free remains an alternative if an authenticated tenancy has capacity.
+The Phase 20 budget is ₹0. The Windows demo supports an ngrok Free account-assigned HTTPS hostname for a repeatable submission URL. The laptop and demo services must be online to serve it. The existing Cloudflare Quick Tunnel is available as a temporary fallback.
 
 | Option | Approximate recurring charge and suitability |
 | --- | --- |
+| ngrok Free from the existing laptop | ₹0 in hosting fees. Includes one account-assigned development domain, 20,000 HTTP requests and 1 GB outbound per month, and up to three concurrent endpoints. This demo uses one HTTPS endpoint. The assigned URL survives agent restarts. [Free plan limits](https://ngrok.com/docs/pricing-limits/free-plan-limits) |
 | Cloudflare Quick Tunnel from the existing laptop | ₹0 in hosting fees. It provides HTTPS without a domain purchase. The laptop and tunnel must stay running. The hostname rotates when the tunnel restarts. Cloudflare documents a 200 in-flight request limit and no SSE support or uptime commitment. [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/) |
 | Oracle Always Free Ampere A1 | ₹0 within the Always Free allocation of 1,500 OCPU-hours and 9,000 GB-hours per month, approximately 2 OCPUs and 12 GB. Availability is limited to the tenancy home region and depends on capacity. Oracle may reclaim idle instances. The ARM build, availability in the owner's tenancy and restoration still require verification. [Oracle Always Free compute](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) |
 | Single paid VM | A Hetzner CX33 in the EU with IPv4 lists at €8.99/month before taxes, or roughly €10.69 with VM backups. A DigitalOcean Basic 4 GiB VM lists at US$24/month. The user declined paid hosting. [Hetzner plan pricing](https://docs.hetzner.com/general/infrastructure-and-availability/price-adjustment/) · [IPv4 pricing](https://docs.hetzner.com/general/infrastructure-and-availability/ipv4-pricing/) · [VM backup pricing](https://docs.hetzner.com/cloud/billing/faq/) · [DigitalOcean droplets](https://www.digitalocean.com/pricing/droplets) |
 | Managed PostgreSQL | DigitalOcean lists a 1 GiB single database node starting at US$15/month in addition to frontend, Spring, identity and AI compute. [DigitalOcean PostgreSQL pricing](https://docs.digitalocean.com/products/databases/postgresql/details/pricing/) |
 | Managed container hosting | Railway lists metered RAM, CPU and persistent storage. Its free 0.5 GB RAM per service and 0.5 GB volume allowances are unsuitable for independently accepting the complete stack. [Railway pricing](https://docs.railway.com/pricing/plans) |
 
-## Temporary Windows demo
+## Windows public demo
 
 The native launcher allocates a new, access-controlled directory under `%LOCALAPPDATA%\WarehouseOS` for each run. It binds PostgreSQL, the identity service, the application, the Python engine and the Caddy origin to loopback. It uses a separate empty PostgreSQL cluster and fresh Keycloak state. It creates synthetic data through signed application APIs. The existing development services, identities and database use separate ports and data directories.
+
+### Set up the ngrok free domain
+
+Sign in to an ngrok Free account and find its assigned `ngrok-free.app` or `ngrok-free.dev` hostname. For the local agent, use the official Windows executable. The setup script checks the ngrok Authenticode signature and records the executable hash. It reads the authtoken through a masked prompt and stores the encrypted profile in `%LOCALAPPDATA%\WarehouseOS\public-controller` with Windows DPAPI. The launcher supplies the plaintext credential only to the ngrok process environment and disables the local inspector. [ngrok dashboard](https://dashboard.ngrok.com/domains) · [Windows download](https://ngrok.com/download/windows?tab=download)
+
+```powershell
+.\infrastructure\deployment\configure-public-demo-ngrok.ps1 -Domain '<assigned hostname>'
+```
+
+The setup script uses the verified executable at `%LOCALAPPDATA%\WarehouseOS\public-controller\tools\ngrok.exe`. Supply `-NgrokExe` if the signed agent is installed elsewhere. Before changing providers or configured hostnames, stop the existing demo and wait for the status command to report `Stopped`.
 
 ### Restart the public reviewer demo on this laptop
 
 Use the same Windows account that owns the existing deployment artifacts and the DPAPI-protected reviewer credential. Open PowerShell in the release checkout and run:
 
 ```powershell
-.\infrastructure\deployment\start-public-demo.ps1 -WaitSeconds 1200
+.\infrastructure\deployment\start-public-demo.ps1 -Provider ngrok -WaitSeconds 1200
 .\infrastructure\deployment\get-public-demo-url.ps1
 ```
 
@@ -32,11 +43,35 @@ The start script runs the demo in the background. Starting again while the super
 .\infrastructure\deployment\stop-public-demo.ps1
 ```
 
-If the hostname no longer resolves or the status reports `Degraded`, run the stop command, wait for `Stopped`, and run the start command again. Share the URL returned by the URL command. A replacement tunnel creates a new HTTPS origin, Keycloak issuer and redirect configuration, and a fresh synthetic database. The same disposable reviewer login is provisioned for that run. A stopped or sleeping laptop can interrupt the link.
+If status reports `Degraded`, stop the demo, wait for `Stopped`, and start it again. The ngrok hostname and Keycloak issuer remain the same. Each new run rebuilds the isolated synthetic database and reviewer grant with the existing disposable login. Initial provisioning and signed browser checks can take several minutes. The reviewed development V79 database stays on its separate local PostgreSQL instance.
+
+To verify the complete restart, capture the verified URL, stop the stack, start it again, and compare the verified URLs:
+
+```powershell
+$before = .\infrastructure\deployment\get-public-demo-url.ps1
+.\infrastructure\deployment\stop-public-demo.ps1 -WaitSeconds 120
+$after = .\infrastructure\deployment\start-public-demo.ps1 -Provider ngrok -WaitSeconds 1200
+if ($before -cne $after) { throw 'The verified public URL changed.' }
+$after
+```
+
+The ngrok Free interstitial may appear before the first page in each visitor’s browser. The visitor can choose **Visit Site** to continue. A browser cookie suppresses the warning on that hostname for seven days. Automated health checks use ngrok’s client header, and the public reviewer check also exercises the ordinary browser flow. [ngrok browser warning](https://ngrok.com/docs/faq/browser-warning)
 
 When moving the demo to a different checkout, stop it from the previous checkout first. Then start it from the canonical checkout with `-AdoptStoppedController` to reuse the protected controller credential.
 
-The protected controller directory is `%LOCALAPPDATA%\WarehouseOS\public-controller`. It retains the encrypted reviewer credential and launcher logs. Pass `-ReviewerCredentialFile` with the previous run’s `reviewer-password.dpapi` if configuring this controller for the first time. Status reports the demo ports, the result of the public health and issuer checks, and the protected run directory. Read `tunnel.log` there if Cloudflare reports a registration failure. The shutdown command signals the owned run and leaves its backups and evidence available. During provisioning it can take until the current step finishes.
+The protected controller directory is `%LOCALAPPDATA%\WarehouseOS\public-controller`. It retains the encrypted reviewer credential and launcher logs. Pass `-ReviewerCredentialFile` with the previous run’s `reviewer-password.dpapi` if configuring this controller for the first time. Status reports the provider, configured ngrok hostname, Windows startup task, and the demo health. Read the run’s protected `tunnel.log` for registration failures. The shutdown command signals the owned run and leaves its backups and evidence available. During provisioning it can take until the current step finishes.
+
+### Start automatically after a Windows restart
+
+```powershell
+.\infrastructure\deployment\register-public-demo-startup.ps1
+```
+
+Windows Task Scheduler starts the isolated demo after the Windows account that owns the DPAPI profile signs in. The task uses that account’s interactive session and limited privileges. Use `register-public-demo-startup.ps1 -Disable` to disable future automatic launches. The ordinary stop command closes the current instance. Keep the laptop online and awake while sharing the demo.
+
+### Use the Cloudflare fallback
+
+The existing portable Cloudflare tool and temporary Quick Tunnel remain available with `start-public-demo.ps1 -Provider cloudflare`. Each new Quick Tunnel has a different hostname.
 
 ### Build artifacts or start a private reviewer demo
 
@@ -57,7 +92,7 @@ For a deliberately public review account, set `WAREHOUSE_DEMO_PUBLIC_USERNAME` a
 
 The Windows launcher and the container image install the WarehouseOS Keycloak theme with the same self-hosted Inter font as React. The realm configuration selects the theme and retains Keycloak's inherited login, MFA, and error templates. Existing realms can select the installed `warehouseos` login theme through authorized Keycloak administration. [Keycloak theme documentation](https://www.keycloak.org/ui-customization/themes)
 
-Quick Tunnel's remote listener exposes only the Caddy origin. Caddy serves frontend assets and client routes, routes the API to Spring, and forwards only the application realm's discovery, login and OIDC endpoints plus Keycloak resources. Its public surface denies the Keycloak admin API and master realm, internal AI, configuration files and private management endpoints. PostgreSQL has no tunnel route. New tunnels use new identities and a fresh cluster by default. Gemini is disabled and the delivery receiver is local and synthetic.
+The tunnel exposes only the loopback Caddy origin. Caddy serves frontend assets and client routes, routes the API to Spring, and forwards only the application realm's discovery, login and OIDC endpoints plus Keycloak resources. Keycloak uses the selected public hostname for the issuer, redirect URIs and web origin, with logout returning to the same hostname at `/login`. The public surface denies the Keycloak admin API and master realm, internal AI, configuration files and private management endpoints. PostgreSQL has no tunnel route. Gemini is disabled and the delivery receiver is local and synthetic.
 
 ## Linux Compose release
 

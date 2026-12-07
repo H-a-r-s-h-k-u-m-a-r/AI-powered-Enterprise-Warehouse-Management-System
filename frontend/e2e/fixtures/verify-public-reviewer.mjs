@@ -1,10 +1,23 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { chromium, expect, request } from '@playwright/test'
+import { isNgrokDemoOrigin, isPublicDemoOrigin } from './public-demo-origin.mjs'
 
 const origin = process.env.WAREHOUSE_E2E_URL
-if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(origin ?? '')) {
-  throw new Error('This verification requires the isolated temporary HTTPS demo origin.')
+if (!isPublicDemoOrigin(origin)) {
+  throw new Error('This verification requires the isolated public HTTPS demo origin.')
+}
+const ngrok = isNgrokDemoOrigin(origin)
+
+async function openPublicDemo(page, url) {
+  await page.goto(url)
+  if (ngrok) {
+    const visit = page.getByText(/^Visit Site$/i)
+    if (await visit.isVisible()) {
+      await visit.click()
+      console.log('A fresh Edge session displayed the ngrok browser warning. The Visit Site button opened WarehouseOS.')
+    }
+  }
 }
 
 const browser = await chromium.launch({ channel: 'msedge' })
@@ -12,7 +25,7 @@ if (process.argv.includes('--verify-landing')) {
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     await page.emulateMedia({ colorScheme: 'dark' })
-    await page.goto(origin)
+    await openPublicDemo(page, origin)
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'light')
     const credentials = page.getByRole('region', { name: 'Demo credentials' })
     await expect(credentials).toBeVisible()
@@ -32,7 +45,7 @@ if (process.argv.includes('--verify-landing')) {
 async function signIn(username, password) {
   const session = await browser.newContext({ baseURL: origin })
   const page = await session.newPage()
-  await page.goto('/catalog')
+  await openPublicDemo(page, '/catalog')
   await page.getByRole('button', { name: 'Sign in with Keycloak' }).click()
   await page.locator('#username').fill(username)
   try { await page.locator('#password').fill(password) }
@@ -45,7 +58,9 @@ async function signIn(username, password) {
   const identity = await response.json()
   expect(identity.testDatabase, 'Demo verification requires the isolated test database').toBe(true)
   const authorization = await response.request().headerValue('Authorization')
-  const api = await request.newContext({ baseURL: origin, extraHTTPHeaders: { Authorization: authorization } })
+  const headers = { Authorization: authorization }
+  if (ngrok) headers['ngrok-skip-browser-warning'] = '1'
+  const api = await request.newContext({ baseURL: origin, extraHTTPHeaders: headers })
   return { api, identity, page, session }
 }
 
@@ -109,6 +124,12 @@ try {
   await expect(page.getByRole('button', { name: 'Create purchase order', exact: true })).toHaveCount(0)
   if (screenshots) await page.screenshot({ path: join(screenshots, 'reviewer-purchase-orders.png') })
   console.log('External HTTPS Edge verified the reviewer, signed warehouse data and administration and scope denials.')
+  if (ngrok && existing) {
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await page.waitForURL(url => url.origin === origin && url.pathname === '/login')
+    await expect(page.getByRole('button', { name: 'Sign in with Keycloak' })).toBeVisible()
+    console.log('Keycloak logout returned the reviewer to the same public origin.')
+  }
 } finally {
   for (const actor of signedIn) {
     await actor.api.dispose()

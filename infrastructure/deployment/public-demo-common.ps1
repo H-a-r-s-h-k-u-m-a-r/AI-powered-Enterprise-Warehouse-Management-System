@@ -3,6 +3,29 @@ $PublicDemoRoot = Join-Path $env:LOCALAPPDATA 'WarehouseOS'
 $PublicDemoControl = Join-Path $PublicDemoRoot 'public-controller'
 $PublicDemoLaunch = Join-Path $PublicDemoControl 'launch.json'
 $PublicDemoCredential = Join-Path $PublicDemoControl 'reviewer-password.dpapi'
+$PublicDemoNgrokConfig = Join-Path $PublicDemoControl 'ngrok.json'
+$PublicDemoNgrokExe = Join-Path $PublicDemoControl 'tools/ngrok.exe'
+$PublicDemoTaskName = 'WarehouseOS Public Demo (ngrok)'
+
+function ConvertTo-PublicDemoNgrokOrigin([string]$Domain) {
+    $normalized = $Domain.Trim().ToLowerInvariant()
+    if ($normalized -notmatch '^(?:https://)?([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ngrok-free\.(?:app|dev))/?$') {
+        throw 'Use the account-assigned ngrok-free.app or ngrok-free.dev hostname.'
+    }
+    "https://$($Matches[1])"
+}
+
+function Read-PublicDemoNgrok {
+    if (!(Test-Path -LiteralPath $PublicDemoNgrokConfig -PathType Leaf)) {
+        throw 'Configure the free ngrok domain and credential with configure-public-demo-ngrok.ps1 first.'
+    }
+    $config = Get-Content -LiteralPath $PublicDemoNgrokConfig -Raw | ConvertFrom-Json
+    if ($config.origin -cne (ConvertTo-PublicDemoNgrokOrigin $config.origin) -or
+        $config.sha256 -notmatch '^[a-fA-F0-9]{64}$' -or $config.encryptedAuthtoken -notmatch '^[0-9a-f]{100,}$') {
+        throw 'The protected ngrok profile is invalid. Run configure-public-demo-ngrok.ps1 again.'
+    }
+    $config
+}
 
 function Initialize-PublicDemoControl {
     New-Item -ItemType Directory -Path $PublicDemoControl -Force | Out-Null
@@ -52,8 +75,8 @@ function Read-PublicDemoPublication($Run) {
         $path = Join-Path $Run 'public.json'
         if (Test-Path -LiteralPath $path) {
             $publication = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-            if ($publication.url -notmatch '^https://[a-z0-9-]+\.trycloudflare\.com$') {
-                throw 'Public demo metadata contains an invalid Quick Tunnel URL.'
+            if ($publication.url -notmatch '^https://[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:trycloudflare\.com|ngrok-free\.(?:app|dev))$') {
+                throw 'Public demo metadata contains an invalid HTTPS tunnel URL.'
             }
             $publication
         }
@@ -63,11 +86,13 @@ function Read-PublicDemoPublication($Run) {
 function Test-PublicDemoHttps($Publication) {
     try {
         $origin = $Publication.url
+        $headers = @{}
+        if ($origin -match '\.ngrok-free\.(?:app|dev)$') { $headers['ngrok-skip-browser-warning'] = '1' }
         $landing = Invoke-WebRequest -Uri "$origin/" -TimeoutSec 8 -MaximumRedirection 0 `
-            -UseBasicParsing -ErrorAction Stop
-        $health = Invoke-RestMethod -Uri "$origin/actuator/health" -TimeoutSec 8 -MaximumRedirection 0 -ErrorAction Stop
+            -UseBasicParsing -Headers $headers -ErrorAction Stop
+        $health = Invoke-RestMethod -Uri "$origin/actuator/health" -Headers $headers -TimeoutSec 8 -MaximumRedirection 0 -ErrorAction Stop
         $oidc = Invoke-RestMethod -Uri "$origin/realms/warehouseos/.well-known/openid-configuration" `
-            -TimeoutSec 8 -MaximumRedirection 0 -ErrorAction Stop
+            -Headers $headers -TimeoutSec 8 -MaximumRedirection 0 -ErrorAction Stop
         $landing.StatusCode -eq 200 -and $landing.Content -like '*<title>WarehouseOS</title>*' -and
             $health.status -eq 'UP' -and $oidc.issuer -ceq "$origin/realms/warehouseos"
     } catch {
