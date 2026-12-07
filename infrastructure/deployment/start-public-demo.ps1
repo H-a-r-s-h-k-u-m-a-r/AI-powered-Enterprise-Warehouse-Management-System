@@ -1,0 +1,113 @@
+[CmdletBinding()]
+param(
+    [string]$ArtifactsRoot,
+    [string]$FrontendDist,
+    [string]$BackendJar,
+    [string]$ReviewerCredentialFile,
+    [ValidateRange(0, 1200)][int]$WaitSeconds = 0
+)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'public-demo-common.ps1')
+Initialize-PublicDemoControl
+
+$lock = [IO.File]::Open((Join-Path $PublicDemoControl 'start.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+try {
+    $launch = Read-PublicDemoLaunch
+    $process = Get-PublicDemoProcess $launch
+    if (!$process) {
+        if (!$ArtifactsRoot) {
+            $ArtifactsRoot = Join-Path $PublicDemoRepo '.local'
+            if (!(Test-Path -LiteralPath (Join-Path $ArtifactsRoot 'phase20/cloudflared.exe'))) {
+                $ArtifactsRoot = Join-Path (Split-Path $PublicDemoRepo -Parent) 'Wms  Manager/.local'
+            }
+        }
+        $ArtifactsRoot = (Resolve-Path -LiteralPath $ArtifactsRoot).Path
+        if (!$FrontendDist) { $FrontendDist = Join-Path $ArtifactsRoot 'ui-refresh/public-dist' }
+        if (!$BackendJar) { $BackendJar = Join-Path $ArtifactsRoot 'phase20/backend/target/warehouseos-0.1.0-SNAPSHOT.jar' }
+        if ($ReviewerCredentialFile) {
+            $source = (Resolve-Path -LiteralPath $ReviewerCredentialFile).Path
+        } else {
+            $source = $PublicDemoCredential
+        }
+        if (!(Test-Path -LiteralPath $source -PathType Leaf)) {
+            throw 'Provide -ReviewerCredentialFile with the disposable reviewer DPAPI file for this Windows account.'
+        }
+        $encrypted = (Get-Content -LiteralPath $source -Raw).Trim()
+        if ($encrypted -notmatch '^[0-9a-f]{100,}$') { throw 'Expected a Windows DPAPI-protected reviewer credential.' }
+        $python = Join-Path $ArtifactsRoot 'phase19/python-security/Scripts/python.exe'
+        $paths = [ordered]@{
+            java = 'C:/Program Files/Java/jdk-21/bin/java.exe'
+            python = $python
+            'postgres-bin' = 'C:/Program Files/PostgreSQL/18/bin'
+            keycloak = Join-Path $ArtifactsRoot 'keycloak/keycloak-26.8.2.zip'
+            caddy = Join-Path $ArtifactsRoot 'phase20/caddy.exe'
+            cloudflared = Join-Path $ArtifactsRoot 'phase20/cloudflared.exe'
+            jar = $BackendJar
+            dist = $FrontendDist
+        }
+        $runId = [Guid]::NewGuid().ToString('N').Substring(0, 12)
+        $arguments = @('-u', (Join-Path $PSScriptRoot 'windows-demo.py'), '--public-reviewer',
+            '--schema-version', '79', '--run-id', $runId)
+        $secure = $encrypted | ConvertTo-SecureString -ErrorAction Stop
+        try {
+            foreach ($path in $paths.GetEnumerator()) {
+                $arguments += "--$($path.Key)", (Resolve-Path -LiteralPath $path.Value).Path
+            }
+            if (!(Test-Path -LiteralPath (Join-Path $FrontendDist 'index.html') -PathType Leaf)) {
+                throw 'The deployed React build is missing index.html.'
+            }
+            if ($source -ne $PublicDemoCredential) { Copy-Item -LiteralPath $source -Destination $PublicDemoCredential }
+            $previousUser = $env:WAREHOUSE_DEMO_PUBLIC_USERNAME
+            $previousPassword = $env:WAREHOUSE_DEMO_PUBLIC_PASSWORD
+            try {
+                $env:WAREHOUSE_DEMO_PUBLIC_USERNAME = 'GFG_user'
+                $env:WAREHOUSE_DEMO_PUBLIC_PASSWORD = [Net.NetworkCredential]::new('', $secure).Password
+                $stdout = Join-Path $PublicDemoControl "$runId.log"
+                $stderr = Join-Path $PublicDemoControl "$runId.err"
+                $quoted = ($arguments | ForEach-Object { '"' + ($_ -replace '(\\+)$', '$1$1') + '"' }) -join ' '
+                $process = Start-Process -FilePath $python -ArgumentList $quoted -WorkingDirectory $PublicDemoRepo `
+                    -WindowStyle Hidden -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru
+                $launch = [ordered]@{
+                    pid = $process.Id
+                    started = $process.StartTime.ToUniversalTime().ToString('o')
+                    runId = $runId
+                    repository = $PublicDemoRepo
+                    stdout = $stdout
+                    stderr = $stderr
+                }
+                $next = Join-Path $PublicDemoControl 'launch.tmp'
+                $launch | ConvertTo-Json | Set-Content -LiteralPath $next -Encoding utf8
+                if (Test-Path -LiteralPath $PublicDemoLaunch) {
+                    [IO.File]::Replace($next, $PublicDemoLaunch, (Join-Path $PublicDemoControl 'launch.previous.json'))
+                } else {
+                    [IO.File]::Move($next, $PublicDemoLaunch)
+                }
+            } finally {
+                $env:WAREHOUSE_DEMO_PUBLIC_USERNAME = $previousUser
+                $env:WAREHOUSE_DEMO_PUBLIC_PASSWORD = $previousPassword
+            }
+        } finally {
+            $secure.Dispose()
+        }
+    }
+} finally {
+    $lock.Dispose()
+}
+
+if (!$WaitSeconds) {
+    'Public demo supervisor PID {0}. Check readiness with get-public-demo-status.ps1.' -f $process.Id
+    return
+}
+$until = [DateTime]::UtcNow.AddSeconds($WaitSeconds)
+do {
+    if ($process.HasExited) { throw "The public demo stopped. See $($launch.stderr)." }
+    $run = Get-PublicDemoRun $launch
+    if ($run -and (Test-Path -LiteralPath (Join-Path $run 'stop'))) { throw 'Public demo shutdown was requested.' }
+    $publication = Read-PublicDemoPublication $run
+    if ($publication) {
+        & (Join-Path $PSScriptRoot 'get-public-demo-url.ps1')
+        return
+    }
+    Start-Sleep -Seconds 2
+} while ([DateTime]::UtcNow -lt $until)
+throw "The demo is still starting. See $($launch.stdout) or run get-public-demo-status.ps1."

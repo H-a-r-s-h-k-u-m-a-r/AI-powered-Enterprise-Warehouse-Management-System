@@ -2,7 +2,7 @@
 
 The hackathon demo contains fictional warehouse records. The public landing page shows the disposable reviewer credentials after the operator verifies the account. A private demo uses a reviewer credential provided separately by the project owner. A Cloudflare Quick Tunnel link is tied to one demo process and stops when the Windows laptop disconnects, sleeps or closes the tunnel. Ask the owner for the current link if an older link stops responding.
 
-The redesigned public demo was verified on 2026-12-07 IST. The landing page displays the dedicated `GFG_user` reviewer credentials. [Open WarehouseOS](https://producer-sunglasses-delivering-recycling.trycloudflare.com)
+The redesigned public demo was restored on 2026-12-07 IST. The landing page displays the dedicated `GFG_user` reviewer credentials. [Open WarehouseOS](https://dallas-however-recruitment-blowing.trycloudflare.com)
 
 1. Open the current HTTPS link in Edge or another modern browser. Choose **Sign in with Keycloak**.
 2. Use the reviewer credentials displayed on the demo landing page or shared privately for a private run.
@@ -24,6 +24,8 @@ The reviewer role can read the assigned warehouse. Administration, credentials, 
 The configured demo uses synthetic predictions, an internal loopback integration receiver, and automation simulators. Hardware certification, production throughput and production model accuracy require separate evidence. See the build and public verification results for the current release. [Development status](../DEVELOPMENT_STATUS.md) · [UAT backlog](uat-backlog.md)
 
 ## Owner handoff
+
+Use the public demo PowerShell scripts to start the demo, check service state, retrieve the active HTTPS link and stop the demo. [Windows restart commands](deployment.md#restart-the-public-reviewer-demo-on-this-laptop)
 
 Each successful Windows run writes a public URL and reviewer username to `public.json` in its protected run directory. It stores the generated reviewer password in `reviewer-password.dpapi` for the Windows account that started the demo. Use the current run's directory and turn off clipboard history and synchronization. The command copies the secret to the clipboard without printing it. Paste it into your private password-sharing tool, then clear the clipboard.
 

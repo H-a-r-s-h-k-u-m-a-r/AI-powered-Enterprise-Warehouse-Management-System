@@ -16,6 +16,28 @@ The Phase 20 budget is ₹0. The current fallback is a temporary Cloudflare Quic
 
 The native launcher allocates a new, access-controlled directory under `%LOCALAPPDATA%\WarehouseOS` for each run. It binds PostgreSQL, the identity service, the application, the Python engine and the Caddy origin to loopback. It uses a separate empty PostgreSQL cluster and fresh Keycloak state. It creates synthetic data through signed application APIs. The existing development services, identities and database use separate ports and data directories.
 
+### Restart the public reviewer demo on this laptop
+
+Use the same Windows account that owns the existing deployment artifacts and the DPAPI-protected reviewer credential. Open PowerShell in the release checkout and run:
+
+```powershell
+.\infrastructure\deployment\start-public-demo.ps1 -WaitSeconds 1200
+.\infrastructure\deployment\get-public-demo-url.ps1
+```
+
+The start script runs the demo in the background. Starting again while the supervisor is running reuses that supervisor. With no wait argument it returns immediately, and the URL command remains unavailable until the public browser and scope checks have passed. The scripts expect the tested release JAR and redesigned, same-origin React build in the existing `.local` artifacts directory of either this checkout or the sibling `Wms  Manager` checkout. Supply `-ArtifactsRoot`, `-FrontendDist`, or `-BackendJar` if those artifacts are elsewhere.
+
+```powershell
+.\infrastructure\deployment\get-public-demo-status.ps1
+.\infrastructure\deployment\stop-public-demo.ps1
+```
+
+If the hostname no longer resolves or the status reports `Degraded`, run the stop command, wait for `Stopped`, and run the start command again. Share the URL returned by the URL command. A replacement tunnel creates a new HTTPS origin, Keycloak issuer and redirect configuration, and a fresh synthetic database. The same disposable reviewer login is provisioned for that run. A stopped or sleeping laptop can interrupt the link.
+
+The protected controller directory is `%LOCALAPPDATA%\WarehouseOS\public-controller`. It retains the encrypted reviewer credential and launcher logs. Pass `-ReviewerCredentialFile` with the previous run’s `reviewer-password.dpapi` if configuring this controller for the first time. Status reports the demo ports, the result of the public health and issuer checks, and the protected run directory. Read `tunnel.log` there if Cloudflare reports a registration failure. The shutdown command signals the owned run and leaves its backups and evidence available. During provisioning it can take until the current step finishes.
+
+### Build artifacts or start a private reviewer demo
+
 1. Build the release JAR with JDK 21 and the Maven Wrapper. Build the frontend with `VITE_WAREHOUSE_OIDC_URL=same-origin`, `VITE_WAREHOUSE_OIDC_REALM=warehouseos` and `VITE_WAREHOUSE_OIDC_CLIENT=warehouseos-web`. Provide a Python environment created from `ai-engine/requirements.lock`, the native PostgreSQL 18 utilities, Playwright and Microsoft Edge.
 2. Obtain the official Keycloak 26.8.2 ZIP, Windows Caddy 2.11.7 and cloudflared 2026.12.0 outside the source tree. Verify the Caddy archive against the vendor SHA256 before extracting. The launcher checks the Keycloak archive and tunnel executable against their published SHA256 values. [Keycloak](https://github.com/keycloak/keycloak/releases/tag/26.8.2) · [Caddy](https://github.com/caddyserver/caddy/releases/tag/v2.11.7) · [Cloudflare](https://github.com/cloudflare/cloudflared/releases/tag/2026.12.0)
 3. Execute the launcher from the release checkout. Use the verified schema version from the release record. Relative executable arguments are resolved to absolute paths. Keep the terminal running while reviewers are using the URL.

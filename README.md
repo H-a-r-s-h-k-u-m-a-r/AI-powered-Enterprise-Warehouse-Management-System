@@ -6,7 +6,8 @@ WarehouseOS is an enterprise warehouse management system. The PostgreSQL-backed 
 
 WarehouseOS uses React and TypeScript for the operator console, a Java 21 and Spring Boot modular monolith for warehouse operations, PostgreSQL and Flyway for enterprise data, Keycloak for OpenID Connect, and a private FastAPI engine for bounded AI tools and analytical calculations.
 
-- Open the redesigned public demo verified on 2026-12-07 IST. It stays available while the laptop and Cloudflare tunnel are running. [Open WarehouseOS](https://producer-sunglasses-delivering-recycling.trycloudflare.com)
+- Open the redesigned public demo restored on 2026-12-07 IST. The link is temporary and depends on the laptop and tunnel staying online. [Open WarehouseOS](https://dallas-however-recruitment-blowing.trycloudflare.com)
+- Start, stop, or retrieve the current public link from Windows PowerShell. [Public demo commands](docs/deployment.md#restart-the-public-reviewer-demo-on-this-laptop)
 - Follow the reviewer sign-in, synthetic sample workflows and known limitations. [Demo guide](docs/demo-guide.md)
 - See the application boundaries, warehouse domains and database design. [System architecture](docs/architecture.md) · [Relational foundation](docs/enterprise-foundation.md)
 - See release setup, zero-cost hosting options and the public acceptance checklist. [Deployment guide](docs/deployment.md) · [Verification ledger](DEVELOPMENT_STATUS.md)

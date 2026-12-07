@@ -421,10 +421,32 @@ test('scopes the warehouse picker and hides restricted actions for a real viewer
 })
 
 test('receives, allocates, picks, packs, ships and dispatches real stock through authenticated workflows', async ({
-  page, protectedApi: request, mixedWorkload,
+  page, protectedApi: fixtureApi, mixedWorkload,
 }) => {
   const demo = process.env.WAREHOUSE_DEMO_TENANT_CODE
   test.setTimeout(demo && process.env.WAREHOUSE_E2E_URL?.startsWith('https://') ? 720_000 : 360_000)
+  let browserAuthorization
+  if (demo) {
+    // The browser refreshes its Keycloak token during a long public run. Reuse its current signed scope for fixture calls.
+    const apiPrefix = new URL('/api/v1/', process.env.WAREHOUSE_E2E_URL).href
+    page.on('request', async sent => {
+      if (!sent.url().startsWith(apiPrefix)) return
+      const authorization = await sent.headerValue('Authorization').catch(() => null)
+      if (authorization?.startsWith('Bearer ')) browserAuthorization = authorization
+    })
+  }
+  function fixtureFetch(path, options) {
+    if (browserAuthorization) {
+      options = { ...options, headers: { ...options?.headers, Authorization: browserAuthorization } }
+    }
+    return fixtureApi.fetch(path, options)
+  }
+  const request = demo ? {
+    fetch: fixtureFetch,
+    get: (path, options) => fixtureFetch(path, { ...options, method: 'GET' }),
+    post: (path, options) => fixtureFetch(path, { ...options, method: 'POST' }),
+    put: (path, options) => fixtureFetch(path, { ...options, method: 'PUT' }),
+  } : fixtureApi
   const records = []
   const isWorkload = process.env.WAREHOUSE_E2E_MIXED_WORKLOAD === 'true'
   if (isWorkload) {

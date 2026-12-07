@@ -65,7 +65,7 @@ def ready(url, headers=None):
 class Demo:
     def __init__(self, args):
         self.args = args
-        self.folder = Path(os.environ["LOCALAPPDATA"]) / "WarehouseOS" / ("demo-" + secrets.token_hex(6))
+        self.folder = Path(os.environ["LOCALAPPDATA"]) / "WarehouseOS" / ("demo-" + (args.run_id or secrets.token_hex(6)))
         self.children = {}
         self.commands = {}
         self.env = {key: value for key, value in os.environ.items() if not key.upper().startswith(PRIVATE_PREFIXES)}
@@ -83,8 +83,8 @@ class Demo:
         self.reviewer_name = "demo-reviewer"
         self.reviewer_password = secrets.token_urlsafe(30)
         if args.public_reviewer:
-            username = os.environ.get("WAREHOUSE_DEMO_PUBLIC_USERNAME", "")
-            password = os.environ.get("WAREHOUSE_DEMO_PUBLIC_PASSWORD", "")
+            username = os.environ.pop("WAREHOUSE_DEMO_PUBLIC_USERNAME", "")
+            password = os.environ.pop("WAREHOUSE_DEMO_PUBLIC_PASSWORD", "")
             if (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{2,47}", username)
                     or username.lower() in {"admin", "demo-operator", "demo-bootstrap"}
                     or not 6 <= len(password) <= 120):
@@ -113,7 +113,10 @@ class Demo:
         for port in (*PORTS.values(), 2016):
             with socket.socket() as listener:
                 listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
-                listener.bind(("127.0.0.1", port))
+                try:
+                    listener.bind(("127.0.0.1", port))
+                except OSError:
+                    raise RuntimeError(f"Demo port {port} is already in use or unavailable.") from None
         checksums = {name: digest for digest, name in
                      (line.split() for line in (HERE / "windows-tools.sha256").read_text(encoding="ascii").splitlines())}
         for name in ("keycloak", "caddy", "cloudflared"):
@@ -308,14 +311,18 @@ COMMIT;
             browser["WAREHOUSE_E2E_" + feature] = "true"
         self.run("seed-browser", ["node.exe", "node_modules/@playwright/test/cli.js", "test", "--grep",
                                   "receives, allocates, picks"], browser, REPO / "frontend")
+        self.check_stop()
         reviewer_subject, reviewer_password = self.actors[self.reviewer_name]
         reviewer_env = dict(browser, WAREHOUSE_E2E_VIEWER_SUBJECT=reviewer_subject,
                             WAREHOUSE_E2E_VIEWER_USERNAME=self.reviewer_name, WAREHOUSE_E2E_VIEWER_PASSWORD=reviewer_password)
         reviewer_test = ["node.exe", "e2e/fixtures/verify-public-reviewer.mjs"]
         self.run("reviewer-browser", reviewer_test, dict(reviewer_env, WAREHOUSE_DEMO_SCREENSHOTS=str(self.folder)),
                  REPO / "frontend")
+        self.check_stop()
         self.backup_and_restart()
+        self.check_stop()
         self.run("reviewer-after-restart", [*reviewer_test, "--verify-existing"], reviewer_env, REPO / "frontend")
+        self.check_stop()
         if self.args.public_reviewer:
             access = {"username": self.reviewer_name, "password": reviewer_password}
             temporary = self.folder / "demo-access.tmp"
@@ -324,9 +331,11 @@ COMMIT;
             if body(self.origin + "/demo-access.json") != access:
                 raise RuntimeError("The isolated public reviewer manifest did not validate.")
             self.run("public-landing-browser", [*reviewer_test, "--verify-landing"], reviewer_env, REPO / "frontend")
-        (self.folder / "public.json").write_text(json.dumps({
+        metadata = self.folder / "public.tmp"
+        metadata.write_text(json.dumps({
             "url": self.origin, "reviewer": self.reviewer_name, "tenantCode": code,
         }), encoding="utf-8")
+        metadata.replace(self.folder / "public.json")
         print(f"Verified public demo {self.origin} with synthetic tenant {code}.", flush=True)
         print("Use the Windows-protected reviewer credential file. Keep it out of Git and chat.", flush=True)
 
@@ -386,6 +395,10 @@ COMMIT;
                            stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             child.wait(timeout=10)
 
+    def check_stop(self):
+        if (self.folder / "stop").exists():
+            raise KeyboardInterrupt
+
     def close(self):
         for name in ("tunnel", "edge", "backend", "identity", "receiver", "ai"):
             self.stop_child(name)
@@ -405,15 +418,22 @@ def main():
     for name in ("java", "python", "postgres-bin", "keycloak", "caddy", "cloudflared", "jar", "dist"):
         parser.add_argument("--" + name, required=True, type=lambda path: Path(path).resolve(strict=True))
     parser.add_argument("--schema-version", required=True)
+    parser.add_argument("--run-id", help="Run identifier assigned by the Windows public demo controller.")
     parser.add_argument("--public-reviewer", action="store_true",
                         help="Publish the provided disposable reviewer on the isolated demo landing page.")
     args = parser.parse_args()
+    if args.run_id and not re.fullmatch(r"[0-9a-f]{12}", args.run_id):
+        parser.error("--run-id requires twelve lowercase hexadecimal characters")
     demo = Demo(args)
     try:
         demo.initialize()
+        demo.check_stop()
         demo.start_database()
+        demo.check_stop()
         demo.start_identity()
+        demo.check_stop()
         demo.start_application()
+        demo.check_stop()
         demo.seed()
         while not (demo.folder / "stop").exists():
             for name, child in demo.children.items():
