@@ -4,7 +4,14 @@ WORKDIR /build
 COPY mvnw pom.xml ./
 COPY .mvn .mvn
 COPY src/main src/main
-RUN --mount=type=cache,target=/root/.m2 sh ./mvnw -B -ntp -DskipTests package
+RUN --mount=type=cache,target=/root/.m2 set -eu; \
+    for repository in '' https://maven-central.storage-download.googleapis.com/maven2 https://repo1.maven.org/maven2; do \
+        if MVNW_REPOURL="$repository" timeout 45s sh ./mvnw -B -ntp --version; then \
+            MVNW_REPOURL="$repository" sh ./mvnw -B -ntp -DskipTests package; \
+            exit 0; \
+        fi; \
+    done; \
+    exit 1
 
 FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
 RUN apk upgrade --no-cache
