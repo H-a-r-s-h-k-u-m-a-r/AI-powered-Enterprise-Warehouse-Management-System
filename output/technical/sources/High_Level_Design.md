@@ -9,6 +9,7 @@ Spring Boot owns business transactions and writes PostgreSQL records organized b
 
 ## Asynchronous work
 The scheduler persists job definitions and attempts. The integration module manages approved interfaces and delivery. The PostgreSQL outbox couples eligible business events to the same transaction and preserves delivery attempts for diagnosis. Device simulation shares typed automation contracts and keeps message acknowledgement separate from physical work confirmation.
+@figure operations | Scheduler attempts, transactional events, delivery and simulator acknowledgements.
 
 ## AI orchestration
 Spring authorizes requests and tools. FastAPI validates internal typed calls. Gemini is an optional local provider, with bounded input and evidence. Copilot, the SQL Workbench, Support Engineer, Recovery and Intelligence retain separate permissions and data boundaries.

@@ -1,6 +1,6 @@
 # WarehouseOS documentation verification
 
-The 12 December 2026 IST edition covers 18 operational manuals and a linked index across 136 pages. It adds 13 technical PDFs across 61 pages, two demo PDFs, a demonstration script, eight architecture and ER diagrams with editable versions, and a 20-slide presentation. [Submission index](output/SUBMISSION_INDEX.md)
+The 12 December 2026 IST edition covers 18 operational manuals and a linked index across 136 pages. It adds 13 technical PDFs across 61 pages, two demo PDFs, a demonstration script, nine architecture and ER diagrams with editable versions, and a 20-slide presentation. [Submission index](output/SUBMISSION_INDEX.md)
 
 ## New application evidence
 

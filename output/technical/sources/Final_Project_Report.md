@@ -61,6 +61,7 @@ The operator confirms assigned work within inventory constraints. Packing and st
 
 ## 18. Console, Integrator and automation
 Persistent job and delivery attempts provide evidence when operations fail. Integration preserves outbox identity across delivery. Simulator commands and acknowledgements exercise warehouse-facing automation behavior with bounded replay and separate business confirmation.
+@figure operations | The scheduler, Integrator and Automation Simulator have separate execution evidence.
 @figure jobs | Console execution history.
 @figure automation | WarehouseOS Automation Console.
 

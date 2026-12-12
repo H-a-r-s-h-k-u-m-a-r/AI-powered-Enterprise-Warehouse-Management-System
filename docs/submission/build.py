@@ -65,6 +65,16 @@ AI_EDGES = [
     ('Approved read tools', 'Audit / evidence'), ('Audit / evidence', 'Recovery / approval'),
     ('Recovery / approval', 'Verified state check'), ('Verified state check', 'Domain command'),
 ]
+OPERATIONS = [
+    ['Console / jobs', 'Spring domain command', 'Automation simulator'],
+    ['Scheduler attempts', 'PostgreSQL / outbox', 'Device acknowledgements'],
+    ['Diagnostic evidence', 'Integrator / delivery', 'Approved receiver'],
+]
+OPERATIONS_EDGES = [
+    ('Console / jobs', 'Scheduler attempts'), ('Scheduler attempts', 'Diagnostic evidence'),
+    ('Spring domain command', 'PostgreSQL / outbox'), ('PostgreSQL / outbox', 'Integrator / delivery'),
+    ('Integrator / delivery', 'Approved receiver'), ('Automation simulator', 'Device acknowledgements'),
+]
 ENTITY_GROUPS = {
     'erd-scope': [['tenant.tenant_master', 'tenant.company_master', 'facility.warehouse_master'],
                   ['iam.user_profile', 'iam.user_role', 'facility.warehouse_zone'],
@@ -120,6 +130,7 @@ def create_diagrams(schema, out):
     specs = {
         'system': (SYSTEM, SYSTEM_EDGES), 'delivery': (DELIVERY, DELIVERY_EDGES),
         'lifecycle': (LIFECYCLE, LIFECYCLE_EDGES), 'ai': (AI, AI_EDGES),
+        'operations': (OPERATIONS, OPERATIONS_EDGES),
     }
     tables = set(schema['tables'])
     for name, rows in ENTITY_GROUPS.items():

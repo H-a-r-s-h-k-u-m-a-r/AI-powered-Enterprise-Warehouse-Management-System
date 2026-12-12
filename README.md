@@ -20,7 +20,7 @@ When an order stalls, an operator needs to connect demand, on-hand stock, alloca
 
 The light workspace uses a permission-aware collapsible sidebar, compact tables and forms, and a warehouse overview with counts read from the selected warehouse. The same Inter typography and blue accent carry through the Keycloak login page, operator workspaces, and public landing page.
 
-Prepared by Harsh Kumar. Hosted regression passed 101 Java, 133 Python and nine authenticated Edge tests, including isolated V79 verification. The image job passed five builds and Compose smoke on rerun. Six HIGH image findings still block registry release. The public reviewer, same-hostname manual restart and synthetic training were independently verified. The natural Windows sign-in check remains open. [Final release report](FINAL_RELEASE_REPORT.md) · [Hosted CI](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System/actions/runs/48941581759) · [Image security review](docs/container-security.md)
+Prepared by Harsh Kumar. Hosted regression on the published application source passed 101 Java, 133 Python and nine authenticated Edge tests, including isolated V79 verification. The image job passed five builds and Compose smoke. Six HIGH image findings still block registry release. The public reviewer, same-hostname manual restart and synthetic training were independently verified. The natural Windows sign-in check remains open. [Final release report](FINAL_RELEASE_REPORT.md) · [Hosted CI](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System/actions/runs/48964595541) · [Image security review](docs/container-security.md)
 
 ## 1. Check your tools
 

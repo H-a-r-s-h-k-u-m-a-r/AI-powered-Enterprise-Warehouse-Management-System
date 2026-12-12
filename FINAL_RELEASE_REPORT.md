@@ -8,13 +8,13 @@
 | --- | --- |
 | Canonical Windows checkout | `C:\Users\HARSH\OneDrive\Pictures\Documents\ChatGPT\Wms  Manager` |
 | Local branch | `codex/consolidated-release` |
-| Hosted test baseline | `5737d362285f7af537460a26b25c5055dc5d59f8` |
+| Latest hosted application verification | `c9fa1a41cfe3b4413161f9492c724a2d35825951`. The follow-up commit updates the submission documents and evidence. |
 | Publication branch | Public GitHub `main`. The release package accompanies the source on this branch. |
 | Database | V79 in original development, isolated training and public demonstration |
 | Budget | ₹0. Free standard hosted verification, native tools and ngrok free hostname. |
 | Public application | [WarehouseOS reviewer demo](https://cilantro-apple-cardinal.ngrok-free.dev) |
 | Source and current commit | [Public GitHub repository](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System) |
-| Hosted evidence | [Baseline workflow and rerun](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System/actions/runs/48941581759) |
+| Hosted evidence | [Published application revision c9fa1a4](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System/actions/runs/48964595541) and [security baseline rerun](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System/actions/runs/48941581759) |
 | Registry | Held by the strict HIGH/CRITICAL gate. |
 
 ## Verification recorded
@@ -23,10 +23,10 @@
 | --- | --- |
 | Java and seeded PostgreSQL | 101 passed, 0 failures, 0 errors, 0 skipped. Seeded Flyway V2 to V79 and PostgreSQL regressions passed. |
 | Python | 133 passed. Dependency check passed. One previously recorded AnyIO deprecation warning. |
-| React build and signed Edge | Production build passed. Nine authenticated scenarios passed in 1.5 minutes. |
-| Images and Compose | The first image job stopped while downloading Maven. Its rerun built five images and passed Compose smoke and scans. |
+| React build and signed Edge | Production build passed. Nine authenticated scenarios passed in 1.1 minutes. |
+| Images and Compose | The published revision built all five images and passed Compose smoke. The earlier transient Maven download failure cleared on rerun. |
 | Trivy | Six HIGH and zero CRITICAL findings remain. Caddy has one and Keycloak five. Caddy's compression and HTML parsing findings and all three Keycloak SQLite findings cleared. [Finding review](docs/container-security.md) |
-| Secret screening | The hosted rerun and local history scan each reported zero Gitleaks findings over 41 commits. A separate scan of 37 protected and verification logs found zero configured reviewer or ngrok credential and JWT matches. |
+| Secret screening | The published hosted scan and its pre-publication history scan each reported zero Gitleaks findings over 42 commits. A separate scan of 37 protected and verification logs found zero configured reviewer or ngrok credential and JWT matches. |
 | Public restart | A manual owned-stack restart restored the same HTTPS hostname and the verified synthetic checkpoint. One ngrok agent and all five application listeners were observed. |
 | Public browser | A fresh signed Edge session verified restricted `GFG_user` warehouse access, administration and scope denials and logout to the same origin. A clean Edge context with ordinary browser headers displayed the ngrok first-visit warning, continued to the branded landing and verified its documentation link. |
 | HTTP isolation | Public issuer and JWKS returned HTTP 200. The identity admin path, master realm, internal AI health, metrics, actuator environment and dot-env probes returned HTTP 404. PostgreSQL remained on loopback. |
@@ -41,7 +41,7 @@ The demo requires the laptop to stay awake, powered on and connected. The assign
 
 ## Operational and project documentation
 
-The operational library has 18 manuals and one linked index, totaling 136 pages. The submission includes 13 technical PDFs totaling 61 pages, two demo PDFs, 19 reviewed synthetic application screenshots, eight diagrams with editable versions and 20 presentation slides.
+The operational library has 18 manuals and one linked index, totaling 136 pages. The submission includes 13 technical PDFs across 61 pages, two demo PDFs, 19 reviewed synthetic application screenshots, nine diagrams with editable versions and 20 presentation slides.
 
 - [Operational library and document coverage](DOCUMENTATION_STATUS.md)
 - [Technical PDFs, diagrams and editable sources](output/SUBMISSION_INDEX.md)
