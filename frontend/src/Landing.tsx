@@ -102,6 +102,10 @@ export function Landing() {
         </figure>
       </section>
     </main>
-    <footer className="landing-footer"><div className="landing-width"><Brand /><a href={repository}>View repository<Icon name="external" size={15} /></a></div></footer>
+    <footer className="landing-footer"><div className="landing-width">
+      <Brand />
+      <span>Developed by Harsh Kumar</span>
+      <a href={`${repository}/tree/main/output/pdf`}>Operational manuals<Icon name="external" size={15} /></a>
+    </div></footer>
   </div>
 }

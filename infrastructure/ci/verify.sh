@@ -48,7 +48,7 @@ chmod -R a+rX "$tmp/warehouseos-theme"
 docker run -d --name warehouse-ci-keycloak -p 127.0.0.1:8180:8080 \
   --mount "type=bind,src=$tmp/warehouseos-theme,dst=/opt/keycloak/themes/warehouseos,readonly" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=ci-bootstrap -e KC_BOOTSTRAP_ADMIN_PASSWORD \
-  quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3 \
+  quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43 \
   start-dev --hostname http://127.0.0.1:8180 >/dev/null
 wait_http http://127.0.0.1:8180/realms/master/.well-known/openid-configuration
 for ((attempt=0; attempt<90; attempt++)); do
