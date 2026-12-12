@@ -1,9 +1,29 @@
-FROM quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43 AS build
-ENV KC_DB=postgres KC_HEALTH_ENABLED=true KC_METRICS_ENABLED=true
-RUN /opt/keycloak/bin/kc.sh build
+# syntax=docker/dockerfile:1
+FROM quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43 AS upstream
 
-FROM quay.io/keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43
-COPY --from=build /opt/keycloak /opt/keycloak
+# Temurin 21.0.13.1+2 ships the updated Java CA trust store.
+FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70 AS runtime
+RUN apk upgrade --no-cache && apk add --no-cache bash && \
+    addgroup -g 1000 keycloak && adduser -D -u 1000 -G keycloak -h /opt/keycloak keycloak
+ENV KC_DB=postgres KC_HEALTH_ENABLED=true KC_METRICS_ENABLED=true
+
+FROM runtime AS build
+COPY --from=upstream --chown=1000:1000 /opt/keycloak /opt/keycloak
+ADD --chmod=0444 --checksum=sha256:b530942257fb935f8b2cfaa5f8eb5bd59c555fd8e8d01b8ce98912e077ea606c \
+    https://repo.maven.apache.org/maven2/com/google/guava/guava/33.7.2-jre/guava-33.7.2-jre.jar /tmp/guava-33.7.2-jre.jar
+USER 1000:1000
+# Preserve the distribution's indexed JAR path while replacing its contents.
+RUN set -eu; \
+    bundled=/opt/keycloak/lib/lib/main/com.google.guava.guava-33.6.0-jre.jar; \
+    test -f "$bundled"; \
+    cp /tmp/guava-33.7.2-jre.jar "$bundled"; \
+    /opt/keycloak/bin/kc.sh build
+
+FROM runtime
+WORKDIR /opt/keycloak
+COPY --from=build --chown=1000:1000 /opt/keycloak /opt/keycloak
 COPY infrastructure/keycloak/themes/warehouseos /opt/keycloak/themes/warehouseos
 COPY frontend/public/fonts/inter.woff2 frontend/public/fonts/Inter-OFL.txt /opt/keycloak/themes/warehouseos/login/resources/fonts/
-ENV KC_DB=postgres KC_HEALTH_ENABLED=true KC_METRICS_ENABLED=true
+USER 1000:1000
+EXPOSE 8080 9000
+ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]

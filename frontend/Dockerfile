@@ -21,13 +21,21 @@ import (
 func main() { caddycmd.Main() }
 GO
 RUN --mount=type=cache,target=/go/pkg/mod go mod init warehouseos.local/caddy && \
-    go get github.com/caddyserver/caddy/v2@v2.11.9 github.com/klauspost/compress@v1.20.2 golang.org/x/net@v0.62.0 && \
-    go mod tidy && go mod verify && go build -trimpath -o /compiled/caddy .
+    go get github.com/caddyserver/caddy/v2@v2.11.9 \
+        github.com/smallstep/certificates@v0.30.3-0.20261105213751-6d5a251fbe01 \
+        go.step.sm/crypto@v0.92.0 github.com/go-jose/go-jose/v4@v4.1.9 \
+        github.com/klauspost/compress@v1.20.3 golang.org/x/net@v0.62.0 && \
+    go mod tidy && go mod verify && go build -trimpath -o /compiled/caddy . && \
+    go version -m /compiled/caddy > /tmp/caddy-modules && \
+    ! grep -F 'github.com/go-jose/go-jose/v3' /tmp/caddy-modules
 
-FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
-RUN apk upgrade --no-cache
+FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates
+ENV XDG_CONFIG_HOME=/config XDG_DATA_HOME=/data
 COPY --from=caddy /compiled/caddy /usr/bin/caddy
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /build/dist /srv
 RUN mkdir -p /data/caddy /config/caddy && chown -R 10001:10001 /data /config
 USER 10001:10001
+EXPOSE 80 443 443/udp
+CMD ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

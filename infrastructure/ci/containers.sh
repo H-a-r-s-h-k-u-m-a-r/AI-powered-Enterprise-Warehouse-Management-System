@@ -19,12 +19,34 @@ export WAREHOUSE_POSTGRES_IMAGE=warehouseos-ci/postgres:verified
 export WAREHOUSE_RELEASE_SCHEMA_VERSION="$(find backend/src/main/resources/db/migration -name 'V*__*.sql' -printf '%f\n' |
   sed -E 's/^V([0-9]+)__.*/\1/' | sort -n | tail -n 1)"
 for name in WAREHOUSE_POSTGRES_ADMIN_PASSWORD WAREHOUSE_MIGRATION_PASSWORD WAREHOUSE_DB_PASSWORD \
-            WAREHOUSE_DIAGNOSTICS_PASSWORD WAREHOUSE_IDENTITY_DB_PASSWORD WAREHOUSE_COPILOT_INTERNAL_TOKEN; do
+            WAREHOUSE_DIAGNOSTICS_PASSWORD WAREHOUSE_IDENTITY_DB_PASSWORD WAREHOUSE_COPILOT_INTERNAL_TOKEN \
+            WAREHOUSE_CI_OIDC_PASSWORD; do
   value="$(python -c 'import secrets; print(secrets.token_hex(32))')"
   if [[ "${GITHUB_ACTIONS:-}" == true ]]; then printf '::add-mask::%s\n' "$value"; fi
   export "$name=$value"
 done
 python "$deployment/render-realm.py" "$WAREHOUSE_PUBLIC_HOST" "$WAREHOUSE_REALM_FILE"
+export WAREHOUSE_CI_OIDC_SUBJECT="$(python -c 'import uuid; print(uuid.uuid4())')"
+python - "$WAREHOUSE_REALM_FILE" <<'PY'
+import json
+import os
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+realm = json.loads(path.read_text(encoding="utf-8"))
+realm["users"] = [{
+    "id": os.environ["WAREHOUSE_CI_OIDC_SUBJECT"],
+    "username": "ci-container-reviewer",
+    "firstName": "CI",
+    "lastName": "Reviewer",
+    "email": "ci-container-reviewer@example.invalid",
+    "emailVerified": True,
+    "enabled": True,
+    "credentials": [{"type": "password", "value": os.environ["WAREHOUSE_CI_OIDC_PASSWORD"], "temporary": False}],
+}]
+path.write_text(json.dumps(realm), encoding="utf-8")
+PY
 chmod 644 "$WAREHOUSE_REALM_FILE"
 sed '/^{$WAREHOUSE_EDGE_SITE} {/a\	tls internal' frontend/Caddyfile >"$tmp/Caddyfile"
 chmod 644 "$tmp/Caddyfile"
@@ -39,9 +61,16 @@ YAML
 "${compose[@]}" build postgres backend ai identity edge
 "${compose[@]}" up -d --no-build --wait --wait-timeout 180 postgres
 "${compose[@]}" run --rm --no-deps -T migrate
+"${compose[@]}" exec -T -e PGPASSWORD="$WAREHOUSE_MIGRATION_PASSWORD" postgres \
+  psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U warehouse_app -d warehouse_os \
+  -v "issuer=https://$WAREHOUSE_PUBLIC_HOST/realms/warehouseos" -v "subject=$WAREHOUSE_CI_OIDC_SUBJECT" <<'SQL'
+INSERT INTO iam.user_profile (issuer, subject, display_name)
+VALUES (:'issuer', :'subject', 'CI container reviewer');
+SQL
 "${compose[@]}" up -d --no-build --wait --wait-timeout 240 edge
 "${compose[@]}" cp edge:/data/caddy/pki/authorities/local/root.crt "$tmp/root.crt"
 python "$deployment/check-public.py" "https://$WAREHOUSE_PUBLIC_HOST" --ca-file "$tmp/root.crt"
+python infrastructure/ci/check-container-auth.py "https://$WAREHOUSE_PUBLIC_HOST" "$tmp/root.crt"
 
 scanner=aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e
 mkdir "$tmp/cache"
