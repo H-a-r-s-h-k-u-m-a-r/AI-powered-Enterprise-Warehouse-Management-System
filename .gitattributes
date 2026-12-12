@@ -1,6 +1,7 @@
 * text=auto
 backend/mvnw text eol=lf
 backend/mvnw.cmd text eol=crlf
+backend/.mvn/install-linux-maven.sh text eol=lf
 infrastructure/deployment/*.sh text eol=lf
 infrastructure/deployment/postgres/*.sh text eol=lf
 infrastructure/ci/*.sh text eol=lf

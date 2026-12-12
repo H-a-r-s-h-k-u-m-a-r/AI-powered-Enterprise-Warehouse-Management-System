@@ -53,6 +53,7 @@ chmod 644 "$tmp/Caddyfile"
 cat >"$tmp/compose.test.yml" <<YAML
 services:
   edge:
+    ports: !reset []
     volumes:
       - $tmp/Caddyfile:/etc/caddy/Caddyfile:ro
 YAML
@@ -69,8 +70,16 @@ VALUES (:'issuer', :'subject', 'CI container reviewer');
 SQL
 "${compose[@]}" up -d --no-build --wait --wait-timeout 240 edge
 "${compose[@]}" cp edge:/data/caddy/pki/authorities/local/root.crt "$tmp/root.crt"
-python "$deployment/check-public.py" "https://$WAREHOUSE_PUBLIC_HOST" --ca-file "$tmp/root.crt"
-python infrastructure/ci/check-container-auth.py "https://$WAREHOUSE_PUBLIC_HOST" "$tmp/root.crt"
+chmod 644 "$tmp/root.crt"
+edge_container=$("${compose[@]}" ps -q edge)
+edge_address="$(docker inspect --format '{{(index .NetworkSettings.Networks "warehouseos-ci_ingress").IPAddress}}' "$edge_container")"
+probe=(docker run --rm --network warehouseos-ci_ingress --add-host "$WAREHOUSE_PUBLIC_HOST:$edge_address"
+  -v "$tmp/root.crt:/checks/root.crt:ro"
+  -v "$deployment/check-public.py:/checks/check-public.py:ro"
+  -v "$PWD/infrastructure/ci/check-container-auth.py:/checks/check-container-auth.py:ro"
+  -e WAREHOUSE_CI_OIDC_PASSWORD "$WAREHOUSE_AI_IMAGE")
+"${probe[@]}" python /checks/check-public.py "https://$WAREHOUSE_PUBLIC_HOST" --ca-file /checks/root.crt
+"${probe[@]}" python /checks/check-container-auth.py "https://$WAREHOUSE_PUBLIC_HOST" /checks/root.crt
 
 scanner=aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e
 mkdir "$tmp/cache"

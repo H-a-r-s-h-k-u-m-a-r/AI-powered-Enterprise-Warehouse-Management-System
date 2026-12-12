@@ -2,6 +2,7 @@
 !pom.xml
 !mvnw
 !.mvn
+!.mvn/install-linux-maven.sh
 !.mvn/wrapper
 !.mvn/wrapper/maven-wrapper.properties
 !src

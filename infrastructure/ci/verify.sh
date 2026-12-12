@@ -11,6 +11,8 @@ cleanup() {
   rm -rf -- "$tmp"
 }
 trap cleanup EXIT
+sh backend/.mvn/install-linux-maven.sh "$tmp/maven"
+maven="$tmp/maven/bin/mvn"
 
 wait_http() {
   local url="$1"
@@ -79,7 +81,7 @@ export WAREHOUSE_RELEASE_DB_PASSWORD="$WAREHOUSE_MIGRATION_PASSWORD"
 export WAREHOUSE_RELEASE_SCHEMA_VERSION="$(find backend/src/main/resources/db/migration -name 'V*__*.sql' -printf '%f\n' |
   sed -E 's/^V([0-9]+)__.*/\1/' | sort -n | tail -n 1)"
 
-(cd backend && sh ./mvnw -B -ntp -DskipTests package)
+(cd backend && "$maven" -B -ntp -DskipTests package)
 jar=backend/target/warehouseos-0.1.0-SNAPSHOT.jar
 java -jar "$jar" migrate-release-database
 docker exec -i -e PGPASSWORD="$WAREHOUSE_MIGRATION_PASSWORD" warehouse-ci-postgres \
@@ -98,7 +100,7 @@ export WAREHOUSE_COPILOT_ENGINE_PORT=8093
   --host 127.0.0.1 --port "$WAREHOUSE_COPILOT_ENGINE_PORT" --no-access-log) >"$tmp/engine.log" 2>&1 &
 children+=("$!")
 wait_http "http://127.0.0.1:$WAREHOUSE_COPILOT_ENGINE_PORT/internal/health" -H "Authorization: Bearer $WAREHOUSE_COPILOT_INTERNAL_TOKEN"
-(cd backend && sh ./mvnw -B -ntp verify)
+(cd backend && "$maven" -B -ntp verify)
 python infrastructure/ci/verify-suites.py backend/target/surefire-reports
 
 node frontend/e2e/fixtures/operations-receiver.mjs "$tmp/receiver.json" &
