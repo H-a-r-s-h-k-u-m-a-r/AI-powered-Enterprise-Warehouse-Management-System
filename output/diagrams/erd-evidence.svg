@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE svg
+  PUBLIC '-//W3C//DTD SVG 1.0//EN'
+  'http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd'>
+<svg width="477.27559055118115" height="236" preserveAspectRatio="xMinYMin meet" viewBox="0 0 477 236" xmlns="http://www.w3.org/2000/svg" version="1.0" fill-rule="evenodd" xmlns:xlink="http://www.w3.org/1999/xlink">
+	<title>...</title>
+	<desc>...</desc>
+	<clipPath id="clip">
+		<rect x="0" y="0" width="477.27559055118115" height="236"/>
+	</clipPath>
+	<g id="group" transform="scale(1,-1) translate(0,-236)" style="clip-path: url(#clip)">
+		<g transform="">
+			<path d="M 403.062992,154 L 403.062992,180 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="403.063 180, 400.2746 175.8497, 405.8514 175.8497" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 330.850394,195.5 L 310.850394,195.5 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="310.8504 195.5, 315.0007 192.7116, 315.0007 198.2884" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 166.425197,138.5 L 146.425197,138.5 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="146.4252 138.5, 150.5755 135.7116, 150.5755 141.2884" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 330.850394,24.5 L 310.850394,24.5 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="310.8504 24.5, 315.0007 21.71158, 315.0007 27.28842" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 74.212598,40 L 238.637795,66 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="238.6378 66, 234.1029 68.10598, 234.974 62.59759" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 166.425197,81.5 L 146.425197,81.5 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="146.4252 81.5, 150.5755 78.71158, 150.5755 84.28842" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<rect x="2.0" y="180" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="33.02465897207186" y="192" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,384) scale(1,-1)">audit.audit_event</text>
+			<rect x="166.42519685039372" y="180" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="192.15293199434058" y="192" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,384) scale(1,-1)">event.outbox_event</text>
+			<rect x="330.85039370078744" y="180" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="350.9488807978593" y="192" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,384) scale(1,-1)">event.outbox_delivery</text>
+			<rect x="2.0" y="123" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="25.76621170644686" y="135" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,270) scale(1,-1)">integration.message</text>
+			<rect x="166.42519685039372" y="123" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="175.94248277559058" y="135" style="font-family: Training bold; font-size: 7.5px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,270) scale(1,-1)">integration.message_attempt</text>
+			<rect x="330.85039370078744" y="123" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="348.3753944697343" y="135" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,270) scale(1,-1)">event.delivery_attempt</text>
+			<rect x="2.0" y="66" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="35.40564041738436" y="78" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,156) scale(1,-1)">support.incident</text>
+			<rect x="166.42519685039372" y="66" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="188.05764390840307" y="78" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,156) scale(1,-1)">support.investigation</text>
+			<rect x="330.85039370078744" y="66" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="362.2823524775468" y="78" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,156) scale(1,-1)">support.evidence</text>
+			<rect x="2.0" y="9" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="34.13713455800936" y="21" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,42) scale(1,-1)">recovery.request</text>
+			<rect x="166.42519685039372" y="9" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="196.04963609590308" y="21" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,42) scale(1,-1)">recovery.approval</text>
+			<rect x="330.85039370078744" y="9" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="362.1810341181718" y="21" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,42) scale(1,-1)">recovery.attempt</text>
+		</g>
+	</g>
+</svg>

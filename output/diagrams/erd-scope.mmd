@@ -1,0 +1,17 @@
+flowchart TB
+    n0["tenant.tenant_master"]
+    n1["tenant.company_master"]
+    n2["facility.warehouse_master"]
+    n3["iam.user_profile"]
+    n4["iam.user_role"]
+    n5["facility.warehouse_zone"]
+    n6["iam.role_master"]
+    n7["facility.location_master"]
+    n8["master.item_master"]
+    n7 --> n5
+    n2 --> n1
+    n5 --> n2
+    n4 --> n6
+    n4 --> n3
+    n8 --> n0
+    n1 --> n0

@@ -1,0 +1,18 @@
+flowchart TB
+    n0["Signed operator"]
+    n1["Spring / scope + ACL"]
+    n2["FastAPI / typed plan"]
+    n3["Audit / evidence"]
+    n4["Approved read tools"]
+    n5["Gemini / optional"]
+    n6["Recovery / approval"]
+    n7["Verified state check"]
+    n8["Domain command"]
+    n0 --> n1
+    n1 --> n2
+    n2 --> n5
+    n1 --> n4
+    n4 --> n3
+    n3 --> n6
+    n6 --> n7
+    n7 --> n8

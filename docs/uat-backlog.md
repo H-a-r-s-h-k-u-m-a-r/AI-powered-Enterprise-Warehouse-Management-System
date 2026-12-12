@@ -1,6 +1,6 @@
 # Release candidate UAT backlog
 
-The 17 findings below come from the consolidated manual UAT report. The report used a V70 development system. This review uses the Phase 20 release source and synthetic verification records. The development UAT records stay in their original environment.
+UAT-001 through UAT-017 come from the consolidated manual V70 report. UAT-018 through UAT-020 come from the supplementary report. This review uses the Phase 20 release source and synthetic verification records. The development V79 database and the original UAT records remain in their original environment.
 
 | ID | Finding | Release-candidate review and disposition |
 | --- | --- | --- |
@@ -21,5 +21,10 @@ The 17 findings below come from the consolidated manual UAT report. The report u
 | UAT-015 | Automatic external ASN ID | The ASN form accepts a separate optional external ID. Defer source-aware derivation and idempotency changes. |
 | UAT-016 | ASN line UOM selector | ASN lines accept a typed UOM and a purchase-order line. The backend validates quantities against the associated demand. Defer a scoped selector. |
 | UAT-017 | Generate pallet and carton identifiers | The ASN form accepts operator-provided package identifiers and associations. Defer optional generation, collision verification and any external identifier scheme. |
+| UAT-018 | Warehouse selector in IAM | Deferred enhancement. The grant form still asks for a numeric Warehouse ID. A searchable selector should display the scoped warehouse code and name, submit the resolved ID and retain backend tenant and warehouse validation. Existing IAM grant enforcement still applies. |
+| UAT-019 | Copilot engine configuration | Configuration issue, partly verified. Signed isolated browser runs opened the Wave Planner through the deterministic Copilot and checked authorization. Original local host configuration, the historical correlation and fresh Gemini generation are separate from that evidence. Public Gemini remains disabled. |
+| UAT-020 | Windows sign-in and availability | Open deployment verification. Manual full-stack restart, unchanged hostname, reviewer login, idempotent launch and all 19 protected development fingerprints passed. The December 12 natural sign-in baseline produced no observed new task invocation. The launcher now logs missing or unreadable protected profiles early. Laptop power, sleep and network availability remain operational dependencies. |
+
+UAT-001 through UAT-006 and UAT-009 through UAT-018 are deferred enhancements. For UAT-001, the operational location controls already exist and the deferred change concerns terminology and navigation. UAT-007 and UAT-008 were verified resolved in the hosted signed browser regression. The current `foundation.spec.mjs` packaging case checks factor 1 for EA, CS and PLT labels, and invalid conversion rejection.
 
 Recheck UAT-007 and UAT-008 with an EA base, CS = 20 EA and PLT = 500 EA. Verify that the conversions list contains only CS and PLT, an invalid ratio is rejected, and the valid hierarchy clears the packaging finding. The independent receiving-to-dispatch scenario checks stock, reservations, fulfillment and delivery acknowledgements. [Browser tests](../frontend/e2e/foundation.spec.mjs) · [PostgreSQL regressions](../backend/src/test/java/com/warehouseos/EnterpriseFoundationTest.java)

@@ -75,6 +75,34 @@ Windows Task Scheduler starts the isolated demo after the Windows account that o
 
 The protected `scheduled-startup.log` in the controller directory records scheduled launcher invocations, ownership and nonzero supervisor exits. If Windows has Task Scheduler Operational history disabled, check the task's last-run information and this log together with the run's protected service logs.
 
+The scheduled launcher records missing or unreadable ngrok profiles before trying to start a service. In manual mode, a start with `-WaitSeconds` rechecks transient public health and issuer failures until its wait window ends.
+
+On 12 December 2026 IST, a manual full-stack restart restored the assigned static hostname, verified the synthetic checkpoint and provisioned a fresh reviewer identity in the isolated realm. Signed reviewer login and logout, authorization denials and one ngrok agent were observed. The enabled task had no new invocation after the sign-in baseline. Use a coordinated real sign-out and sign-in to verify the scheduled trigger. [Current evidence](../FINAL_RELEASE_REPORT.md)
+
+## Capture synthetic training evidence
+
+The loopback training workflow uses fresh PostgreSQL and Keycloak data, runs signed Edge from receiving to dispatch, saves screenshots and shuts down. It never opens a public tunnel. Stop the owned public demo before training because both reserve the same loopback service ports. Follow up with an ordinary public launch to restore the verified demo checkpoint.
+
+```powershell
+. .\infrastructure\deployment\public-demo-common.ps1
+$demo = Read-PublicDemoLaunch
+$python = Join-Path $demo.artifactsRoot 'phase19/python-security/Scripts/python.exe'
+.\infrastructure\deployment\stop-public-demo.ps1 -WaitSeconds 120
+try {
+    & $python -u .\infrastructure\deployment\windows-demo.py --local-training --schema-version 79 `
+        --java 'C:/Program Files/Java/jdk-21/bin/java.exe' --python $python `
+        --postgres-bin 'C:/Program Files/PostgreSQL/18/bin' `
+        --keycloak (Join-Path $demo.artifactsRoot 'keycloak/keycloak-26.8.2.zip') `
+        --caddy (Join-Path $demo.artifactsRoot 'phase20/caddy.exe') `
+        --jar $demo.backendJar --dist $demo.frontendDist
+    if ($LASTEXITCODE) { throw "Training exited with code $LASTEXITCODE." }
+} finally {
+    .\infrastructure\deployment\start-public-demo.ps1 -WaitSeconds 660
+}
+```
+
+Use only reviewed screenshot and catalog metadata from the protected training directory for publication. [Documentation coverage](../DOCUMENTATION_STATUS.md)
+
 To exercise the registered task in your current Windows session, run the following after stopping the demo. Wait for the status command to report `Ready` before sharing the link.
 
 ```powershell

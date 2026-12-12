@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE svg
+  PUBLIC '-//W3C//DTD SVG 1.0//EN'
+  'http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd'>
+<svg width="477.27559055118115" height="179" preserveAspectRatio="xMinYMin meet" viewBox="0 0 477 179" xmlns="http://www.w3.org/2000/svg" version="1.0" fill-rule="evenodd" xmlns:xlink="http://www.w3.org/1999/xlink">
+	<title>...</title>
+	<desc>...</desc>
+	<clipPath id="clip">
+		<rect x="0" y="0" width="477.27559055118115" height="179"/>
+	</clipPath>
+	<g id="group" transform="scale(1,-1) translate(0,-179)" style="clip-path: url(#clip)">
+		<g transform="">
+			<path d="M 238.637795,40 L 238.637795,123 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="238.6378 123, 235.8494 118.8497, 241.4262 118.8497" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 330.850394,24.5 L 310.850394,24.5 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="310.8504 24.5, 315.0007 21.71158, 315.0007 27.28842" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 403.062992,40 L 403.062992,123 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="403.063 123, 400.2746 118.8497, 405.8514 118.8497" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 330.850394,138.5 L 310.850394,138.5 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="310.8504 138.5, 315.0007 135.7116, 315.0007 141.2884" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 330.850394,138.5 L 146.425197,138.5 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="146.4252 138.5, 150.5755 135.7116, 150.5755 141.2884" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 166.425197,81.5 L 146.425197,81.5 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="146.4252 81.5, 150.5755 78.71158, 150.5755 84.28842" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 74.212598,40 L 74.212598,66 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="74.2126 66, 71.42418 61.84973, 77.00102 61.84973" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 74.212598,40 L 238.637795,66 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="238.6378 66, 234.1029 68.10598, 234.974 62.59759" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<rect x="2.0" y="123" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="27.136035925196857" y="135" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,270) scale(1,-1)">master.item_master</text>
+			<rect x="166.42519685039372" y="123" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="181.70700914277808" y="135" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,270) scale(1,-1)">inbound.purchase_order</text>
+			<rect x="330.85039370078744" y="123" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="341.9606972041093" y="135" style="font-family: Training bold; font-size: 7.5px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,270) scale(1,-1)">inbound.purchase_order_line</text>
+			<rect x="2.0" y="66" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="24.64045487050936" y="78" style="font-family: Training bold; font-size: 7.5px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,156) scale(1,-1)">facility.location_master</text>
+			<rect x="166.42519685039372" y="66" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="178.32102281465308" y="78" style="font-family: Training bold; font-size: 7.5px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,156) scale(1,-1)">inventory.inventory_balance</text>
+			<rect x="330.85039370078744" y="66" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="352.5734901728593" y="78" style="font-family: Training bold; font-size: 7.5px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,156) scale(1,-1)">inventory.inventory_lpn</text>
+			<rect x="2.0" y="9" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="6.210889440821859" y="21" style="font-family: Training bold; font-size: 7.5px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,42) scale(1,-1)">inventory.inventory_transaction</text>
+			<rect x="166.42519685039372" y="9" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="209.75801011934058" y="21" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,42) scale(1,-1)">inbound.asn</text>
+			<rect x="330.85039370078744" y="9" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="363.4941200556718" y="21" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,42) scale(1,-1)">inbound.asn_line</text>
+		</g>
+	</g>
+</svg>

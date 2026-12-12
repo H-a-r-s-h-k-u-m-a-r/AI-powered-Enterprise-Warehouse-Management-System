@@ -1,0 +1,18 @@
+flowchart TB
+    n0["master.item_master"]
+    n1["inbound.purchase_order"]
+    n2["inbound.purchase_order_line"]
+    n3["facility.location_master"]
+    n4["inventory.inventory_balance"]
+    n5["inventory.inventory_lpn"]
+    n6["inventory.inventory_transaction"]
+    n7["inbound.asn"]
+    n8["inbound.asn_line"]
+    n7 --> n1
+    n8 --> n7
+    n8 --> n2
+    n2 --> n1
+    n2 --> n0
+    n4 --> n3
+    n6 --> n3
+    n6 --> n4

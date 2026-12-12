@@ -175,7 +175,10 @@ class Demo:
                      (line.split() for line in (HERE / "windows-tools.sha256").read_text(encoding="ascii").splitlines())}
         if self.args.ngrok:
             checksums["ngrok"] = self.args.ngrok_sha256.lower()
-        for name in ("keycloak", "caddy", "ngrok" if self.args.ngrok else "cloudflared"):
+        tools = ["keycloak", "caddy"]
+        if not self.args.local_training:
+            tools.append("ngrok" if self.args.ngrok else "cloudflared")
+        for name in tools:
             path = getattr(self.args, name)
             if sha256(path) != checksums[name]:
                 raise RuntimeError(f"Release tool SHA256 mismatch for {path.name}.")
@@ -342,8 +345,11 @@ class Demo:
             time.sleep(3)
 
     def start_identity(self):
-        self.origin = self.start_ngrok() if self.args.ngrok else self.start_cloudflare()
-        self.hostname = urlsplit(self.origin).hostname
+        if self.args.local_training:
+            self.origin = local("edge")
+        else:
+            self.origin = self.start_ngrok() if self.args.ngrok else self.start_cloudflare()
+        self.hostname = urlsplit(self.origin).netloc
         self.issuer = self.origin + "/realms/warehouseos"
         with ZipFile(self.args.keycloak) as archive:
             archive.extractall(self.folder)
@@ -356,7 +362,10 @@ class Demo:
             shutil.copyfile(REPO / "frontend/public/fonts" / name, fonts / name)
         imports = keycloak / "data" / "import"
         imports.mkdir(parents=True, exist_ok=True)
-        self.run("render-realm", [sys.executable, HERE / "render-realm.py", self.hostname, imports / "realm.json"])
+        realm_command = [sys.executable, HERE / "render-realm.py", self.hostname, imports / "realm.json"]
+        if self.args.local_training:
+            realm_command.append("--loopback-training")
+        self.run("render-realm", realm_command)
         admin = secrets.token_hex(24)
         self.start("identity", [keycloak / "bin" / "kc.bat", "start", "--import-realm"],
                    dict(self.env, KC_HTTP_HOST="127.0.0.1", KC_HTTP_PORT=str(PORTS["identity"]),
@@ -366,7 +375,9 @@ class Demo:
                         KC_DB="postgres", KC_DB_USERNAME="warehouse_identity", KC_DB_PASSWORD=self.identity_password,
                         KC_DB_URL=f"jdbc:postgresql://127.0.0.1:{PORTS['postgres']}/warehouse_identity",
                         JAVA_OPTS_KC_HEAP="-Xms96m -Xmx420m"), cwd=keycloak)
-        self.forward = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": self.hostname, "X-Forwarded-Port": "443"}
+        scheme = "http" if self.args.local_training else "https"
+        port = str(PORTS["edge"]) if self.args.local_training else "443"
+        self.forward = {"X-Forwarded-Proto": scheme, "X-Forwarded-Host": self.hostname, "X-Forwarded-Port": port}
         self.wait_identity()
         auth = body(local("identity") + "/realms/master/protocol/openid-connect/token", {
             "grant_type": "password", "client_id": "admin-cli", "username": "demo-bootstrap", "password": admin,
@@ -442,12 +453,17 @@ COMMIT;
         self.start("edge", [self.args.caddy, "run", "--adapter", "caddyfile", "--config", REPO / "frontend/Caddyfile"],
                    dict(self.env, WAREHOUSE_PUBLIC_HOST=self.hostname, WAREHOUSE_EDGE_SITE=edge_site,
                         WAREHOUSE_EDGE_BIND="127.0.0.1", WAREHOUSE_EDGE_BACKEND=urlsplit(local("backend")).netloc,
+                        WAREHOUSE_EDGE_FORWARD_SCHEME=self.forward["X-Forwarded-Proto"],
+                        WAREHOUSE_EDGE_FORWARD_PORT=self.forward["X-Forwarded-Port"],
                         WAREHOUSE_EDGE_IDENTITY=urlsplit(local("identity")).netloc,
                         WAREHOUSE_EDGE_ROOT=self.args.dist.as_posix(), XDG_CONFIG_HOME=str(self.folder / "edge-config"),
                         XDG_DATA_HOME=str(self.folder / "edge-data"),
                         WAREHOUSE_DEMO_PUBLIC_DIR=self.public_directory.as_posix()),
                    cwd=self.folder)
-        self.wait_public("public-smoke")
+        if self.args.local_training:
+            deadline(35, lambda: ready(local("edge") + "/actuator/health"), "Training edge did not become ready.")
+        else:
+            self.wait_public("public-smoke")
 
     def wait_ai(self):
         deadline(90, lambda: ready(local("ai") + "/internal/health",
@@ -512,6 +528,10 @@ COMMIT;
         if not self.restored:
             self.run("seed-browser", ["node.exe", "node_modules/@playwright/test/cli.js", "test", "--grep",
                                       "receives, allocates, picks"], browser, REPO / "frontend")
+        if self.args.local_training:
+            self.run("training-schema", self.psql(self.database, "warehouse_app") + ["-At", "-f", HERE / "training-schema.sql"],
+                     dict(self.env, PGPASSWORD=self.owner_password))
+            return
         self.check_stop()
         reviewer_subject, reviewer_password = self.actors[self.reviewer_name]
         reviewer_env = dict(browser, WAREHOUSE_E2E_VIEWER_SUBJECT=reviewer_subject,
@@ -653,6 +673,7 @@ def main():
     tunnel = parser.add_mutually_exclusive_group(required=True)
     tunnel.add_argument("--cloudflared", type=existing_path)
     tunnel.add_argument("--ngrok", type=existing_path)
+    tunnel.add_argument("--local-training", action="store_true", help="Run an isolated loopback screenshot workflow and exit.")
     parser.add_argument("--ngrok-origin")
     parser.add_argument("--ngrok-sha256")
     parser.add_argument("--schema-version", required=True)
@@ -666,6 +687,10 @@ def main():
     args = parser.parse_args()
     if args.run_id and not re.fullmatch(r"[0-9a-f]{12}", args.run_id):
         parser.error("--run-id requires twelve lowercase hexadecimal characters")
+    if args.local_training and (args.public_reviewer or args.ngrok_origin or args.ngrok_sha256 or args.restore_run or args.restore_sha256):
+        parser.error("training uses a fresh private cluster with separate identities")
+    if args.local_training:
+        args.capture_training = True
     if args.ngrok and (not NGROK_ORIGIN.fullmatch(args.ngrok_origin or "")
                        or not re.fullmatch(r"[0-9a-fA-F]{64}", args.ngrok_sha256 or "")):
         parser.error("--ngrok requires the account-assigned free HTTPS origin and verified executable SHA256")
@@ -686,7 +711,8 @@ def main():
         demo.start_application()
         demo.check_stop()
         demo.seed()
-        demo.monitor()
+        if not args.local_training:
+            demo.monitor()
     except KeyboardInterrupt:
         pass
     except HTTPError as failure:

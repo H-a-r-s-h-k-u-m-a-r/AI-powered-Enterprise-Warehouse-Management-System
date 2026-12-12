@@ -81,7 +81,7 @@ def header_footer(canvas, pdf):
     canvas.line(50, 41, width - 50, 41)
     canvas.setFillColor(SLATE)
     canvas.setFont(REGULAR, 8)
-    canvas.drawString(50, 27, 'WarehouseOS  /  User training  /  ' + pdf.subject)
+    canvas.drawString(50, 27, 'WarehouseOS  /  ' + pdf.subject)
     canvas.drawRightString(width - 50, 27, str(pdf.page))
     if pdf.page > 1:
         canvas.setFillColor(BLUE)
@@ -169,16 +169,25 @@ def build_manual(entry, path, revision, preparation_date, screens):
                   flow_diagram([f'{index:02d}  {node}' for index, node in enumerate(flow, 1)]),
                   Spacer(1, 7), para('If a check fails, pause at the current step and follow its exception handling.', 'SmallTraining')])
 
+    figure_index = 0
     for index, procedure in enumerate(procedures, 1):
         name, permission, navigation, fields, steps, outcome, impact, error, figures = procedure
+        related = index - 1 if index > 1 else index + 1
+        references = '<link href="#start" color="#17569a">Manual prerequisites and roles</link>'
+        if related <= len(procedures):
+            title = escape(procedures[related - 1][0])
+            references += f' &nbsp;·&nbsp; Related procedure <link href="#procedure-{related}" color="#17569a">{title}</link>'
         story.extend([PageBreak(), para(f'{key}.{index:02d}', 'KickerTraining'), Section(name, f'procedure-{index}'),
-                      para('Access and prerequisites', 'LabelTraining'), para(permission),
+                      para('Applicable roles and required permissions', 'LabelTraining'), para(permission),
+                      para('Prerequisites and related procedures', 'LabelTraining'),
+                      Paragraph(references, STYLES['SmallTraining']),
                       para('Navigation', 'LabelTraining'), para(navigation),
                       para('Fields and validation', 'LabelTraining'),
                       grid(('Field', 'Purpose', 'Input and example', 'Validation'), fields, (.20, .22, .26, .32)),
                       para('Procedure', 'LabelTraining')])
         story.extend(para(f'{step_number}. {step}') for step_number, step in enumerate(steps, 1))
-        for label, value in (('Expected result', outcome), ('System impact', impact), ('Exception handling', error)):
+        for label, value in (('Expected result and status', outcome), ('System and inventory impact', impact),
+                             ('Common errors and troubleshooting', error)):
             story.extend([para(label, 'LabelTraining'), para(value)])
         if figures:
             paths = [(screens / (figure + '.png'), caption) for figure, caption in figures]
@@ -186,7 +195,8 @@ def build_manual(entry, path, revision, preparation_date, screens):
                 story.extend([PageBreak(), Section('Screen reference - ' + name, f'figures-{index}')])
             for image_path, caption in paths:
                 if image_path.is_file():
-                    story.append(image_block(image_path, caption))
+                    figure_index += 1
+                    story.append(image_block(image_path, f'Figure {figure_index}. {caption}'))
                 else:
                     story.append(para('Capture pending for ' + caption, 'SmallTraining'))
 
@@ -206,7 +216,7 @@ def build_index(path, revision, preparation_date):
              Spacer(1, 15), para('How to use this library', 'LabelTraining'),
              para('Open the manual for your role. Start with Getting started, check permissions, then use the procedure and expected result. Keep the PDFs together so the manual links can resolve.'),
              para('Use an isolated synthetic training warehouse. Ask your supervisor for the correct tenant, warehouse and training-only grant before taking on a practice exercise.'),
-             PageBreak(), para('Manual directory', 'SectionTraining')]
+             PageBreak(), Section('Manual directory', 'directory')]
     for filename, key, title, audience, *_ in MANUALS:
         story.append(KeepTogether([linked_pdf(filename, key + '  ' + title), para(audience, 'SmallTraining')]))
     pdf.build(story, onFirstPage=header_footer, onLaterPages=header_footer)

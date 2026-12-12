@@ -1,0 +1,25 @@
+flowchart TB
+    n0["outbound.outbound_order"]
+    n1["outbound.outbound_order_line"]
+    n2["wave.wave_header"]
+    n3["wave.allocation_result"]
+    n4["wave.order_commitment"]
+    n5["shipping.shipment_line"]
+    n6["inventory.reservation"]
+    n7["task.work_task"]
+    n8["packing.carton"]
+    n9["shipping.shipment"]
+    n10["shipping.shipment_carton"]
+    n11["picking.confirmation"]
+    n1 --> n0
+    n11 --> n7
+    n11 --> n3
+    n10 --> n8
+    n10 --> n9
+    n5 --> n1
+    n5 --> n10
+    n5 --> n3
+    n3 --> n6
+    n3 --> n1
+    n3 --> n4
+    n4 --> n0

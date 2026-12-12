@@ -1,0 +1,19 @@
+flowchart TB
+    n0["audit.audit_event"]
+    n1["event.outbox_event"]
+    n2["event.outbox_delivery"]
+    n3["integration.message"]
+    n4["integration.message_attempt"]
+    n5["event.delivery_attempt"]
+    n6["support.incident"]
+    n7["support.investigation"]
+    n8["support.evidence"]
+    n9["recovery.request"]
+    n10["recovery.approval"]
+    n11["recovery.attempt"]
+    n5 --> n2
+    n2 --> n1
+    n4 --> n3
+    n11 --> n10
+    n9 --> n7
+    n7 --> n6

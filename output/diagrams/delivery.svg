@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE svg
+  PUBLIC '-//W3C//DTD SVG 1.0//EN'
+  'http://www.w3.org/TR/2001/REC-SVG-20010904/DTD/svg10.dtd'>
+<svg width="477.27559055118115" height="179" preserveAspectRatio="xMinYMin meet" viewBox="0 0 477 179" xmlns="http://www.w3.org/2000/svg" version="1.0" fill-rule="evenodd" xmlns:xlink="http://www.w3.org/1999/xlink">
+	<title>...</title>
+	<desc>...</desc>
+	<clipPath id="clip">
+		<rect x="0" y="0" width="477.27559055118115" height="179"/>
+	</clipPath>
+	<g id="group" transform="scale(1,-1) translate(0,-179)" style="clip-path: url(#clip)">
+		<g transform="">
+			<path d="M 146.425197,138.5 L 166.425197,138.5 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="166.4252 138.5, 162.2749 141.2884, 162.2749 135.7116" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 310.850394,138.5 L 330.850394,138.5 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="330.8504 138.5, 326.7001 141.2884, 326.7001 135.7116" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 74.212598,123 L 74.212598,97 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="74.2126 97, 77.00102 101.1503, 71.42418 101.1503" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 238.637795,123 L 238.637795,97 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="238.6378 97, 241.4262 101.1503, 235.8494 101.1503" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 403.062992,123 L 403.062992,97 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="403.063 97, 405.8514 101.1503, 400.2746 101.1503" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 403.062992,66 L 403.062992,40 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="403.063 40, 405.8514 44.15027, 400.2746 44.15027" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 74.212598,66 L 74.212598,40 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="74.2126 40, 77.00102 44.15027, 71.42418 44.15027" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<path d="M 238.637795,66 L 238.637795,40 Z" style="stroke: rgb(9%,33%,60%); stroke-linecap: butt; stroke-width: 0.8;"/>
+			<polygon points="238.6378 40, 241.4262 44.15027, 235.8494 44.15027" style="stroke: none; stroke-linecap: butt; stroke-width: 1; fill: rgb(9%,33%,60%); fill-rule: evenodd;"/>
+			<rect x="2.0" y="123" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="42.09467850332186" y="135" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,270) scale(1,-1)">GitHub / main</text>
+			<rect x="166.42519685039372" y="123" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="192.01716539277808" y="135" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,270) scale(1,-1)">Actions / regression</text>
+			<rect x="330.85039370078744" y="123" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="370.0230751337968" y="135" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,270) scale(1,-1)">Images / Trivy</text>
+			<rect x="2.0" y="66" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="30.91723709707186" y="78" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,156) scale(1,-1)">Code + migrations</text>
+			<rect x="166.42519685039372" y="66" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="184.29468004121557" y="78" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,156) scale(1,-1)">Seeded upgrade / Edge</text>
+			<rect x="330.85039370078744" y="66" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="364.5579628291093" y="78" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,156) scale(1,-1)">Approval / GHCR</text>
+			<rect x="2.0" y="9" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="38.72685623769686" y="21" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,42) scale(1,-1)">Windows demo</text>
+			<rect x="166.42519685039372" y="9" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="194.86421129121558" y="21" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,42) scale(1,-1)">PostgreSQL copies</text>
+			<rect x="330.85039370078744" y="9" width="144.42519685039372" height="31" style="stroke: rgb(85%,88%,92%); stroke-linecap: butt; stroke-width: 0.75; fill: rgb(93%,96%,98%); fill-rule: evenodd;"/>
+			<text x="367.1983192744218" y="21" style="font-family: Training bold; font-size: 8.3px;fill: rgb(9%,15%,23%); stroke:none;" transform="translate(0,42) scale(1,-1)">Release bundle</text>
+		</g>
+	</g>
+</svg>

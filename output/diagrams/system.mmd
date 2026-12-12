@@ -1,0 +1,19 @@
+flowchart TB
+    n0["Browser / React"]
+    n1["Public HTTPS / ngrok"]
+    n2["Caddy / same origin"]
+    n3["Keycloak / OIDC"]
+    n4["Spring Boot / WMS"]
+    n5["FastAPI / loopback"]
+    n6["Identity DB"]
+    n7["PostgreSQL V79"]
+    n8["Gemini / optional"]
+    n0 --> n1
+    n1 --> n2
+    n2 --> n4
+    n2 --> n3
+    n4 --> n3
+    n4 --> n5
+    n3 --> n6
+    n4 --> n7
+    n5 --> n8

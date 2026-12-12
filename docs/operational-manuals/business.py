@@ -37,7 +37,7 @@ MANUALS = [
              'Identity and access > Users, Roles and Permissions.',
              [('Subject', 'Keycloak user ID', 'Required; copy from the selected realm account', 'Use the exact immutable ID for the configured issuer.'),
               ('Role', 'Authorized permission set', 'Required; WAREHOUSE_VIEWER', 'Choose a role whose declared scope matches the intended assignment.'),
-              ('Warehouse', 'Scope of the grant', 'Required for a warehouse role; WH', 'Warehouse and its tenant must match.')],
+              ('Warehouse ID', 'Scope of the grant', 'Required for a warehouse role; use the ID of training warehouse WH', 'The current grant form accepts a numeric ID. Check the warehouse record and its tenant before saving.')],
              ['Create a user in the isolated Keycloak realm. Enter credentials directly there and mark them temporary for first-use rotation when appropriate.',
               'Use Users to bind the Keycloak subject. In Roles, review the built-in role or create a custom role with the required permissions.',
               'Assign the user one role at the intended scope. Sign in as the user in a separate browser session and verify positive and negative access.',

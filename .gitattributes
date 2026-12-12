@@ -4,4 +4,7 @@ backend/mvnw.cmd text eol=crlf
 infrastructure/deployment/*.sh text eol=lf
 infrastructure/deployment/postgres/*.sh text eol=lf
 infrastructure/ci/*.sh text eol=lf
-output/pdf/*.pdf binary
+output/**/*.pdf binary
+output/**/*.png binary
+output/**/*.pptx binary
+output/*.zip binary

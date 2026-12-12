@@ -13,15 +13,24 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'public-demo-common.ps1')
-if ($Monitor -and $Provider -eq 'ngrok' -and !(Test-Path -LiteralPath $PublicDemoNgrokConfig)) {
-    'Automatic startup is waiting for the Windows user to configure ngrok.'
-    return
-}
-$ngrok = if ($Provider -eq 'ngrok') { Read-PublicDemoNgrok }
 Initialize-PublicDemoControl
 $startupLog = Join-Path $PublicDemoControl 'scheduled-startup.log'
 if ($Monitor) {
     Add-Content -LiteralPath $startupLog -Encoding utf8 -Value "$(Get-Date -Format o) Scheduled launcher invoked."
+    if ($Provider -eq 'ngrok' -and !(Test-Path -LiteralPath $PublicDemoNgrokConfig -PathType Leaf)) {
+        $message = 'Automatic startup is waiting for this Windows user to configure ngrok.'
+        Add-Content -LiteralPath $startupLog -Encoding utf8 -Value "$(Get-Date -Format o) $message"
+        $message
+        return
+    }
+}
+try {
+    $ngrok = if ($Provider -eq 'ngrok') { Read-PublicDemoNgrok }
+} catch {
+    if ($Monitor) {
+        Add-Content -LiteralPath $startupLog -Encoding utf8 -Value "$(Get-Date -Format o) Could not read the protected ngrok profile. Run configure-public-demo-ngrok.ps1 as this Windows user."
+    }
+    throw
 }
 
 $lockPath = Join-Path $PublicDemoControl 'start.lock'
@@ -179,10 +188,13 @@ do {
     $run = Get-PublicDemoRun $launch
     if ($run -and (Test-Path -LiteralPath (Join-Path $run 'stop'))) { throw 'Public demo shutdown was requested.' }
     $publication = Read-PublicDemoPublication $run
-    if ($publication) {
-        & (Join-Path $PSScriptRoot 'get-public-demo-url.ps1')
+    if ($publication -and (Test-PublicDemoHttps $publication)) {
+        $publication.url
         return
     }
     Start-Sleep -Seconds 2
 } while ([DateTime]::UtcNow -lt $until)
+if ($publication) {
+    throw "The demo published its reviewer manifest, but public HTTPS or issuer readiness did not recover within the wait window. See $($launch.stdout) or run get-public-demo-status.ps1."
+}
 throw "The demo is still starting. See $($launch.stdout) or run get-public-demo-status.ps1."

@@ -1,0 +1,18 @@
+flowchart TB
+    n0["GitHub / main"]
+    n1["Actions / regression"]
+    n2["Images / Trivy"]
+    n3["Code + migrations"]
+    n4["Seeded upgrade / Edge"]
+    n5["Approval / GHCR"]
+    n6["Windows demo"]
+    n7["PostgreSQL copies"]
+    n8["Release bundle"]
+    n0 --> n1
+    n1 --> n2
+    n0 --> n3
+    n1 --> n4
+    n2 --> n5
+    n5 --> n8
+    n3 --> n6
+    n4 --> n7

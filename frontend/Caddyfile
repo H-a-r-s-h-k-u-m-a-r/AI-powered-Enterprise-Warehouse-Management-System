@@ -29,8 +29,8 @@ http://127.0.0.1:2016 {
 		reverse_proxy {$WAREHOUSE_EDGE_IDENTITY:identity:8080} {
 			header_up Host {$WAREHOUSE_PUBLIC_HOST}
 			header_up X-Forwarded-Host {$WAREHOUSE_PUBLIC_HOST}
-			header_up X-Forwarded-Proto https
-			header_up X-Forwarded-Port 443
+			header_up X-Forwarded-Proto {$WAREHOUSE_EDGE_FORWARD_SCHEME:https}
+			header_up X-Forwarded-Port {$WAREHOUSE_EDGE_FORWARD_PORT:443}
 		}
 	}
 

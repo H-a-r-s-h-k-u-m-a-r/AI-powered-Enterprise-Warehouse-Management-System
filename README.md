@@ -6,16 +6,21 @@ WarehouseOS is an enterprise warehouse management system. The PostgreSQL-backed 
 
 WarehouseOS uses React and TypeScript for the operator console, a Java 21 and Spring Boot modular monolith for warehouse operations, PostgreSQL and Flyway for enterprise data, Keycloak for OpenID Connect, and a private FastAPI engine for bounded AI tools and analytical calculations.
 
+When an order stalls, an operator needs to connect demand, on-hand stock, allocation, physical work and system failures. WarehouseOS links those records across the warehouse workflow and gives authorized users scoped diagnostics, evidence-based investigations and controlled recovery.
+
 - The public demo uses the assigned ngrok Free HTTPS address. The address stays the same across restarts, and the demo is available while the laptop and services are online. [Open WarehouseOS](https://cilantro-apple-cardinal.ngrok-free.dev)
 - Configure the free static ngrok domain, start or stop the demo, and enable Windows sign-in startup. [Public demo commands](docs/deployment.md#set-up-the-ngrok-free-domain)
 - Follow the reviewer sign-in, synthetic sample workflows and known limitations. [Demo guide](docs/demo-guide.md)
 - Find source, release verification and CI on the [public WarehouseOS repository](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System).
 - Open the [Operational Documentation Index](output/pdf/Documentation_Index.pdf) with the companion manuals in the same folder. [Manual authoring instructions](docs/operational-manuals/README.md)
+- Download the [hackathon submission ZIP](output/WarehouseOS_Hackathon_Submission.zip) or open the [submission index](output/SUBMISSION_INDEX.md), [final project report](output/technical/Final_Project_Report.pdf) and [editable presentation](output/presentation/WarehouseOS_Hackathon_Presentation.pptx).
 - See the application boundaries, warehouse domains and database design. [System architecture](docs/architecture.md) · [Relational foundation](docs/enterprise-foundation.md)
 - See release setup, zero-cost hosting options and the public acceptance checklist. [Deployment guide](docs/deployment.md) · [Verification ledger](DEVELOPMENT_STATUS.md)
 - See the consolidated manual UAT findings and release decisions. [UAT backlog](docs/uat-backlog.md)
 
 The light workspace uses a permission-aware collapsible sidebar, compact tables and forms, and a warehouse overview with counts read from the selected warehouse. The same Inter typography and blue accent carry through the Keycloak login page, operator workspaces, and public landing page.
+
+Prepared by Harsh Kumar. Hosted regression passed 101 Java, 133 Python and nine authenticated Edge tests, including isolated V79 verification. The image job passed five builds and Compose smoke on rerun. Six HIGH image findings still block registry release. The public reviewer, same-hostname manual restart and synthetic training were independently verified. The natural Windows sign-in check remains open. [Final release report](FINAL_RELEASE_REPORT.md) · [Hosted CI](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System/actions/runs/48941581759) · [Image security review](docs/container-security.md)
 
 ## 1. Check your tools
 
