@@ -48,6 +48,6 @@ docker tag postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f50
 for image in "$WAREHOUSE_BACKEND_IMAGE" "$WAREHOUSE_AI_IMAGE" "$WAREHOUSE_EDGE_IMAGE" "$WAREHOUSE_IDENTITY_IMAGE" \
   warehouseos-ci/postgres:verified; do
   docker save "$image" -o "$tmp/image.tar"
-  docker run --rm -v "$tmp/cache:/cache" -v "$tmp/image.tar:/scan/image.tar:ro" "$scanner" \
+  docker run --rm --user "$(id -u):$(id -g)" -v "$tmp/cache:/cache" -v "$tmp/image.tar:/scan/image.tar:ro" "$scanner" \
     image --cache-dir /cache --input /scan/image.tar --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1
 done

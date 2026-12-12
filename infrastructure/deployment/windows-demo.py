@@ -1,6 +1,7 @@
 """Run an HTTPS demo backed by a dedicated Windows PostgreSQL cluster."""
 import argparse
 import csv
+from datetime import datetime
 import hashlib
 from ipaddress import IPv4Address
 import json
@@ -114,6 +115,7 @@ class Demo:
         self.engine_token = secrets.token_hex(32)
         self.postgres_running = False
         self.ngrok_authtoken = os.environ.pop("NGROK_AUTHTOKEN", "") if args.ngrok else ""
+        self.ngrok_launches = 0
         if args.ngrok and not re.fullmatch(r"[A-Za-z0-9_-]{20,512}", self.ngrok_authtoken):
             raise ValueError("Provide the user's protected ngrok agent authtoken.")
         self.reviewer_name = "demo-reviewer"
@@ -128,11 +130,11 @@ class Demo:
             self.reviewer_name, self.reviewer_password = username, password
         self.public_directory = self.folder / "public"
 
-    def start(self, name, command, environment=None, cwd=None, redact=None):
+    def start(self, name, command, environment=None, cwd=None, redact=None, log_name=None):
         arguments = [str(arg) for arg in command]
         kwargs = dict(cwd=cwd, env=environment or self.env, stderr=subprocess.STDOUT,
                       stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
-        log = self.folder / (name + ".log")
+        log = self.folder / (log_name or name + ".log")
         if redact:
             child = subprocess.Popen(arguments, stdout=subprocess.PIPE, **kwargs)
             Thread(target=write_redacted_log, args=(child.stdout, log, redact.encode("ascii"))).start()
@@ -227,25 +229,97 @@ class Demo:
 
         return deadline(75, public_origin, "Cloudflare did not register within 75 seconds.")
 
-    def start_ngrok(self):
+    def tunnel_notice(self, message):
+        print(f"{datetime.now().astimezone().isoformat(timespec='seconds')} ngrok: {message}", flush=True)
+
+    def start_ngrok(self, attempts=3):
+        for attempt in range(1, attempts + 1):
+            self.check_stop()
+            try:
+                return self.register_ngrok()
+            except TimeoutError as failure:
+                self.tunnel_notice(f"Registration attempt {attempt}/{attempts} failed: {failure}")
+                self.stop_child("tunnel")
+                if attempt == attempts:
+                    raise RuntimeError("ngrok registration retries exhausted. Review the protected tunnel logs.") from None
+                for _ in range(attempt * 8):
+                    self.check_stop()
+                    time.sleep(1)
+
+    def register_ngrok(self):
         config = self.folder / "ngrok.yml"
         config.write_text(NGROK_AGENT_CONFIG, encoding="utf-8")
         token = self.ngrok_authtoken
-        self.ngrok_authtoken = ""
+        self.ngrok_launches += 1
+        log_name = "tunnel.log" if self.ngrok_launches == 1 else f"tunnel-{self.ngrok_launches}.log"
+        self.tunnel_notice(f"Starting agent. Protected log: {log_name}.")
         tunnel = self.start("tunnel", [self.args.ngrok, "http", local("edge"), "--config", config,
                                        "--url", self.args.ngrok_origin, "--inspect=false"],
-                            dict(self.env, NGROK_AUTHTOKEN=token), redact=token)
-        log = self.folder / "tunnel.log"
+                            dict(self.env, NGROK_AUTHTOKEN=token), redact=token, log_name=log_name)
+        log = self.folder / log_name
 
         def public_origin():
             self.check_stop()
             if tunnel.poll() is not None:
-                raise RuntimeError("ngrok exited before registering. Review the protected tunnel.log.")
+                raise TimeoutError(f"Agent exited before registering. See {log_name}.")
             if log.is_file():
                 return ngrok_started(log.read_text(encoding="utf-8", errors="replace"), self.args.ngrok_origin)
             return None
 
-        return deadline(75, public_origin, "ngrok did not register the assigned domain within 75 seconds.")
+        until = time.monotonic() + 75
+        while time.monotonic() < until:
+            origin = public_origin()
+            if origin:
+                self.tunnel_notice("Registered the configured HTTPS hostname.")
+                return origin
+            time.sleep(1)
+        raise TimeoutError(f"No registration in 75 seconds. See {log_name}.")
+
+    def public_tunnel_ready(self):
+        result = subprocess.run(
+            ["curl.exe", "--ipv4", "--fail", "--silent", "--max-time", "8",
+             "--header", "ngrok-skip-browser-warning: 1", self.origin + "/actuator/health"],
+            capture_output=True, env=self.env, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        if result.returncode != 0:
+            return False
+        try:
+            return json.loads(result.stdout).get("status") == "UP"
+        except (AttributeError, ValueError):
+            return False
+
+    def monitor(self):
+        failures = repairs = 0
+        next_probe = time.monotonic() + 300
+        repair_after = 0
+        while not (self.folder / "stop").exists():
+            for name, child in self.children.items():
+                if child.poll() is not None and (name != "tunnel" or not self.args.ngrok):
+                    raise RuntimeError(f"The {name} process exited. The tunnel is shutting down.")
+            if self.args.ngrok and time.monotonic() >= next_probe:
+                tunnel = self.children["tunnel"]
+                if tunnel.poll() is None and self.public_tunnel_ready():
+                    if failures:
+                        self.tunnel_notice("Public health recovered.")
+                    failures = repairs = 0
+                    next_probe = time.monotonic() + 300
+                else:
+                    next_probe = time.monotonic() + 45
+                    failures += 1
+                    if failures == 1:
+                        self.tunnel_notice("Public health is unavailable. Waiting for agent reconnection.")
+                    if failures >= 3 and repairs < 3 and time.monotonic() >= repair_after:
+                        repairs += 1
+                        self.tunnel_notice(f"Replacing the owned agent only (recovery {repairs}/3).")
+                        self.stop_child("tunnel")
+                        try:
+                            self.start_ngrok(attempts=1)
+                        except RuntimeError as failure:
+                            self.tunnel_notice(str(failure))
+                        repair_after = time.monotonic() + 180
+                        if repairs == 3:
+                            self.tunnel_notice("Recovery limit reached. Health probes continue. Use the status and restart scripts if needed.")
+            time.sleep(3)
 
     def start_identity(self):
         self.origin = self.start_ngrok() if self.args.ngrok else self.start_cloudflare()
@@ -404,6 +478,10 @@ COMMIT;
         browser = dict(self.env, WAREHOUSE_E2E_URL=self.origin, WAREHOUSE_E2E_BROWSER="msedge",
                        WAREHOUSE_E2E_USERNAME="demo-operator", WAREHOUSE_E2E_PASSWORD=self.actors["demo-operator"][1],
                        WAREHOUSE_DEMO_TENANT_CODE=code)
+        if self.args.capture_training:
+            training = self.folder / "training-screenshots"
+            training.mkdir()
+            browser["WAREHOUSE_E2E_TRAINING_SCREENSHOTS"] = str(training)
         if self.args.ngrok:
             # Playwright's Node API client can select an IPv6 path that resets on the Windows host.
             browser["NODE_OPTIONS"] = "--dns-result-order=ipv4first --no-network-family-autoselection"
@@ -459,6 +537,11 @@ COMMIT;
         metadata.replace(self.folder / "public.json")
         print(f"Verified public demo {self.origin} with synthetic tenant {code}.", flush=True)
         print("Use the Windows-protected reviewer credential file. Keep it out of Git and chat.", flush=True)
+        if self.args.capture_training:
+            try:
+                self.run("training-screenshots", [*reviewer_test, "--capture-training"], reviewer_env, REPO / "frontend")
+            except RuntimeError as failure:
+                print(f"Optional training screen capture ended: {failure}", flush=True)
 
     def backup_and_restart(self):
         admin = dict(self.env, PGPASSWORD=self.admin_password)
@@ -550,6 +633,8 @@ def main():
     parser.add_argument("--run-id", help="Run identifier assigned by the Windows public demo controller.")
     parser.add_argument("--public-reviewer", action="store_true",
                         help="Publish the provided disposable reviewer on the isolated demo landing page.")
+    parser.add_argument("--capture-training", action="store_true",
+                        help="Capture screenshots of the isolated synthetic training data.")
     args = parser.parse_args()
     if args.run_id and not re.fullmatch(r"[0-9a-f]{12}", args.run_id):
         parser.error("--run-id requires twelve lowercase hexadecimal characters")
@@ -569,11 +654,7 @@ def main():
         demo.start_application()
         demo.check_stop()
         demo.seed()
-        while not (demo.folder / "stop").exists():
-            for name, child in demo.children.items():
-                if child.poll() is not None:
-                    raise RuntimeError(f"The {name} process exited. The tunnel is shutting down.")
-            time.sleep(3)
+        demo.monitor()
     except KeyboardInterrupt:
         pass
     except HTTPError as failure:

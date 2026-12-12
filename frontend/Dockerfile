@@ -8,6 +8,7 @@ ENV VITE_WAREHOUSE_OIDC_URL=same-origin VITE_WAREHOUSE_OIDC_REALM=warehouseos VI
 RUN npm run build
 
 FROM caddy:2.11.7-alpine@sha256:e70b164da81ef698b3ad19af799ea6086ce6d9e48ed4079eb9fe26f6fbf14ee5
+RUN apk upgrade --no-cache
 COPY Caddyfile /etc/caddy/Caddyfile
 COPY --from=build /build/dist /srv
 RUN mkdir -p /data/caddy /config/caddy && chown -R 10001:10001 /data /config

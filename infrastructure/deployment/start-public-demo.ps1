@@ -6,6 +6,7 @@ param(
     [string]$BackendJar,
     [string]$ReviewerCredentialFile,
     [switch]$AdoptStoppedController,
+    [switch]$CaptureTraining,
     [switch]$Monitor,
     [ValidateRange(0, 1200)][int]$WaitSeconds = 0
 )
@@ -18,7 +19,15 @@ if ($Monitor -and $Provider -eq 'ngrok' -and !(Test-Path -LiteralPath $PublicDem
 $ngrok = if ($Provider -eq 'ngrok') { Read-PublicDemoNgrok }
 Initialize-PublicDemoControl
 
-$lock = [IO.File]::Open((Join-Path $PublicDemoControl 'start.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+$lockPath = Join-Path $PublicDemoControl 'start.lock'
+$lockUntil = [DateTime]::UtcNow.AddSeconds(20)
+do {
+    try { $lock = [IO.File]::Open($lockPath, 'OpenOrCreate', 'ReadWrite', 'None') }
+    catch [IO.IOException] {
+        if ([DateTime]::UtcNow -ge $lockUntil) { throw 'Another launcher held the public demo start lock for 20 seconds.' }
+        Start-Sleep -Milliseconds 500
+    }
+} until ($lock)
 try {
     $launch = Read-PublicDemoLaunch -AllowOtherCheckout:$AdoptStoppedController
     $process = Get-PublicDemoProcess $launch
@@ -69,6 +78,7 @@ try {
         $runId = [Guid]::NewGuid().ToString('N').Substring(0, 12)
         $arguments = @('-u', (Join-Path $PSScriptRoot 'windows-demo.py'), '--public-reviewer',
             '--schema-version', '79', '--run-id', $runId)
+        if ($CaptureTraining) { $arguments += '--capture-training' }
         if ($ngrok) {
             $paths['ngrok'] = $ngrok.executable
             $arguments += '--ngrok-origin', $ngrok.origin, '--ngrok-sha256', $ngrok.sha256

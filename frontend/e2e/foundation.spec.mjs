@@ -428,6 +428,15 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
 }) => {
   const demo = process.env.WAREHOUSE_DEMO_TENANT_CODE
   test.setTimeout(demo && process.env.WAREHOUSE_E2E_URL?.startsWith('https://') ? 720_000 : 360_000)
+  async function captureTraining(name) {
+    const folder = demo && process.env.WAREHOUSE_E2E_TRAINING_SCREENSHOTS
+    if (!folder) return
+    try {
+      await page.screenshot({ path: `${folder}/${name}.png`, animations: 'disabled', timeout: 5000 })
+    } catch {
+      console.log('Capture unavailable for ' + name + '.')
+    }
+  }
   let browserAuthorization
   if (demo) {
     // The browser refreshes its Keycloak token during a long public run. Reuse its current signed scope for fixture calls.
@@ -1020,6 +1029,7 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await form.getByLabel('Staged carton', { exact: true }).selectOption(carton.id)
   })
   const { items: [shipment] } = await command('GET', shipping + '/shipments?q=BROWSER-SHIP')
+  await captureTraining('shipment-planned')
   if (process.env.WAREHOUSE_E2E_COPILOT === 'true') {
     const providerModel = process.env.WAREHOUSE_E2E_COPILOT_GEMINI_MODEL
     if (providerModel) {
@@ -1112,6 +1122,7 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await copilot.locator('[data-navigation-id="OUTBOUND_WAVE_PLANNER"]').click()
     await expect(page).toHaveURL(/\/outbound\/waves\/planner\?/)
     await expect(copilot.getByText('BROWSER-SHIP', { exact: true }).first()).toBeVisible()
+    await captureTraining('copilot')
     await copilot.getByRole('button', { name: 'Delete conversation' }).click()
     await copilot.getByRole('button', { name: 'Confirm deletion' }).click()
     await expect(copilot.getByRole('combobox', { name: 'Conversation', exact: true })).toHaveValue('')
@@ -1141,6 +1152,7 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await page.getByRole('button', { name: 'Execute read-only query' }).click()
     const results = page.getByLabel('Query results')
     await expect(results.getByRole('row').filter({ hasText: 'BROWSER-SHIP' })).toContainText('CONFIRMED')
+    await captureTraining('workbench-result')
     await page.getByLabel('Saved query name').fill('Shipped sample')
     await page.getByRole('button', { name: 'Save validated SQL' }).click()
     await expect(page.getByRole('button', { name: 'Shipped sample' })).toBeVisible()
@@ -1174,6 +1186,7 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     for (let step=0; step<5; step++) await page.getByRole('button', {name:'Run next check'}).click()
     await expect(page.getByRole('heading', {name:'Review-only resolution plan'})).toBeVisible()
     await expect(page.getByLabel('Investigation evidence')).toContainText(/Deterministic|Unknown/)
+    await captureTraining('support-evidence')
     await expect(page.getByRole('button', {name:'Close after verification'})).toHaveCount(0)
     expect((await command('GET', shipping + '/shipments/' + shipment.id)).status).toBe('CONFIRMED')
     await page.getByRole('link', {name:'Known errors and runbooks'}).click()
@@ -1193,6 +1206,7 @@ test('receives, allocates, picks, packs, ships and dispatches real stock through
     await expect(page.getByRole('heading',{name:/^Prediction #/})).toBeVisible()
     await expect(page.getByText('Synthetic demonstration data',{exact:true})).toBeVisible()
     await expect(page.getByRole('cell',{name:'2025-10-29'})).toBeVisible()
+    await captureTraining('intelligence-forecast')
     await page.getByRole('button',{name:'Record feedback'}).click()
     await expect(page.getByText('Feedback recorded',{exact:true})).toBeVisible()
     await page.getByRole('button',{name:'Open support incident'}).click()

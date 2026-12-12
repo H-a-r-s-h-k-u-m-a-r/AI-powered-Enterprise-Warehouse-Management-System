@@ -73,6 +73,41 @@ async function signIn(username, password) {
   return { api, identity, page, session }
 }
 
+async function captureTraining(page, scope) {
+  const folder = process.env.WAREHOUSE_E2E_TRAINING_SCREENSHOTS
+  if (!folder) throw new Error('Set the protected training screenshot directory.')
+  const screens = [
+    ['overview', '/overview', /Warehouse overview/i],
+    ['administration', '/administration/settings', /Enterprise Administration|Effective Configuration/i],
+    ['roles', '/access/roles', /^Roles$/i],
+    ['catalog', '/catalog', /Catalog|Tenant/i],
+    ['items', '/master/items', /Item/i],
+    ['purchase-orders', '/inbound/purchase-orders', /Purchase Orders/i],
+    ['receiving', '/inbound/receipts', /Receiving Workbench/i],
+    ['inventory', '/inventory/inventory-balances', /Inventory Balances/i],
+    ['outbound', '/outbound/orders', /Order/i],
+    ['wave-planner', '/outbound/waves/planner', /Wave Planner/i],
+    ['picking', '/execution/pick-tasks', /Pick Task/i],
+    ['shipping', '/shipping/shipments', /Shipment Planner/i],
+    ['jobs', '/console/jobs', /Job Definitions/i],
+    ['deliveries', '/integrator/deliveries', /Delivery/i],
+    ['automation', '/automation', /Automation Console/i],
+    ['workbench', '/copilot/sql', /AI SQL Workbench/i],
+    ['recovery', '/support/recovery', /Recovery/i],
+    ['intelligence', '/intelligence/datasets', /AI Intelligence/i],
+  ]
+  for (const [name, path, title] of screens) {
+    try {
+      await openDemoPage(page, path + scope)
+      await page.getByRole('heading', { name: title }).first().waitFor({ state: 'visible', timeout: 15_000 })
+      await page.screenshot({ path: join(folder, name + '.png'), animations: 'disabled', timeout: 8000 })
+      console.log('Captured synthetic warehouse screen ' + name + '.')
+    } catch {
+      console.log('Capture unavailable for ' + name + '. The expected screen did not settle in time.')
+    }
+  }
+}
+
 const signedIn = []
 try {
   const operator = await signIn(process.env.WAREHOUSE_E2E_USERNAME, process.env.WAREHOUSE_E2E_PASSWORD)
@@ -91,6 +126,9 @@ try {
   const warehousing = base + 'companies/' + company.id + '/warehouses'
   const warehouses = await list(warehousing)
   const warehouse = warehouses.find(row => row.code === 'WH')
+  if (process.argv.includes('--capture-training')) {
+    await captureTraining(operator.page, '?tenant=' + tenant.id + '&warehouse=' + warehouse.id)
+  } else {
   const existing = process.argv.includes('--verify-existing')
   const excluded = existing ? warehouses.find(row => row.code === 'REVIEW-DENIED')
     : await ok(api, 'post', warehousing, { code: 'REVIEW-DENIED', name: 'Synthetic scope probe' })
@@ -138,6 +176,7 @@ try {
     await page.waitForURL(url => url.origin === origin && url.pathname === '/login')
     await expect(page.getByRole('button', { name: 'Sign in with Keycloak' })).toBeVisible()
     console.log('Keycloak logout returned the reviewer to the same public origin.')
+  }
   }
 } finally {
   for (const actor of signedIn) {

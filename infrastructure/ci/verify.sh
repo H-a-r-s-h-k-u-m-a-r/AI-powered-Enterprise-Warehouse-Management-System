@@ -93,10 +93,11 @@ INSERT INTO iam.user_role (user_id,role_id,scope)
 COMMIT;
 SQL
 
+export WAREHOUSE_COPILOT_ENGINE_PORT=8093
 (cd ai-engine && exec python -m uvicorn warehouse_copilot.service:app_factory --factory \
-  --host 127.0.0.1 --port 8093 --no-access-log) >"$tmp/engine.log" 2>&1 &
+  --host 127.0.0.1 --port "$WAREHOUSE_COPILOT_ENGINE_PORT" --no-access-log) >"$tmp/engine.log" 2>&1 &
 children+=("$!")
-wait_http http://127.0.0.1:8093/internal/health -H "Authorization: Bearer $WAREHOUSE_COPILOT_INTERNAL_TOKEN"
+wait_http "http://127.0.0.1:$WAREHOUSE_COPILOT_ENGINE_PORT/internal/health" -H "Authorization: Bearer $WAREHOUSE_COPILOT_INTERNAL_TOKEN"
 (cd backend && sh ./mvnw -B -ntp verify)
 python infrastructure/ci/verify-suites.py backend/target/surefire-reports
 
