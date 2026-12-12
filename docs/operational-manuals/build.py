@@ -181,13 +181,14 @@ def build_manual(entry, path, revision, preparation_date, screens):
         for label, value in (('Expected result', outcome), ('System impact', impact), ('Exception handling', error)):
             story.extend([para(label, 'LabelTraining'), para(value)])
         if figures:
-            story.extend([PageBreak(), Section('Screen reference - ' + name, f'figures-{index}')])
-            for figure, caption in figures:
-                image_path = screens / (figure + '.png')
+            paths = [(screens / (figure + '.png'), caption) for figure, caption in figures]
+            if any(image_path.is_file() for image_path, _ in paths):
+                story.extend([PageBreak(), Section('Screen reference - ' + name, f'figures-{index}')])
+            for image_path, caption in paths:
                 if image_path.is_file():
                     story.append(image_block(image_path, caption))
                 else:
-                    story.append(para('Capture pending for ' + caption))
+                    story.append(para('Capture pending for ' + caption, 'SmallTraining'))
 
     prompt, result = exercise
     story.extend([PageBreak(), Section('Practice and verification', 'practice'), para(prompt),

@@ -87,7 +87,7 @@ MANUALS = [
              'The shipment is CONFIRMED, the verified outbound quantities leave on-hand, and dispatch records trailer departure.',
              'Shipment confirmation is the physical deduction boundary. Retrying the same accepted operation cannot deduct twice. Dispatch adds the departure event.',
              'If a response is lost, inspect the recorded shipment and ledger before retry. For failed verification or seal mismatch, stop and escalate to shipping control.',
-             [('shipment-confirmed', 'Same synthetic shipment after authorized confirmation'), ('shipping', 'Shipment Planner and the resulting synthetic shipment')]),
+             [('shipment-confirmed', 'Same synthetic shipment after authorized confirmation'), ('shipping', 'Shipment Planner controls in the isolated warehouse')]),
         ],
         ('Confirm a synthetic shipment with 1 staged carton and inspect the ledger before loading, after loading and after confirmation.',
          'Only confirmation deducts physical on-hand. Repeated confirmation is blocked or idempotent. Dispatch records departure.'),

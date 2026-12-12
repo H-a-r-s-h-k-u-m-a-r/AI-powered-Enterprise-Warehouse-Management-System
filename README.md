@@ -10,6 +10,7 @@ WarehouseOS uses React and TypeScript for the operator console, a Java 21 and Sp
 - Configure the free static ngrok domain, start or stop the demo, and enable Windows sign-in startup. [Public demo commands](docs/deployment.md#set-up-the-ngrok-free-domain)
 - Follow the reviewer sign-in, synthetic sample workflows and known limitations. [Demo guide](docs/demo-guide.md)
 - Find source, release verification and CI on the [public WarehouseOS repository](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System).
+- Open the [Operational Documentation Index](output/pdf/Documentation_Index.pdf) with the companion manuals in the same folder. [Manual authoring instructions](docs/operational-manuals/README.md)
 - See the application boundaries, warehouse domains and database design. [System architecture](docs/architecture.md) · [Relational foundation](docs/enterprise-foundation.md)
 - See release setup, zero-cost hosting options and the public acceptance checklist. [Deployment guide](docs/deployment.md) · [Verification ledger](DEVELOPMENT_STATUS.md)
 - See the consolidated manual UAT findings and release decisions. [UAT backlog](docs/uat-backlog.md)

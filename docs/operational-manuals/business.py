@@ -132,7 +132,7 @@ MANUALS = [
              'The PO and ASN are visible in the active warehouse. The expected balance updates, and physical stock is unchanged.',
              'Expected receipts feed inbound planning. Inventory is posted later during receiving.',
              'If the ASN cannot reference a line, confirm the supplier, open balance, warehouse and UOM first.',
-             [('purchase-orders', 'Synthetic purchase orders in the assigned warehouse')]),
+             [('purchase-orders', 'Restricted reviewer view of synthetic purchase orders in the assigned warehouse')]),
             ('Post a receipt, inspect and put away', 'Your grants must cover receipt posting, applicable inspections and putaway confirmation separately.',
              'Inbound > Receiving Workbench, Receiving Exceptions and the directed putaway work area.',
              [('ASN or shipment', 'Source of announced items', 'Select the expected record', 'Check arrival, scope and open quantity.'),
