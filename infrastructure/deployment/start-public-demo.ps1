@@ -7,6 +7,7 @@ param(
     [string]$ReviewerCredentialFile,
     [switch]$AdoptStoppedController,
     [switch]$CaptureTraining,
+    [switch]$FreshSynthetic,
     [switch]$Monitor,
     [ValidateRange(0, 1200)][int]$WaitSeconds = 0
 )
@@ -18,6 +19,10 @@ if ($Monitor -and $Provider -eq 'ngrok' -and !(Test-Path -LiteralPath $PublicDem
 }
 $ngrok = if ($Provider -eq 'ngrok') { Read-PublicDemoNgrok }
 Initialize-PublicDemoControl
+$startupLog = Join-Path $PublicDemoControl 'scheduled-startup.log'
+if ($Monitor) {
+    Add-Content -LiteralPath $startupLog -Encoding utf8 -Value "$(Get-Date -Format o) Scheduled launcher invoked."
+}
 
 $lockPath = Join-Path $PublicDemoControl 'start.lock'
 $lockUntil = [DateTime]::UtcNow.AddSeconds(20)
@@ -82,6 +87,12 @@ try {
         if ($ngrok) {
             $paths['ngrok'] = $ngrok.executable
             $arguments += '--ngrok-origin', $ngrok.origin, '--ngrok-sha256', $ngrok.sha256
+            if (!$FreshSynthetic -and (Test-Path -LiteralPath $PublicDemoCheckpoint -PathType Leaf)) {
+                $checkpoint = Get-Content -LiteralPath $PublicDemoCheckpoint -Raw | ConvertFrom-Json
+                if ($checkpoint.runId -cnotmatch '^[a-f0-9]{12}$' -or $checkpoint.sha256 -cnotmatch '^[a-f0-9]{64}$' -or
+                    $checkpoint.origin -cne $ngrok.origin) { throw 'The verified demo checkpoint does not match this ngrok profile.' }
+                $arguments += '--restore-run', $checkpoint.runId, '--restore-sha256', $checkpoint.sha256
+            }
         } else {
             $paths['cloudflared'] = Join-Path $ArtifactsRoot 'phase20/cloudflared.exe'
         }
@@ -139,13 +150,20 @@ try {
             $secure.Dispose()
         }
     }
+} catch {
+    if ($Monitor) {
+        Add-Content -LiteralPath $startupLog -Encoding utf8 -Value "$(Get-Date -Format o) Launcher setup failed ($($_.Exception.GetType().Name))."
+    }
+    throw
 } finally {
     $lock.Dispose()
 }
 
 if ($Monitor) {
+    Add-Content -LiteralPath $startupLog -Encoding utf8 -Value "$(Get-Date -Format o) Monitoring run $($launch.runId), supervisor $($process.Id)."
     $process.WaitForExit()
     if ($null -ne $process.ExitCode -and $process.ExitCode -ne 0) {
+        Add-Content -LiteralPath $startupLog -Encoding utf8 -Value "$(Get-Date -Format o) Run $($launch.runId) exited with code $($process.ExitCode). See its protected error log."
         throw "The public demo exited with code $($process.ExitCode). See $($launch.stderr)."
     }
     return

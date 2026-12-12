@@ -7,7 +7,9 @@ x-backend-image: &backend-image
 
 services:
   postgres:
-    image: postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35
+    image: ${WAREHOUSE_POSTGRES_IMAGE:?Set the tested PostgreSQL image}
+    build:
+      context: ./postgres
     environment:
       POSTGRES_USER: warehouse_local_admin
       POSTGRES_DB: postgres

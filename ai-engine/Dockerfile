@@ -1,9 +1,10 @@
 # syntax=docker/dockerfile:1
-FROM python:3.12.16-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+FROM python:3.12.16-alpine3.24@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+RUN apk upgrade --no-cache
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 WORKDIR /app
 COPY requirements.lock ./
-RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.lock && pip check
+RUN --mount=type=cache,target=/root/.cache/pip pip install --only-binary=:all: -r requirements.lock && pip check
 COPY warehouse_copilot ./warehouse_copilot
 USER 10001:10001
 HEALTHCHECK --interval=15s --timeout=4s --start-period=20s --retries=5 \

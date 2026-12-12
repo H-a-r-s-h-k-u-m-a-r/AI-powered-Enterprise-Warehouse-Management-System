@@ -1,10 +1,18 @@
 # WarehouseOS Development Status
 
-**Last checked:** 2026-12-07, IST
+**Last checked:** 2026-12-12, IST
 
 **Checkout:** `codex/consolidated-release` in the original WarehouseOS workspace. The accepted Phase 19 and Phase 20 refs, the Java upgrade branch, and the local stash retain their original history.
 
 Phase 18 Warehouse Automation Gateway passed local simulator acceptance at `554f6b1`. Phase 19 passed local acceptance at isolated migration V79 on 2026-12-06 IST. Verified coverage is **23 of 24 capabilities (95.83%)**.
+
+### December 12 public recovery and hosted verification
+
+The Windows task was still monitoring the December 7 demo. Task Scheduler's Operational history was disabled. The protected ngrok logs showed heartbeat timeouts with DNS and reconnect errors on December 12. The existing app and proxy listeners were present, and their local HTTP probes timed out during the outage. The owned stack was restarted and the accepted synthetic application checkpoint was restored into a separate isolated PostgreSQL cluster at V79. The new Keycloak realm reissued the synthetic identities and the reviewer grant was reprovisioned under the signed operator.
+
+The recovered public demo reported `Ready` on the same HTTPS hostname, with all five loopback listeners. Signed Edge verified the `GFG_user` login, administration and scope denials, logout, and light landing. Concurrent PowerShell start calls reused the same supervisor and single ngrok agent. A read-only check found zero mismatches across all 19 fingerprints for the original V79 database. Startup now backs off between up to three tunnel registrations and logs protected evidence by attempt. The active supervisor allows native reconnection and can replace only its owned agent after continued public health failures. A Windows logoff and fresh sign-in remains a coordinated check.
+
+Git Credential Manager authenticated the configured repository. Its original empty `main` was initialized with the scanned release and the repository was made public with the owner's approval. Hosted CI uses standard `ubuntu-24.04` runners. The second run passed the PostgreSQL and signed Keycloak regression, seeded migration to V79, 101 Java tests with no skips, 133 Python tests and nine Edge tests. Its repository secret and dependency scans passed. Its patched Alpine Java image passed the image scan. The next image scan reported 85 high and two critical findings in the Python image's Debian base, which prevented release publication. [Hosted CI run](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System/actions/runs/48932020439)
 
 ### ngrok static public demo
 
@@ -458,7 +466,7 @@ The browser fixture cleanup scripts ran successfully. Read-only database checks 
 | 21 | Database-aware incident investigation | Completed | Signed PostgreSQL, authenticated Edge and live Gemini samples verified scoped incident management, resumable plans, evidence provenance, qualified findings, impact, review-only resolution, and read-only post-resolution verification. |
 | 22 | Approved incident recovery | Completed | Signed scope and role denials, immutable approval, four real domain actions, replay safety, incident verification, live Gemini proposals and the Edge recovery workflow passed local acceptance. |
 | 23 | Production operations | Completed | The V79 checks verified startup ownership, readiness, managed shutdown, worker draining, instance diagnostics, evidence-based alerts, retention preview, read-only AI tools, mixed workload, credential handling and isolated backup and restore. The runbook records production limits. |
-| 24 | CI/CD and deployment | Partial | The 22 public Windows demo checks passed, with ngrok cutover and full-stack restart verified. GitHub publishing, hosted CI, container builds and scans, and registry delivery still require GitHub browser authorization and confirmation of zero-cost usage controls. |
+| 24 | CI/CD and deployment | Partial | Source is public with approval. The signed hosted regression and the public Windows demo passed. Container security verification, tagged registry delivery and a fresh Windows sign-in check are pending. |
 
 ## Repository Structure
 
@@ -833,7 +841,7 @@ Phase 4 keeps the Spring Boot modular monolith, schema ownership, and React Type
 
 **Phase 17 acceptance:** Complete for local development and the authorized Gemini sandbox. The existing 24-capability ledger has no separate predictive intelligence group. Representative production history, calibrated staffing and physical travel distances remain unavailable for production model evaluation. [Intelligence API and limitations](docs/intelligence.md)
 
-**Current milestone** is Phase 20 release acceptance. GitHub publishing and zero-cost hosted CI verification are required for capability 24. The original development database and isolated deployment schema both use V79. [Deployment guide](docs/deployment.md)
+**Current milestone** is Phase 20 release acceptance. Finish the container security scan and controlled tagged delivery, then complete the Windows sign-in check. The original development database and isolated deployment schema both use V79. Operational manual preparation is proceeding in parallel. [Deployment guide](docs/deployment.md)
 
 ## Milestone Maintenance
 

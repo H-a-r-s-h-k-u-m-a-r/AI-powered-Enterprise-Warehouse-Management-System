@@ -129,6 +129,16 @@ class Demo:
                 raise ValueError("Provide a distinct disposable reviewer username and password.")
             self.reviewer_name, self.reviewer_password = username, password
         self.public_directory = self.folder / "public"
+        self.restored = None
+        if args.restore_run:
+            previous = self.folder.parent / f"demo-{args.restore_run}"
+            manifest = json.loads((previous / "public.json").read_text(encoding="utf-8"))
+            archive = previous / f"{self.database}.dump"
+            if (manifest.get("url") != args.ngrok_origin or manifest.get("provider") != "ngrok"
+                    or not re.fullmatch(r"DEMO_[A-F0-9]{8}", manifest.get("tenantCode", ""))
+                    or manifest.get("reviewer") != self.reviewer_name or sha256(archive) != args.restore_sha256):
+                raise ValueError("The protected demo checkpoint does not match this origin, reviewer or archive.")
+            self.restored = (archive, manifest["tenantCode"])
 
     def start(self, name, command, environment=None, cwd=None, redact=None, log_name=None):
         arguments = [str(arg) for arg in command]
@@ -195,6 +205,13 @@ class Demo:
                               WAREHOUSE_IDENTITY_DB_PASSWORD=self.identity_password)
         self.run("pg-provision", self.psql("postgres", "warehouse_local_admin"), with_bootstrap, input_text=provision)
         self.database_url = f"jdbc:postgresql://127.0.0.1:{PORTS['postgres']}/{self.database}"
+        if self.restored:
+            archive, _ = self.restored
+            self.run("restore-verified-demo", [self.pg / "pg_restore.exe", "-h", "127.0.0.1",
+                     "-p", PORTS["postgres"], "-U", "warehouse_local_admin", "-w", "--exit-on-error",
+                     "--single-transaction", "-d", self.database, archive],
+                     dict(self.env, PGPASSWORD=self.admin_password))
+            print("Restored the verified synthetic application checkpoint into the isolated cluster.", flush=True)
         self.run("flyway", [self.args.java, "-Xmx300m", "-jar", self.args.jar, "migrate-release-database"],
                  dict(self.env, WAREHOUSE_RELEASE_DB_URL=self.database_url, WAREHOUSE_RELEASE_DB_USER="warehouse_app",
                       WAREHOUSE_RELEASE_DB_PASSWORD=self.owner_password,
@@ -245,6 +262,9 @@ class Demo:
                 for _ in range(attempt * 8):
                     self.check_stop()
                     time.sleep(1)
+            except RuntimeError:
+                self.stop_child("tunnel")
+                raise
 
     def register_ngrok(self):
         config = self.folder / "ngrok.yml"
@@ -474,7 +494,7 @@ COMMIT;
         deadline(130, lambda: ready(local("backend") + "/actuator/health"), "Demo backend did not become ready.")
 
     def seed(self):
-        code = "DEMO_" + secrets.token_hex(4).upper()
+        code = self.restored[1] if self.restored else "DEMO_" + secrets.token_hex(4).upper()
         browser = dict(self.env, WAREHOUSE_E2E_URL=self.origin, WAREHOUSE_E2E_BROWSER="msedge",
                        WAREHOUSE_E2E_USERNAME="demo-operator", WAREHOUSE_E2E_PASSWORD=self.actors["demo-operator"][1],
                        WAREHOUSE_DEMO_TENANT_CODE=code)
@@ -489,21 +509,24 @@ COMMIT;
             browser["WAREHOUSE_E2E_NGROK_IPV4"] = self.ngrok_ipv4()
         for feature in ("OPERATIONS", "COPILOT", "WORKBENCH", "SUPPORT", "RECOVERY", "PREDICTION", "AUTOMATION"):
             browser["WAREHOUSE_E2E_" + feature] = "true"
-        self.run("seed-browser", ["node.exe", "node_modules/@playwright/test/cli.js", "test", "--grep",
-                                  "receives, allocates, picks"], browser, REPO / "frontend")
+        if not self.restored:
+            self.run("seed-browser", ["node.exe", "node_modules/@playwright/test/cli.js", "test", "--grep",
+                                      "receives, allocates, picks"], browser, REPO / "frontend")
         self.check_stop()
         reviewer_subject, reviewer_password = self.actors[self.reviewer_name]
         reviewer_env = dict(browser, WAREHOUSE_E2E_VIEWER_SUBJECT=reviewer_subject,
                             WAREHOUSE_E2E_VIEWER_USERNAME=self.reviewer_name, WAREHOUSE_E2E_VIEWER_PASSWORD=reviewer_password)
         reviewer_test = ["node.exe", "e2e/fixtures/verify-public-reviewer.mjs"]
-        self.run("reviewer-browser", reviewer_test, dict(reviewer_env, WAREHOUSE_DEMO_SCREENSHOTS=str(self.folder)),
+        reviewer_setup = [*reviewer_test, "--restore-reviewer"] if self.restored else reviewer_test
+        self.run("reviewer-browser", reviewer_setup, dict(reviewer_env, WAREHOUSE_DEMO_SCREENSHOTS=str(self.folder)),
                  REPO / "frontend")
         self.check_stop()
-        self.backup_and_restart()
-        self.check_stop()
-        if self.args.ngrok:
-            reviewer_env["WAREHOUSE_E2E_NGROK_IPV4"] = self.ngrok_ipv4()
-        self.run("reviewer-after-restart", [*reviewer_test, "--verify-existing"], reviewer_env, REPO / "frontend")
+        if not self.restored:
+            self.backup_and_restart()
+            self.check_stop()
+            if self.args.ngrok:
+                reviewer_env["WAREHOUSE_E2E_NGROK_IPV4"] = self.ngrok_ipv4()
+            self.run("reviewer-after-restart", [*reviewer_test, "--verify-existing"], reviewer_env, REPO / "frontend")
         self.check_stop()
         if self.args.public_reviewer:
             access = {"username": self.reviewer_name, "password": reviewer_password}
@@ -535,13 +558,16 @@ COMMIT;
             "provider": "ngrok" if self.args.ngrok else "cloudflare",
         }), encoding="utf-8")
         metadata.replace(self.folder / "public.json")
+        if self.args.ngrok and self.args.run_id and not self.restored:
+            control = self.folder.parent / "public-controller"
+            if control.is_dir():
+                checkpoint = control / f"checkpoint-{self.args.run_id}.tmp"
+                checkpoint.write_text(json.dumps({"runId": self.args.run_id, "origin": self.origin,
+                                                  "sha256": sha256(self.folder / f"{self.database}.dump")}),
+                                      encoding="utf-8")
+                checkpoint.replace(control / "verified-demo.json")
         print(f"Verified public demo {self.origin} with synthetic tenant {code}.", flush=True)
         print("Use the Windows-protected reviewer credential file. Keep it out of Git and chat.", flush=True)
-        if self.args.capture_training:
-            try:
-                self.run("training-screenshots", [*reviewer_test, "--capture-training"], reviewer_env, REPO / "frontend")
-            except RuntimeError as failure:
-                print(f"Optional training screen capture ended: {failure}", flush=True)
 
     def backup_and_restart(self):
         admin = dict(self.env, PGPASSWORD=self.admin_password)
@@ -635,6 +661,8 @@ def main():
                         help="Publish the provided disposable reviewer on the isolated demo landing page.")
     parser.add_argument("--capture-training", action="store_true",
                         help="Capture screenshots of the isolated synthetic training data.")
+    parser.add_argument("--restore-run", help="Restore the application archive from a verified isolated run.")
+    parser.add_argument("--restore-sha256", help="Verified SHA256 of the isolated application archive.")
     args = parser.parse_args()
     if args.run_id and not re.fullmatch(r"[0-9a-f]{12}", args.run_id):
         parser.error("--run-id requires twelve lowercase hexadecimal characters")
@@ -643,6 +671,10 @@ def main():
         parser.error("--ngrok requires the account-assigned free HTTPS origin and verified executable SHA256")
     if args.cloudflared and (args.ngrok_origin or args.ngrok_sha256):
         parser.error("ngrok configuration applies only to the ngrok agent")
+    if args.restore_run or args.restore_sha256:
+        if (not args.ngrok or not re.fullmatch(r"[0-9a-f]{12}", args.restore_run or "")
+                or not re.fullmatch(r"[a-f0-9]{64}", args.restore_sha256 or "")):
+            parser.error("Checkpoint restore requires ngrok, a verified run ID and its lowercase SHA256")
     demo = Demo(args)
     try:
         demo.initialize()

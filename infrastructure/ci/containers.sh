@@ -15,6 +15,7 @@ export WAREHOUSE_PUBLIC_HOST=warehouseos.localhost WAREHOUSE_TLS_EMAIL=ci@exampl
 export WAREHOUSE_REALM_FILE="$tmp/realm.json"
 export WAREHOUSE_BACKEND_IMAGE=warehouseos-ci/backend:verified WAREHOUSE_AI_IMAGE=warehouseos-ci/ai:verified
 export WAREHOUSE_EDGE_IMAGE=warehouseos-ci/edge:verified WAREHOUSE_IDENTITY_IMAGE=warehouseos-ci/identity:verified
+export WAREHOUSE_POSTGRES_IMAGE=warehouseos-ci/postgres:verified
 export WAREHOUSE_RELEASE_SCHEMA_VERSION="$(find backend/src/main/resources/db/migration -name 'V*__*.sql' -printf '%f\n' |
   sed -E 's/^V([0-9]+)__.*/\1/' | sort -n | tail -n 1)"
 for name in WAREHOUSE_POSTGRES_ADMIN_PASSWORD WAREHOUSE_MIGRATION_PASSWORD WAREHOUSE_DB_PASSWORD \
@@ -35,7 +36,7 @@ services:
 YAML
 
 "${compose[@]}" config -q
-"${compose[@]}" build backend ai identity edge
+"${compose[@]}" build postgres backend ai identity edge
 "${compose[@]}" up -d --no-build --wait --wait-timeout 180 postgres
 "${compose[@]}" run --rm --no-deps -T migrate
 "${compose[@]}" up -d --no-build --wait --wait-timeout 240 edge
@@ -44,10 +45,14 @@ python "$deployment/check-public.py" "https://$WAREHOUSE_PUBLIC_HOST" --ca-file 
 
 scanner=aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e
 mkdir "$tmp/cache"
-docker tag postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35 warehouseos-ci/postgres:verified
+scan_status=0
 for image in "$WAREHOUSE_BACKEND_IMAGE" "$WAREHOUSE_AI_IMAGE" "$WAREHOUSE_EDGE_IMAGE" "$WAREHOUSE_IDENTITY_IMAGE" \
-  warehouseos-ci/postgres:verified; do
+  "$WAREHOUSE_POSTGRES_IMAGE"; do
+  printf 'Scanning %s\n' "$image"
   docker save "$image" -o "$tmp/image.tar"
-  docker run --rm --user "$(id -u):$(id -g)" -v "$tmp/cache:/cache" -v "$tmp/image.tar:/scan/image.tar:ro" "$scanner" \
-    image --cache-dir /cache --input /scan/image.tar --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1
+  if ! docker run --rm --user "$(id -u):$(id -g)" -v "$tmp/cache:/cache" -v "$tmp/image.tar:/scan/image.tar:ro" "$scanner" \
+    image --cache-dir /cache --input /scan/image.tar --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1; then
+    scan_status=1
+  fi
 done
+exit "$scan_status"

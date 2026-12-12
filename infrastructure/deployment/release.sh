@@ -40,8 +40,15 @@ if [[ "$origin" != "https://$expected_host" ]]; then
 fi
 trap 'printf "Release failed. See the runbook and retain the database backup.\n" >&2' ERR
 
-"${compose[@]}" pull postgres identity backend ai edge migrate
 old_database="$("${compose[@]}" ps -aq postgres)"
+if [[ -n "$old_database" ]]; then
+  existing_image="$(docker inspect -f '{{.Config.Image}}' "$old_database")"
+  if [[ "$existing_image" == *-bookworm* ]]; then
+    printf 'The existing PostgreSQL volume uses Debian collation. Follow the isolated logical restore procedure before deploying the Alpine image.\n' >&2
+    exit 2
+  fi
+fi
+"${compose[@]}" pull postgres identity backend ai edge migrate
 if [[ -n "$old_database" ]]; then
   "${compose[@]}" stop --timeout 60 edge
   "${compose[@]}" start postgres

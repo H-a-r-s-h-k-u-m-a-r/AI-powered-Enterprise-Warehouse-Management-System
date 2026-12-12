@@ -4,6 +4,7 @@ $PublicDemoControl = Join-Path $PublicDemoRoot 'public-controller'
 $PublicDemoLaunch = Join-Path $PublicDemoControl 'launch.json'
 $PublicDemoCredential = Join-Path $PublicDemoControl 'reviewer-password.dpapi'
 $PublicDemoNgrokConfig = Join-Path $PublicDemoControl 'ngrok.json'
+$PublicDemoCheckpoint = Join-Path $PublicDemoControl 'verified-demo.json'
 $PublicDemoNgrokExe = Join-Path $PublicDemoControl 'tools/ngrok.exe'
 $PublicDemoTaskName = 'WarehouseOS Public Demo (ngrok)'
 

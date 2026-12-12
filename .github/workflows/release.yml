@@ -47,7 +47,7 @@ jobs:
           trap 'docker logout ghcr.io >/dev/null' EXIT
           metadata="$RUNNER_TEMP/release-images.env"
           repository="${GITHUB_REPOSITORY,,}"
-          for component in backend ai edge identity; do
+          for component in backend ai edge identity postgres; do
             tag="ghcr.io/$repository/$component:$GITHUB_REF_NAME"
             docker tag "warehouseos-ci/$component:verified" "$tag"
             docker push "$tag"

@@ -56,8 +56,18 @@ if (process.argv.includes('--verify-landing')) {
 async function signIn(username, password) {
   const session = await browser.newContext({ baseURL: origin, extraHTTPHeaders: tunnelHeaders })
   const page = await session.newPage()
-  await openDemoPage(page, '/catalog')
-  await page.getByRole('button', { name: 'Sign in with Keycloak' }).click()
+  const signInButton = page.getByRole('button', { name: 'Sign in with Keycloak' })
+  for (let attempt = 1; attempt <= (ngrok ? 3 : 1); attempt++) {
+    await openDemoPage(page, '/catalog')
+    try {
+      await signInButton.waitFor({ state: 'visible', timeout: 22_000 })
+      break
+    } catch (failure) {
+      if (!ngrok || attempt === 3 || failure.name !== 'TimeoutError') throw failure
+      console.log('Reloading the sign-in shell after a slow ngrok response.')
+    }
+  }
+  await signInButton.click()
   await page.locator('#username').fill(username)
   try { await page.locator('#password').fill(password) }
   catch { throw new Error('Could not enter the isolated demo credential.') }
@@ -73,7 +83,7 @@ async function signIn(username, password) {
   return { api, identity, page, session }
 }
 
-async function captureTraining(page, scope) {
+async function captureTraining(page, scope, shipment) {
   const folder = process.env.WAREHOUSE_E2E_TRAINING_SCREENSHOTS
   if (!folder) throw new Error('Set the protected training screenshot directory.')
   const screens = [
@@ -84,26 +94,49 @@ async function captureTraining(page, scope) {
     ['items', '/master/items', /Item/i],
     ['purchase-orders', '/inbound/purchase-orders', /Purchase Orders/i],
     ['receiving', '/inbound/receipts', /Receiving Workbench/i],
-    ['inventory', '/inventory/inventory-balances', /Inventory Balances/i],
+    ['inventory', '/inventory/summary', /Inventory Summary/i],
     ['outbound', '/outbound/orders', /Order/i],
     ['wave-planner', '/outbound/waves/planner', /Wave Planner/i],
-    ['picking', '/execution/pick-tasks', /Pick Task/i],
+    ['picking', '/execution/picking', /Picking Workbench/i],
     ['shipping', '/shipping/shipments', /Shipment Planner/i],
     ['jobs', '/console/jobs', /Job Definitions/i],
-    ['deliveries', '/integrator/deliveries', /Delivery/i],
+    ['deliveries', '/integrator/deliveries', /Outbound Transactions/i],
     ['automation', '/automation', /Automation Console/i],
     ['workbench', '/copilot/sql', /AI SQL Workbench/i],
     ['recovery', '/support/recovery', /Recovery/i],
+    ['support-evidence', '/support', /AI Support Engineer/i],
     ['intelligence', '/intelligence/datasets', /AI Intelligence/i],
   ]
+  if (shipment) screens.unshift(['shipment-confirmed', '/shipping/shipment-details', /Shipment Details/i])
   for (const [name, path, title] of screens) {
     try {
-      await openDemoPage(page, path + scope)
+      const record = name === 'shipment-confirmed' ? '&record=' + shipment.id : ''
+      await openDemoPage(page, path + scope + record)
       await page.getByRole('heading', { name: title }).first().waitFor({ state: 'visible', timeout: 15_000 })
+      if (name === 'shipment-confirmed') {
+        await expect(page.locator('main').getByText(/CONFIRMED/i).first()).toBeVisible()
+      }
       await page.screenshot({ path: join(folder, name + '.png'), animations: 'disabled', timeout: 8000 })
       console.log('Captured synthetic warehouse screen ' + name + '.')
+      if (name === 'shipment-confirmed') {
+        await page.getByRole('button', { name: 'AI Copilot', exact: true }).click()
+        const assistant = page.getByLabel('AI Copilot', { exact: true })
+        await assistant.getByLabel('Ask the Copilot').fill('show shipment #' + shipment.id)
+        await assistant.getByRole('button', { name: 'Send question' }).click()
+        await expect(assistant.getByText(shipment.code, { exact: true }).first()).toBeVisible()
+        await page.screenshot({ path: join(folder, 'copilot.png'), animations: 'disabled', timeout: 8000 })
+        console.log('Captured signed Copilot shipment evidence.')
+      }
+      if (name === 'workbench') {
+        await page.getByLabel('PostgreSQL query').fill('SELECT code, status FROM diagnostics.shipment_progress ORDER BY id LIMIT 10')
+        await page.getByRole('button', { name: 'Validate SQL', exact: true }).click()
+        await page.getByRole('button', { name: 'Execute read-only query', exact: true }).click()
+        await expect(page.getByLabel('Query results').getByText('BROWSER-SHIP', { exact: true })).toBeVisible()
+        await page.screenshot({ path: join(folder, 'workbench-result.png'), animations: 'disabled', timeout: 8000 })
+        console.log('Captured signed read-only Workbench query results.')
+      }
     } catch {
-      console.log('Capture unavailable for ' + name + '. The expected screen did not settle in time.')
+      console.log('One or more captures unavailable for ' + name + '. Review the captured files.')
     }
   }
 }
@@ -126,10 +159,8 @@ try {
   const warehousing = base + 'companies/' + company.id + '/warehouses'
   const warehouses = await list(warehousing)
   const warehouse = warehouses.find(row => row.code === 'WH')
-  if (process.argv.includes('--capture-training')) {
-    await captureTraining(operator.page, '?tenant=' + tenant.id + '&warehouse=' + warehouse.id)
-  } else {
-  const existing = process.argv.includes('--verify-existing')
+  const restored = process.argv.includes('--restore-reviewer')
+  const existing = restored || process.argv.includes('--verify-existing')
   const excluded = existing ? warehouses.find(row => row.code === 'REVIEW-DENIED')
     : await ok(api, 'post', warehousing, { code: 'REVIEW-DENIED', name: 'Synthetic scope probe' })
   const otherTenant = existing ? (await list(base + 'tenants')).find(row => row.name === 'WarehouseOS synthetic isolation probe')
@@ -137,7 +168,7 @@ try {
       code: 'DEMO_' + randomUUID().slice(0, 8).toUpperCase(), name: 'WarehouseOS synthetic isolation probe',
     })
   const iam = base + 'iam/'
-  if (!existing) {
+  if (!existing || restored) {
     const viewer = await ok(api, 'post', iam + 'users', {
       subject: process.env.WAREHOUSE_E2E_VIEWER_SUBJECT, displayName: 'Synthetic reviewer',
     })
@@ -177,6 +208,14 @@ try {
     await expect(page.getByRole('button', { name: 'Sign in with Keycloak' })).toBeVisible()
     console.log('Keycloak logout returned the reviewer to the same public origin.')
   }
+  if (existing && process.env.WAREHOUSE_E2E_TRAINING_SCREENSHOTS) {
+    try {
+      const shipments = await list(base + 'shipping/tenants/' + tenant.id + '/warehouses/' + warehouse.id + '/shipments?q=BROWSER-SHIP')
+      await captureTraining(operator.page, query,
+        shipments.find(row => row.code === 'BROWSER-SHIP' && row.status === 'CONFIRMED'))
+    } catch {
+      console.log('Optional training capture could not read scoped shipment evidence.')
+    }
   }
 } finally {
   for (const actor of signedIn) {

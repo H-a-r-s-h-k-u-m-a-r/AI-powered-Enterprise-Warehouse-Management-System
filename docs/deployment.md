@@ -45,7 +45,9 @@ The start script runs the demo in the background. Starting again while the super
 .\infrastructure\deployment\stop-public-demo.ps1
 ```
 
-If ngrok shows `ERR_NGROK_3200`, check the Windows sign-in and demo status. Start the demo if it has stopped. If status continues to report `Degraded`, stop the demo, wait for `Stopped`, and start it again. The ngrok hostname and Keycloak issuer remain the same. Each new run rebuilds the isolated synthetic database and reviewer grant with the existing disposable login. Initial provisioning and signed browser checks can take several minutes. The reviewed development V79 database stays on its separate local PostgreSQL instance.
+If ngrok shows `ERR_NGROK_3200`, check Windows sign-in and demo status. Use the protected tunnel and launch logs to distinguish a startup failure from an interrupted connection. The launcher tries up to three agent registrations with backoff. An active demo checks public health every five minutes. After detecting a failure, it rechecks every 45 seconds and attempts at most three owned-agent replacements for that outage. A new outage budget applies after a successful probe.
+
+Start the demo if it has stopped. For persistent `Degraded` state, use the controlled stop and start commands. The assigned hostname and Keycloak issuer remain the same. When a verified checkpoint exists, startup checks the archive checksum, restores the synthetic application data into a new isolated PostgreSQL cluster, and creates fresh Keycloak identities and reviewer authorization. Run `start-public-demo.ps1 -Provider ngrok -FreshSynthetic` on a stopped demo to rerun the full synthetic seeding workflow and replace the verified checkpoint after acceptance. The original V79 database stays on its separate local PostgreSQL instance.
 
 To verify the complete restart, capture the verified URL, stop the stack, start it again, and compare the verified URLs:
 
@@ -70,6 +72,8 @@ The protected controller directory is `%LOCALAPPDATA%\WarehouseOS\public-control
 ```
 
 Windows Task Scheduler starts the isolated demo after the Windows account that owns the DPAPI profile signs in. The task uses that account’s interactive session and limited privileges. Use `register-public-demo-startup.ps1 -Disable` to disable future automatic launches. The ordinary stop command closes the current instance. Keep the laptop online and awake while sharing the demo.
+
+The protected `scheduled-startup.log` in the controller directory records scheduled launcher invocations, ownership and nonzero supervisor exits. If Windows has Task Scheduler Operational history disabled, check the task's last-run information and this log together with the run's protected service logs.
 
 To exercise the registered task in your current Windows session, run the following after stopping the demo. Wait for the status command to report `Ready` before sharing the link.
 
@@ -106,6 +110,8 @@ The tunnel exposes only the loopback Caddy origin. Caddy serves frontend assets 
 ## Linux Compose release
 
 The [Compose topology](../infrastructure/deployment/compose.yml) uses PostgreSQL 18.7 with separate application and Keycloak databases. The application has distinct migration, runtime and diagnostics roles. The backend production profile validates JWT signatures with the pinned internal realm's JWKS endpoint and checks the public issuer, expiry and audience. The Python process shares the backend network namespace and listens on loopback. This preserves the existing authenticated transport boundary and timeouts. Caddy is the only service with public ports. Database data and Caddy's TLS state are persistent volumes.
+
+The release manifest includes the patched PostgreSQL runtime image. Use a fresh volume for the Alpine-based database. For an existing Debian-based Compose cluster, retain the original volume and image, take paired logical backups with the original runtime, and restore into a separate Alpine instance. Reconcile collation-sensitive indexes and uniqueness checks, schema version and paired signed access before cutover.
 
 Prerequisites are a supported Linux Docker/Compose host, Python 3, exclusive control of the public hostname, and owner-only secret and backup paths. Set DNS and allow TCP 80/443. Restrict SSH through the host firewall. Use the release bundle and immutable image digest manifest from the same tested release. Start with an empty demonstration installation.
 
