@@ -137,6 +137,8 @@ The tunnel exposes only the loopback Caddy origin. Caddy serves frontend assets 
 
 ## Linux Compose release
 
+Release `v0.1.1` provides the deployment bundle and digest manifest for the five verified Linux images at schema V79. Use both assets from the same release. All five digests were verified anonymously in GHCR on December 19, and both asset checksums matched GitHub's release metadata. The native Windows ngrok demo follows the Windows instructions above. [Release assets](https://github.com/H-a-r-s-h-k-u-m-a-r/AI-powered-Enterprise-Warehouse-Management-System/releases/tag/v0.1.1)
+
 The [Compose topology](../infrastructure/deployment/compose.yml) uses PostgreSQL 18.7 with separate application and Keycloak databases. The application has distinct migration, runtime and diagnostics roles. The backend production profile validates JWT signatures with the pinned internal realm's JWKS endpoint and checks the public issuer, expiry and audience. The Python process shares the backend network namespace and listens on loopback. This preserves the existing authenticated transport boundary and timeouts. Caddy is the only service with public ports. Database data and Caddy's TLS state are persistent volumes.
 
 The release manifest includes the patched PostgreSQL runtime image. Use a fresh volume for the Alpine-based database. For an existing Debian-based Compose cluster, retain the original volume and image, take paired logical backups with the original runtime, and restore into a separate Alpine instance. Reconcile collation-sensitive indexes and uniqueness checks, schema version and paired signed access before cutover.
