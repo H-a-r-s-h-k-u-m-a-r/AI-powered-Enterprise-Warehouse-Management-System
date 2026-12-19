@@ -71,13 +71,38 @@ The protected controller directory is `%LOCALAPPDATA%\WarehouseOS\public-control
 .\infrastructure\deployment\register-public-demo-startup.ps1
 ```
 
-Windows Task Scheduler starts the isolated demo after the Windows account that owns the DPAPI profile signs in. The task uses that account’s interactive session and limited privileges. Use `register-public-demo-startup.ps1 -Disable` to disable future automatic launches. The ordinary stop command closes the current instance. Keep the laptop online and awake while sharing the demo.
+The task is configured to start the isolated demo when the Windows account that owns the DPAPI profile signs in. It uses that account’s interactive session and limited privileges. Use `register-public-demo-startup.ps1 -Disable` to disable future automatic launches. The ordinary stop command closes the current instance. Keep the laptop online and awake while sharing the demo.
 
 The protected `scheduled-startup.log` in the controller directory records scheduled launcher invocations, ownership and nonzero supervisor exits. If Windows has Task Scheduler Operational history disabled, check the task's last-run information and this log together with the run's protected service logs.
 
 The scheduled launcher records missing or unreadable ngrok profiles before trying to start a service. In manual mode, a start with `-WaitSeconds` rechecks transient public health and issuer failures until its wait window ends.
 
-On 12 December 2026 IST, a manual full-stack restart restored the assigned static hostname, verified the synthetic checkpoint and provisioned a fresh reviewer identity in the isolated realm. Signed reviewer login and logout, authorization denials and one ngrok agent were observed. The enabled task had no new invocation after the sign-in baseline. Use a coordinated real sign-out and sign-in to verify the scheduled trigger. [Current evidence](../FINAL_RELEASE_REPORT.md)
+### Verify a real Windows sign-in
+
+On 19 December 2026 at 12:18 IST the public stack was healthy on the assigned hostname. The last owner logon was 6 December, the last task run was 7 December, and the current manual demo began 12 December. The task state `Ready` means it is waiting. The demo status `Ready` reports public health. Neither establishes automatic startup. [Current evidence](../FINAL_RELEASE_REPORT.md)
+
+1. Record the following baseline from the canonical checkout. Save open work. Use **Start → account → Sign out**, then sign back in as the same owner. Lock, sleep and unlock cannot verify the logon trigger. Leave both the launcher and Task Scheduler controls untouched.
+
+```powershell
+Get-Date -Format o
+$taskName = 'WarehouseOS Public Demo (ngrok)'
+Get-ScheduledTask -TaskPath '\' -TaskName $taskName | Select-Object TaskName, State
+Get-ScheduledTaskInfo -TaskPath '\' -TaskName $taskName | Select-Object LastRunTime, LastTaskResult
+$ownerSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+Get-WinEvent -FilterHashtable @{ LogName='System'; ProviderName='Microsoft-Windows-Winlogon'; Id=7001,7002 } -MaxEvents 40 |
+    Where-Object { $_.ToXml().Contains($ownerSid) } | Select-Object -First 4 TimeCreated, Id
+.\infrastructure\deployment\get-public-demo-status.ps1
+```
+
+2. Repeat the read-only checks after returning. Look for a new owner sign-out (7002) followed by sign-in (7001), a matching task launch and a running monitor. Check the logon trigger event in Task Scheduler history where available. Correlate the protected `scheduled-startup.log` invocation and monitored run with a fresh controller run, supervisor PID and start time. A manual recovery must be recorded separately.
+3. Allow provisioning to finish. Require one supervisor tree and one owned ngrok agent. The virtual environment launcher and its child Python interpreter share a run ID. Confirm the five loopback listeners on 18880–18884, the verified checkpoint restore and the unchanged ngrok URL. Check PostgreSQL readiness and the public routes from the checkout.
+
+```powershell
+& 'C:\Program Files\PostgreSQL\18\bin\pg_isready.exe' -h 127.0.0.1 -p 18884 -U warehouse_runtime -d warehouse_os_test
+python infrastructure/deployment/check-public.py https://cilantro-apple-cardinal.ngrok-free.dev --ipv4
+```
+
+4. In a clean browser, follow the [reviewer guide](demo-guide.md). Confirm Keycloak sign-in, the isolated database flag, warehouse-scoped grants, item and purchase order reads, denied IAM, cross-scope and write requests, and logout on the same origin. Compare the 19 original V79 table fingerprints read-only against the protected baseline. Record outcomes without copying credentials, tokens or private logs into the release. Keep capability 24 partial if the launch or any required check is unverified.
 
 ## Capture synthetic training evidence
 
@@ -103,7 +128,9 @@ try {
 
 Use only reviewed screenshot and catalog metadata from the protected training directory for publication. [Documentation coverage](../DOCUMENTATION_STATUS.md)
 
-To exercise the registered task in your current Windows session, run the following after stopping the demo. Wait for the status command to report `Ready` before sharing the link.
+### Run a manual scheduler rehearsal
+
+For a separate manual rehearsal only, run the following after stopping the demo. This cannot verify the Windows sign-in trigger. Wait for the status command to report `Ready` before sharing the link.
 
 ```powershell
 Start-ScheduledTask -TaskName 'WarehouseOS Public Demo (ngrok)' -TaskPath '\'
